@@ -231,7 +231,7 @@ microReticulum has the same caveat (ChaCha pool stirred from `esp_random()`, see
 - **No independent audit, no CVEs** for RNS/LXMF as of 2026-11-25. The "not externally audited" sentence was removed
   from the manual in 1.1.3 without an audit being announced. Self-reported fixes exist (IFAC 0.3.8/0.4.1/0.4.8,
   link forward secrecy only since 0.3.12, decompression bomb in Resources 1.1.9).
-- **Network stamps (interop deadline):** RNS 1.6.1 emits proof-of-work stamps on announces, path requests and link
+- **Network stamps (interop deadline; C ABI support added 2026-11-25, see `16` status notes):** RNS 1.6.1 emits proof-of-work stamps on announces, path requests and link
   requests; **1.6.2 will drop unstamped ones by default.** The ratspeak announce builder adds no destination stamp
   (`references/ratspeak-handheld/protocol/src/announce.rs:57-134`); path requests are unstamped too (verified
   2026-11-25 by `tools/interop`: 48-byte 1.6 format, accepted by RNS 1.6.1, dropped with `STAMPS_ENFORCED`) → Bothy may stop

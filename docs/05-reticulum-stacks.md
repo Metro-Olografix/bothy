@@ -95,7 +95,8 @@ rns-embedded-core/runtime, reticulum-rs-*), "awesome-reticulum" list for more.
 - Python LXMF clients announce ratchets. With ratspeak's Rust core ratchets are supported. With microReticulum (no
   ratchets) you lose forward secrecy, and destinations that **enforce** ratchets would reject you — verify against the
   network's settings before choosing microReticulum.
-- **RNS 1.6.2 will drop unstamped announces, path requests and link requests by default** (RNS Changelog, 1.6.x
+- **RNS 1.6.2 will drop unstamped announces, path requests and link requests by default** (Bothy: announce and
+  path-request stamps are in the C ABI since 2026-11-25; link-request stamps are not yet) (RNS Changelog, 1.6.x
   phased transition). The MCU stack must emit network stamps before the owner's network upgrades.
 - If the network uses IFAC (interface access codes) on LoRa, check the stack supports IFAC on the LoRa interface
   (microReticulum: yes; Trail Mate: pending; ratspeak: implemented in rns-lite-core and byte-identical to Python RNS

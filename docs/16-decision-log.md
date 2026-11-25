@@ -35,3 +35,9 @@ These rows supersede parts of D5, D6, D9 and D11 above; the old rows are kept as
 | D18 | Modem NV writes for the telephony core (CLAUDE.md asks before NV writes) | **Allowed:** `AT+CMGF=0` (PDU mode), `AT+CNMI` (new-SMS and cell-broadcast routing), `AT+CLIP=1` (caller ID), `AT+CTZU=1` (network time, D17). All four are AUTO_SAVE (A76XX manual V1.09 §1.4). | The modem core reads each value first and writes only if it differs, so in practice once per modem. Every other NV write (`AT+CNMP`, `AT*PROD`, IMS XML, `AT+IPREX`, `AT+CPMS=`, ...) still needs the owner at that moment. |
 | D19 | Cell broadcast / IT-alert (`13` §9: "keep cell broadcast enabled") | **Show IT-alerts on Bothy.** Cell broadcasts are routed to the ESP32 (CNMI broadcast field, inside the D18 write), parsed with the same hardening as SMS, and shown as an interrupting alert like a call. | New `+CBM` parser and fuzz target in `src/modem`; UI alert screen in `src/ui`. Which message identifiers IT-alert uses must come from a source, not memory. |
 | D20 | Undecodable incoming SMS | **Store the raw PDU on SD, then delete it from the SIM** (same store-then-delete order as D14). | The SIM never fills up with messages Bothy cannot read; the raw PDU stays available for inspection. |
+
+## Status notes (not decisions)
+
+- 2026-11-25, D8: stamps, IFAC and ratchet enforcement are in the protocol C ABI and interoperate with RNS 1.6.1 /
+  LXMF 1.3.1 (`tools/interop`, PASS 79). Defaults until the network answers: stamps emitted but not enforced, IFAC
+  off, ratchet enforcement off. Firmware wiring is an M1 step (`10`, "M1 wiring of the D8 network policy").

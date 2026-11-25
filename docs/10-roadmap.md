@@ -39,6 +39,19 @@ A2 and A3 come first: if the toolchain or the core rebuild fails, everything aft
 - ~~Compile Wi-Fi, TCP and AutoInterface out (`docs/13` §8).~~ Done 2026-11-25: `HAS_WIFI` guards in
   `src/core/protocol/RustInterfacePump.cpp`; the IP transports and the release check are out of `src/CMakeLists.txt`;
   no remaining core object references them.
+- **M1 wiring of the D8 network policy (C ABI ready since 2026-11-25, `protocol/src/netpolicy.rs`):**
+  1. Boot, after `load_identity`: `rs_handheld_rns_set_stamp_policy`, `rs_handheld_rns_set_enforce_ratchets`,
+     `rs_handheld_rns_ifac_configure(ctx, LoRa id, ...)` from the settings; `rs_handheld_rns_dest_stamp_load` of the
+     stamp stored under `bothy_*` / `/bothy`; if missing or rejected, resume the stored job or
+     `rs_handheld_rns_dest_stamp_begin`.
+  2. Service loop: `rs_handheld_rns_dest_stamp_step` (1024-4096 attempts per call, persist the job every ~30 s, on OK
+     persist + load the stamp and re-announce); after any `request_path` that returned PENDING,
+     `rs_handheld_rns_path_request_stamp_step` until IDLE. **Without this no path request ever leaves the device**
+     (stamped path requests are the default).
+  3. `RustInterfacePump`: `rs_handheld_rns_ifac_unmask` before ingest (drop on ERR_CRYPTO), `rs_handheld_rns_ifac_mask`
+     after `outbound_select`, published capacity min(500, 508 - ifac_size).
+  On-device cost (estimate from host measurements, measure in M1): destination stamp at value 25 about 7-14 min of
+  one core on average, up to ~40 min at the 95th percentile, once per identity; path-request stamp about 1-4 s.
 - `src/core/compat/` (ratspeak's IDF 4.4.7 backports) is not built. In M4, check that light sleep on IDF 5.5 needs
   none of its RTC patches.
 
