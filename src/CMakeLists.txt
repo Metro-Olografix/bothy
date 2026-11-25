@@ -22,7 +22,8 @@ if(BOTHY_TARGET STREQUAL "tdeckmax")
   # ratspeak's own src/ui/lvgl and src/ui/canvas stay out.
   file(GLOB bothy_ui_sources
        ${src}/ui/*.cpp ${src}/ui/apps/*.cpp ${src}/ui/assets/*.c
-       ${src}/epd/*.cpp ${src}/entropy/*.cpp)
+       ${src}/epd/*.cpp ${src}/entropy/*.cpp
+       ${src}/modem/*.cpp)  # telephony core (A6), started by the firmware in M3
   list(APPEND bothy_sources ${bothy_ui_sources})
   # Left out of the Bothy build:
   #  - core/voice: voice memos need rsLXST, which is not built (D3); the C header still declares its functions.
@@ -39,7 +40,7 @@ if(BOTHY_TARGET STREQUAL "tdeckmax")
   list(FILTER bothy_sources EXCLUDE REGEX "/core/runtime/(WiFiConnection|NetworkCoordinator|FirmwareReleaseCheck)\\.cpp$")
   list(FILTER bothy_sources EXCLUDE REGEX "/core/transport/(TCPClientInterface|TcpClientSet|RnsAutoInterface|WiFiInterface)\\.cpp$")
   list(FILTER bothy_sources EXCLUDE REGEX "/core/runtime/LvglApplication\\.cpp$")
-  set(bothy_includes "${src}/boards/tdeckmax" "${src}/core" "${src}/.." "${src}" "${src}/ui" "${src}/epd")
+  set(bothy_includes "${src}/boards/tdeckmax" "${src}/core" "${src}/.." "${src}" "${src}/ui" "${src}/epd" "${src}/modem")
 elseif(BOTHY_TARGET MATCHES "^test_")
   # Bring-up test envs (roadmap A5, docs/09): one small program each plus the shared helpers.
   if(NOT IS_DIRECTORY ${src}/bringup/${BOTHY_TARGET})
