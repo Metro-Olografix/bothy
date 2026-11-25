@@ -71,6 +71,16 @@ void FirmwareBackend::saveNote(const model::Note&) { stub("cfg", "saveNote"); }
 void FirmwareBackend::deleteNote(uint32_t) { stub("cfg", "deleteNote"); }
 
 void FirmwareBackend::alert(ui::Alert) { stub("pwr", "alert (haptics)"); }
-void FirmwareBackend::setFrontlight(uint8_t) { stub("epd", "setFrontlight"); }
+// Front light PWM on GPIO41 (BoardConfig.h EPD_FRONTLIGHT_PWM). Levels 0..3 from Settings > Display; the duty
+// values are a first guess, tuned in M0 (docs/09 Q9: PWM ranges).
+void FirmwareBackend::setFrontlight(uint8_t level) {
+    static bool attached = false;
+    if (!attached) {
+        ledcAttach(EPD_FRONTLIGHT_PWM, 5000, 8);
+        attached = true;
+    }
+    static const uint8_t kDuty[4] = {0, 40, 120, 255};
+    ledcWrite(EPD_FRONTLIGHT_PWM, kDuty[level & 3]);
+}
 
 }  // namespace bothy::fw

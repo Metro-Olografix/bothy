@@ -1,8 +1,10 @@
 // EpdPanel — the e-paper side of the LVGL flush on the T-Deck Max.
 //
-// Roadmap step A4: the refresh policy (src/epd) is real, the panel is not. No SPI traffic, no GPIO: refreshes are
-// logged and timed with the GxEPD2 GDEQ031T10 wait budgets (docs/04: 700 ms partial, 1100 ms full) so the policy
-// sees a realistic busy panel. M0/M2 replace start() with GxEPD2 under SharedSPILock (CLAUDE.md, shared SPI).
+// The refresh policy (src/epd) decides; GxEPD2 1.5.5 (GxEPD2_310_GDEQ031T10, as in LilyGO's examples) draws. Full
+// refresh = display(false), partial = displayWindow() on the policy's area. GxEPD2 blocks until BUSY drops (budgets
+// 1100 ms full / 700 ms partial, docs/04); each refresh logs its measured time with the [epd] tag.
+// TODO(M1/M2): share one SPIClass with LoRa and SD under SharedSPILock and yield in GxEPD2's busy callback
+// (CLAUDE.md, shared SPI); for now the e-paper is the only SPI user in the firmware.
 #pragma once
 
 #include <cstdint>
@@ -15,6 +17,8 @@ namespace bothy::fw {
 class EpdPanel {
 public:
     EpdPanel(int16_t width, int16_t height);
+    // SPI + GxEPD2 init (LilyGO: init(115200, true, 2, false), rotation 0). False = no panel; the UI still runs.
+    bool begin();
 
     // The whole frame as an ink mask, one byte per pixel, 1 = black (same as sim/EpdPanelSim). The changed area is
     // the bounding box of the pixels that differ from the previous frame; the first frame counts as all changed.
@@ -32,6 +36,7 @@ private:
     epd::EpdRefreshPolicy policy_;
     uint32_t busy_until_ = 0;
     bool have_frame_ = false;
+    bool ready_ = false;
 };
 
 }  // namespace bothy::fw

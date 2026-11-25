@@ -1,9 +1,12 @@
-// Bothy on the T-Deck Max (roadmap step A4: compile-only port).
+// Bothy on the T-Deck Max.
 //
-// Boots the real Bothy UI (src/ui) on LVGL with a stub backend and a placeholder e-paper panel. Touches no
-// peripheral: the XL9555 and every rail stay as the hardware leaves them, nothing is sent on SPI or UART1.
-// What arrives later: XL9555 + drivers (M0), Reticulum/LXMF over LoRa (M1), GxEPD2 flush and input (M2),
-// modem task (M3), power manager (M4).
+// Boot order (CLAUDE.md: the XL9555 comes before LoRa, touch, keyboard and modem):
+//   1. entropy seeded inside a bootloader_random_enable() window (docs/13 §7)
+//   2. XL9555 safe defaults: modem rail OFF, LoRa/GPS/IMU rails on, resets released (docs/09 step 3)
+//   3. e-paper (GxEPD2) and keyboard (TCA8418)
+//   4. the Bothy UI (src/ui) on LVGL, with a stub backend: no service runs yet
+// Not yet: touch (driver chosen from test_touch dumps, M0), Reticulum/LXMF (M1), modem task (M3), power (M4).
+// Nothing is transmitted and the modem stays powered off.
 
 #include <Arduino.h>
 #include <esp_app_desc.h>
@@ -12,6 +15,8 @@
 #include <esp_heap_caps.h>
 #include <esp_idf_version.h>
 #include <esp_psram.h>
+#include <Wire.h>
+#include <deque>
 #include <lvgl.h>
 
 #include "Shell.h"
@@ -20,6 +25,8 @@
 #include "app/FirmwareBackend.h"
 #include "config/BoardConfig.h"
 #include "entropy/EspEntropySource.h"
+#include "hal/Keyboard.h"
+#include "hal/Xl9555.h"
 #include "ratspeak_protocol.h"  // Rust core, built without rsLXST (A3)
 
 #ifndef BOTHY_VERSION
@@ -34,6 +41,9 @@ constexpr int16_t kH = TFT_HEIGHT;  // 320
 bothy::fw::EpdPanel panel(kW, kH);
 bothy::fw::FirmwareBackend backend;
 uint8_t* ink = nullptr;  // whole-frame ink mask handed to the panel, in PSRAM
+bothy::hal::Xl9555 expander;
+bothy::hal::Keyboard keyboard;
+std::deque<uint32_t> lvKeys;  // keys the shell did not consume, for LVGL's keypad driver
 bothy::entropy::EspEntropySource entropySource;
 bothy::entropy::Entropy entropy(entropySource);
 
@@ -94,10 +104,43 @@ void flushCb(lv_disp_drv_t* drv, const lv_area_t* area, lv_color_t* color_p) {
     lv_disp_flush_ready(drv);
 }
 
-// TODO(M0/M2): TCA8418 keyboard and the three touch keys. Until then the keypad never reports a key.
+// One press + one release per key, like sim/main.cpp keypadRead. TODO(M0/M2): the three touch keys.
 void keypadRead(lv_indev_drv_t*, lv_indev_data_t* data) {
-    data->state = LV_INDEV_STATE_RELEASED;
-    data->key = 0;
+    static uint32_t last = 0;
+    static bool release_pending = false;
+    if (release_pending) {
+        data->key = last;
+        data->state = LV_INDEV_STATE_RELEASED;
+        release_pending = false;
+    } else if (!lvKeys.empty()) {
+        last = lvKeys.front();
+        lvKeys.pop_front();
+        data->key = last;
+        data->state = LV_INDEV_STATE_PRESSED;
+        release_pending = true;
+    } else {
+        data->key = last;
+        data->state = LV_INDEV_STATE_RELEASED;
+    }
+}
+
+// The shell sees every key first (back, shortcuts, PIN, send), then LVGL (sim/main.cpp sendKey).
+void pollKeyboard() {
+    while (const uint32_t k = keyboard.poll()) {
+        if (bothy::ui::shell::running() && bothy::ui::shell::key(k)) continue;
+        if (lvKeys.size() < 32) lvKeys.push_back(k);
+    }
+}
+
+// Expander first: it gates every other peripheral, and it is the only way to be sure the modem rail is off
+// (the schematic suggests the rail may be enabled from power-on until this write, docs/09 Q23).
+void startHardware() {
+    Wire.begin(I2C_SDA, I2C_SCL, I2C_FREQUENCY);
+    const bool io = bothy::hal::expanderSafeDefaults(expander);
+    Serial.printf("[io] XL9555 safe defaults %s\n", io ? "applied" : "FAILED");
+    delay(50);  // rails settle before the devices behind them are touched
+    Serial.printf("[kbd] TCA8418 %s\n", keyboard.begin() ? "ready" : "not found");
+    panel.begin();
 }
 
 void requestFullRefresh() { panel.requestFull(millis()); }
@@ -154,11 +197,13 @@ void setup() {
     printBuildInfo();
     seedEntropy();
     checkProtocolCore();
+    startHardware();
     startUi();
 }
 
 void loop() {
     const uint32_t now = millis();
+    pollKeyboard();
     if (bothy::ui::shell::running()) bothy::ui::shell::tick(now);
     lv_timer_handler();
     panel.tick(now);
