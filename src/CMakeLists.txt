@@ -34,6 +34,10 @@ if(BOTHY_TARGET STREQUAL "tdeckmax")
   list(FILTER bothy_sources EXCLUDE REGEX "/core/voice/")
   list(FILTER bothy_sources EXCLUDE REGEX "/core/compat/")
   list(FILTER bothy_sources EXCLUDE REGEX "/core/input/HotkeyManager\\.cpp$")
+  #  - Wi-Fi, TCP and AutoInterface: LoRa only (HAS_WIFI false, D1, docs/13-security.md section 8). The interface
+  #    pump guards its calls with HAS_WIFI; the release check needs Wi-Fi too.
+  list(FILTER bothy_sources EXCLUDE REGEX "/core/runtime/(WiFiConnection|NetworkCoordinator|FirmwareReleaseCheck)\\.cpp$")
+  list(FILTER bothy_sources EXCLUDE REGEX "/core/transport/(TCPClientInterface|TcpClientSet|RnsAutoInterface|WiFiInterface)\\.cpp$")
   list(FILTER bothy_sources EXCLUDE REGEX "/core/runtime/LvglApplication\\.cpp$")
   set(bothy_includes "${src}/boards/tdeckmax" "${src}/core" "${src}/.." "${src}" "${src}/ui" "${src}/epd")
 else()

@@ -1,19 +1,32 @@
 
 #include "protocol/RustInterfacePump.h"
 #include "transport/LoRaInterface.h"
+#include "config/BoardConfig.h"
+// Bothy: a board with HAS_WIFI false (T-Deck Max, LoRa only, docs/13-security.md section 8) builds no IP interface.
+// The pump keeps their slots but can never attach one, and the TCP/Auto/Wi-Fi drivers are left out of the build.
+#ifndef HAS_WIFI
+#define HAS_WIFI true
+#endif
+#if HAS_WIFI
 #include "transport/RnsAutoInterface.h"
 #include "transport/TCPClientInterface.h"
 #include "transport/WiFiInterface.h"
+#endif
 #include <Arduino.h>
 
 namespace {
 static_assert(handheld::TxLease::TokenBytes == RS_HANDHELD_TX_LIFETIME_BYTES,
               "Keep the driver token in sync with the Rust ABI");
 // "Live" = a TX now would actually reach someone (mirrors hasUsableAnnounceTransport).
+#if HAS_WIFI
 inline bool autoLive(RnsAutoInterface* a) { return a && a->isOnline() && a->peerCount() > 0; }
 inline bool wifiApLive(WiFiInterface* w) {
     return w && w->isAPActive() && w->getClientCount() > 0;
 }
+#else
+inline bool autoLive(RnsAutoInterface*) { return false; }
+inline bool wifiApLive(WiFiInterface*) { return false; }
+#endif
 }  // namespace
 
 void RustInterfacePump::begin(rs_handheld_rns_t* ctx, RustClock* clock) {
@@ -72,6 +85,10 @@ void RustInterfacePump::attachLoRa(LoRaInterface* lora) {
 }
 
 int RustInterfacePump::attachTcp(TCPClientInterface* tcp) {
+#if !HAS_WIFI
+    (void)tcp;
+    return -1;
+#else
     if (!tcp || _tcpCount >= MAX_TCP) return -1;
     uint8_t id = TCP_IFACE_BASE + (uint8_t)_tcpCount;
     invalidateInterface(id);
@@ -81,9 +98,13 @@ int RustInterfacePump::attachTcp(TCPClientInterface* tcp) {
         ingest(data, len, id);
     });
     return id;
+#endif
 }
 
 void RustInterfacePump::attachAuto(RnsAutoInterface* autoIface) {
+#if !HAS_WIFI
+    (void)autoIface;
+#else
     if (_auto) _auto->setRawSink(nullptr);
     invalidateInterface(AUTO_IFACE_ID);
     _auto = autoIface;
@@ -93,9 +114,13 @@ void RustInterfacePump::attachAuto(RnsAutoInterface* autoIface) {
             ingest(data, len, AUTO_IFACE_ID);
         });
     }
+#endif
 }
 
 void RustInterfacePump::attachWifiAp(WiFiInterface* wifiAp) {
+#if !HAS_WIFI
+    (void)wifiAp;
+#else
     if (_wifiAp) _wifiAp->setRawSink(nullptr);
     invalidateInterface(WIFI_AP_IFACE_ID);
     _wifiAp = wifiAp;
@@ -105,6 +130,7 @@ void RustInterfacePump::attachWifiAp(WiFiInterface* wifiAp) {
             ingest(data, len, WIFI_AP_IFACE_ID);
         });
     }
+#endif
 }
 
 bool RustInterfacePump::loraOnline() const { return _lora && _lora->isOnline(); }
@@ -153,8 +179,10 @@ void RustInterfacePump::stop() {
         lora->setReceiptHook(nullptr, nullptr);
     }
     detachTcpAll();
+#if HAS_WIFI
     if (_auto) { _auto->setRawSink(nullptr); _auto = nullptr; }
     if (_wifiAp) { _wifiAp->setRawSink(nullptr); _wifiAp = nullptr; }
+#endif
     _sink = nullptr;
     _ctx = nullptr;
     _clock = nullptr;
@@ -176,7 +204,9 @@ void RustInterfacePump::stop() {
 
 void RustInterfacePump::detachTcpAll() {
     for (size_t i = 0; i < _tcpCount; i++) {
+#if HAS_WIFI
         if (_tcp[i]) _tcp[i]->setRawSink(nullptr);
+#endif
         _tcp[i] = nullptr;
     }
     _tcpCount = 0;
@@ -309,8 +339,10 @@ void RustInterfacePump::replaceInterface(uint8_t id) {
 uint8_t RustInterfacePump::liveTargets() const {
     uint8_t targets = 0;
     if (loraOnline()) targets |= 1u << LORA_IFACE_ID;
+#if HAS_WIFI
     for (size_t i = 0; i < _tcpCount; ++i)
         if (_tcp[i] && _tcp[i]->isConnected()) targets |= 1u << (TCP_IFACE_BASE + i);
+#endif
     if (autoLive(_auto)) targets |= 1u << AUTO_IFACE_ID;
     if (wifiApLive(_wifiAp)) targets |= 1u << WIFI_AP_IFACE_ID;
     return targets;
@@ -320,10 +352,12 @@ uint32_t RustInterfacePump::syncGeneration(uint8_t id) {
     if (id > WIFI_AP_IFACE_ID) return 0;
     uint32_t driver = 0;
     if (id == LORA_IFACE_ID && _lora) driver = _lora->generation();
+#if HAS_WIFI
     else if (id >= TCP_IFACE_BASE && id < TCP_IFACE_BASE + _tcpCount && _tcp[id - TCP_IFACE_BASE])
         driver = _tcp[id - TCP_IFACE_BASE]->generation();
     else if (id == AUTO_IFACE_ID && _auto) driver = _auto->generation();
     else if (id == WIFI_AP_IFACE_ID && _wifiAp) driver = _wifiAp->generation();
+#endif
     if (_driverGenerations[id] != driver) {
         _driverGenerations[id] = driver;
         invalidateInterface(id);
@@ -472,10 +506,12 @@ bool RustInterfacePump::writeLeased(const uint8_t* data, size_t len, const handh
     const uint8_t id = lease.interfaceId;
     bool sent = false;
     if (id == LORA_IFACE_ID) sent = _lora->sendLeased(data, len, lease);
+#if HAS_WIFI
     else if (id >= TCP_IFACE_BASE && id < TCP_IFACE_BASE + _tcpCount)
         sent = _tcp[id - TCP_IFACE_BASE]->sendRaw(data, len);
     else if (id == AUTO_IFACE_ID) sent = _auto->sendRaw(data, len);
     else if (id == WIFI_AP_IFACE_ID) sent = _wifiAp->sendRaw(data, len);
+#endif
     return sent;
 }
 

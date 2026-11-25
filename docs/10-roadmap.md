@@ -36,9 +36,9 @@ gateway (`15`), Wi-Fi, voice memos (rsLXST licence), eFuse lock-down (Secure Boo
 A2 and A3 come first: if the toolchain or the core rebuild fails, everything after them changes.
 
 **Follow-ups found in A4:**
-- Compile Wi-Fi, TCP and AutoInterface out (`docs/13` §8): guard their use in `src/core/protocol/RustInterfacePump.*`
-  with `HAS_WIFI` and drop `runtime/{WiFiConnection,NetworkCoordinator,FirmwareReleaseCheck}.cpp` and the IP
-  transports from `src/CMakeLists.txt`. Do it before M1 wires the pump.
+- ~~Compile Wi-Fi, TCP and AutoInterface out (`docs/13` §8).~~ Done 2026-11-25: `HAS_WIFI` guards in
+  `src/core/protocol/RustInterfacePump.cpp`; the IP transports and the release check are out of `src/CMakeLists.txt`;
+  no remaining core object references them.
 - `src/core/compat/` (ratspeak's IDF 4.4.7 backports) is not built. In M4, check that light sleep on IDF 5.5 needs
   none of its RTC patches.
 
