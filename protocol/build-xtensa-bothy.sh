@@ -73,7 +73,7 @@ test "$lxst_hits" = "0" || { echo "ERROR: $lxst_hits LXST/Codec2 strings in the 
     echo "built: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
     echo "built-by: protocol/build-xtensa-bothy.sh"
     echo "toolchain: $ver"
-    echo "bothy-commit: $(git -C "$repo" rev-parse HEAD)$(git -C "$repo" diff --quiet HEAD -- protocol || echo ' +dirty')"
+    echo "bothy-commit: $(git -C "$repo" rev-parse HEAD)$(git -C "$repo" diff --quiet HEAD -- protocol ':!protocol/prebuilt' || echo ' +dirty')"
     echo "profile: small (features: profile-small; lxst off)"
     for name in rsReticulumLite rsLXMFLite rsReticulum rsLXMF; do
         echo "$name: ${pins[$name]}"
