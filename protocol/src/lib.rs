@@ -208,6 +208,17 @@ pub struct RsHandheldRns {
     /// consumes it immediately so its bounded response cache can preserve Python tag semantics.
     own_path_request: Option<OwnPathRequest>,
     voice_enabled: bool,
+    /// Bothy (D8): network stamp switches/costs; applied to the node by open_transport.
+    stamp_policy: StampPolicy,
+    /// Bothy (D8): verified own lxmf.delivery destination stamp, appended to own announces.
+    dest_stamp: Option<rns_lite_core::identity::DestinationStamp>,
+    /// Bothy (D8): candidate counter for path-request stamp searches.
+    stamp_counter: u64,
+    /// Bothy (D8): per-interface IFAC keys (None = IFAC off on that interface id). Boxed and
+    /// allocated on first configure only, so contexts without IFAC keep their old footprint.
+    ifac: Option<Box<netpolicy::IfacTable>>,
+    /// Bothy (D8): refuse inbound opportunistic LXMF sealed to the base identity key.
+    enforce_ratchets: bool,
 }
 
 // The context is one long-lived C-allocator allocation. Together with the caller-owned
@@ -355,6 +366,11 @@ pub unsafe extern "C" fn rs_handheld_rns_init(out: *mut *mut RsHandheldRns) -> R
             pending_announce_wire: None,
             own_path_request: None,
             voice_enabled: false,
+            stamp_policy: netpolicy::bothy_default_stamp_policy(),
+            dest_stamp: None,
+            stamp_counter: 0,
+            ifac: None,
+            enforce_ratchets: false,
         });
         // SAFETY: `out` is non-null and writable per the contract above.
         unsafe { *out = Box::into_raw(ctx) };
@@ -431,6 +447,8 @@ use voice_endpoint::VOICE_DESTINATION_NAME;
 pub use voice_endpoint::*;
 mod link;
 pub use link::*;
+mod netpolicy;
+pub use netpolicy::*;
 mod resource;
 pub use resource::*;
 

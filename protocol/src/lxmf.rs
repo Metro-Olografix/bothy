@@ -250,6 +250,9 @@ pub unsafe extern "C" fn rs_handheld_rns_lxmf_parse(
             &mut scratch,
             &mut fields,
         ) {
+            Ok((_, ring_index)) if ratchet_refused(unsafe { &*ctx }, ring_index) => {
+                return RsHandheldStatus::ErrCrypto;
+            }
             Ok((v, _ring_index)) => v,
             Err(
                 LxmfError::Crypto | LxmfError::SignatureInvalid | LxmfError::SourceHashMismatch,
@@ -295,6 +298,9 @@ pub unsafe extern "C" fn rs_handheld_rns_lxmf_parse_hint(
         } else {
             Some(key_hint as usize)
         };
+        if ratchet_refused(c, hint) {
+            return RsHandheldStatus::ErrCrypto;
+        }
         let data = unsafe { core::slice::from_raw_parts(data, data_len) };
         let mut scratch = [0u8; rns_lite_core::crypto::MAX_ECIES_PLAINTEXT];
         let mut fields = match c.lxmf_field_scratch.try_borrow_mut() {
@@ -368,6 +374,9 @@ pub unsafe extern "C" fn rs_handheld_rns_lxmf_parse_auto(
                 data,
                 &mut scratch,
             ) {
+                Ok((_, ring_index)) if ratchet_refused(c, ring_index) => {
+                    return RsHandheldStatus::ErrCrypto;
+                }
                 Ok(pair) => pair,
                 Err(LxmfError::Crypto) => return RsHandheldStatus::ErrCrypto,
                 Err(
@@ -462,6 +471,9 @@ pub unsafe extern "C" fn rs_handheld_rns_lxmf_peek_source(
         let mut scratch = [0u8; rns_lite_core::crypto::MAX_ECIES_PLAINTEXT];
         let ring = unsafe { &*ctx }.ratchet_ring.private_keys();
         match lxmf_codec::peek_source_opportunistic_ratchet(id, ring, data, &mut scratch) {
+            Ok((_, ring_index)) if ratchet_refused(unsafe { &*ctx }, ring_index) => {
+                RsHandheldStatus::ErrCrypto
+            }
             Ok((src, _ring_index)) => {
                 unsafe { *out_source_hash = src };
                 RsHandheldStatus::Ok
@@ -505,6 +517,7 @@ pub unsafe extern "C" fn rs_handheld_rns_lxmf_peek_source_hint(
             data,
             &mut scratch,
         ) {
+            Ok((_, ring_index)) if ratchet_refused(c, ring_index) => RsHandheldStatus::ErrCrypto,
             Ok((source, ring_index)) => {
                 let hint = match ring_index {
                     Some(index) => match u8::try_from(index) {

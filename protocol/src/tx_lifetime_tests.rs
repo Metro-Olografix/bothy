@@ -135,6 +135,7 @@ fn ffi_deferred_capture_preserves_birth_and_rejects_invalid_or_expired_windows()
 fn ffi_poll_retains_original_deadline_and_preserves_frame_on_capacity_error() {
     let ctx = loaded_ctx();
     let _node = open_transport_into(ctx, 0);
+    unstamped_prs(ctx);
     assert_eq!(
         unsafe { rs_handheld_rns_request_path(ctx, &[0x21; 16], &[0x31; 16], 0, 1000) },
         RsHandheldStatus::Ok

@@ -345,6 +345,9 @@ pub unsafe extern "C" fn rs_handheld_rns_lxmf_parse_hint_media(
         } else {
             Some(key_hint as usize)
         };
+        if ratchet_refused(c, hint) {
+            return RsHandheldStatus::ErrCrypto;
+        }
         let mut fields = match c.lxmf_field_scratch.try_borrow_mut() {
             Ok(fields) => fields,
             Err(_) => return RsHandheldStatus::ErrNotReady,

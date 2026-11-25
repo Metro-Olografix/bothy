@@ -456,6 +456,8 @@ pub unsafe extern "C" fn rs_handheld_rns_open_transport(
         let slot = unsafe { &mut *buf.cast::<MaybeUninit<ActiveNode>>() };
         match init_node_in(slot, config, *unsafe { &*transport_id }) {
             Ok(node) => {
+                // Bothy (D8): the context's stamp policy, not the profile default.
+                node.set_stamp_policy(ctx.stamp_policy);
                 // Own-announce guard (see load_identity): cover the open-after-load order too.
                 if let Some(id) = &ctx.identity {
                     let _ = node.register_own_destination(id.lxmf_delivery_hash());
@@ -521,6 +523,9 @@ pub unsafe extern "C" fn rs_handheld_rns_packet_ingest_with_mode(
                 .flatten()
                 .find(|id| **id == view.header.destination_hash)
         });
+        // Bothy (D8): a frame the core refused for its stamp (stamps_enforced) must not be
+        // resurrected below as an own-destination path request.
+        let stamp_drops_before = node.stats.stamp_dropped;
         let action = match node.ingest_with_local_link(
             raw,
             RxMeta::with_mode(interface_id, mode),
@@ -604,7 +609,10 @@ pub unsafe extern "C" fn rs_handheld_rns_packet_ingest_with_mode(
             && classify_local_frame(ctx, raw, unsafe { &mut *out_local })
         {
             action_code = INGEST_LOCAL_FRAME;
-        } else if endpoint_admitted && action == IngestAction::Dropped {
+        } else if endpoint_admitted
+            && action == IngestAction::Dropped
+            && node.stats.stamp_dropped == stamp_drops_before
+        {
             if let Some(request) = classify_own_path_request(ctx, raw) {
                 // Endpoint path-request self-answer: the relay core has no cached path to us, so C++
                 // re-announces our lxmf.delivery dest as a PATH_RESPONSE (throttled). A literal

@@ -197,7 +197,7 @@ def python_stage1(storage):
     announces.append({"id": "ANN-1", "label": "Python 1.6.1 default announce (stamp + ratchet + LXMF name)",
                       "raw": pkt.raw.hex(), "expect_valid": True, "identity_hash": py_ident.hash.hex(),
                       "public_key": py_ident.get_public_key().hex(), "ratchet": ratchet.hex(),
-                      "app_data_unstamped": app.hex()})
+                      "app_data_unstamped": app.hex(), "stamped": stamped})
     # ANN-3: same announce, one signature byte flipped (data offset 19 + 106 = signature start).
     bad = bytearray(pkt.raw)
     bad[19 + 106 + 5] ^= 0x01
@@ -216,7 +216,7 @@ def python_stage1(storage):
     announces.append({"id": "ANN-2", "label": "Python announce without stamp or ratchet", "raw": pkt2.raw.hex(),
                       "expect_valid": True, "identity_hash": py2_ident.hash.hex(),
                       "public_key": py2_ident.get_public_key().hex(), "ratchet": None,
-                      "app_data_unstamped": app2.hex()})
+                      "app_data_unstamped": app2.hex(), "stamped": False})
     out["announces"] = announces
 
     costs = []
@@ -252,8 +252,10 @@ def python_stage1(storage):
         RNS.Transport.outbound = real_outbound
         RNS.Transport.STAMP_PRS = True
     out["path_requests"] = [
-        {"label": "Python unstamped path request (1.6 format: dest|transport id|tag)", "raw": captured[0].hex(), "tag": tag1.hex()},
-        {"label": "Python stamped path request (1.6.1 default)", "raw": captured[1].hex(), "tag": tag2.hex()},
+        {"label": "Python unstamped path request (1.6 format: dest|transport id|tag)", "raw": captured[0].hex(), "tag": tag1.hex(),
+         "stamped": False},
+        {"label": "Python stamped path request (1.6.1 default)", "raw": captured[1].hex(), "tag": tag2.hex(),
+         "stamped": True},
     ]
     return out, py_dest
 
@@ -270,7 +272,7 @@ def python_verify_rust(emit, py_dest, ifaces_by_label):
            f"dest {emit['bothy_lxmf_dest']}")
 
     anns = {a["id"]: a for a in emit["announces"]}
-    for aid in ["ANN-4", "ANN-5", "ANN-7"]:
+    for aid in ["ANN-9", "ANN-4", "ANN-5"]:
         a = anns[aid]
         raw = bytes.fromhex(a["raw"])
         res = validate(raw)
@@ -291,9 +293,11 @@ def python_verify_rust(emit, py_dest, ifaces_by_label):
         enforced = validate(raw, enforced=True)
         check = f"{a['label']}: accepted with STAMPS_ENFORCED = True (the announced RNS 1.6.2 default)"
         if a["stamped"]:
-            expect(aid, "Rust->Py", a["layer"], check, enforced is True, f"validate_announce -> {enforced!r}")
+            expect("ANN-6", "Rust->Py", a["layer"], check, enforced is True, f"validate_announce -> {enforced!r}")
         else:
-            gap("ANN-6", "Rust->Py", a["layer"], check, enforced is not True, f"validate_announce -> {enforced!r}")
+            # Documented fallback: without a held destination stamp the announce goes out unstamped.
+            expect(aid, "Rust->Py", a["layer"], f"{a['label']}: dropped with STAMPS_ENFORCED = True (expected fallback)",
+                   enforced == "no_stamp", f"validate_announce -> {enforced!r}")
 
     # LXMF Bothy -> Python.
     msgs = {m["id"]: m for m in emit["messages"]}
@@ -336,14 +340,15 @@ def python_verify_rust(emit, py_dest, ifaces_by_label):
     expect("LXMF-7", "Rust->Py", "C ABI", "Python dest with enforce_ratchets: accepts Bothy's ratcheted message, drops the base-key one",
            rat is not None and base is None, f"ratcheted -> {'ok' if rat else 'None'}; base key -> {'ok' if base else 'None'}")
 
-    # IFAC in the firmware boundary: rns-lite-core has it, the C ABI the firmware links does not.
+    # IFAC at the firmware boundary: the C ABI functions, and whether the pump calls them yet.
     header = (REPO / "protocol" / "include" / "ratspeak_protocol.h").read_text()
-    abi_ifac = sorted(set(re.findall(r"\brs_handheld_\w*ifac\w*\s*\(", header, re.IGNORECASE)))
-    pump = REPO / "src" / "core" / "protocol" / "RustInterfacePump.cpp"
-    unwired = pump.is_file() and "No handheld IFAC is configured" in pump.read_text()
-    gap("IFAC-0", "Rust", "C ABI", "C ABI exposes IFAC sign/verify and the firmware pump applies it",
-        not abi_ifac or unwired, f"IFAC functions in ratspeak_protocol.h: {abi_ifac or 'none'}; "
-                                 f"RustInterfacePump.cpp still says 'No handheld IFAC is configured': {unwired}")
+    abi_ifac = sorted(set(re.findall(r"\b(rs_handheld_\w*ifac\w*)\s*\(", header, re.IGNORECASE)))
+    expect("IFAC-0", "Rust", "C ABI", "C ABI declares IFAC configure / size / mask / unmask",
+           {"rs_handheld_rns_ifac_configure", "rs_handheld_rns_ifac_size", "rs_handheld_rns_ifac_mask",
+            "rs_handheld_rns_ifac_unmask"} <= set(abi_ifac), f"{abi_ifac}")
+    pump_src = "".join(p.read_text(errors="ignore") for p in (REPO / "src" / "core" / "protocol").glob("*.cpp"))
+    row("IFAC-8", "Rust", "firmware", "firmware pump calls the IFAC ABI (wired outside protocol/)", "INFO",
+        "wired" if "rs_handheld_rns_ifac_" in pump_src else "not yet: src/core/protocol never calls rs_handheld_rns_ifac_*")
 
     # IFAC: Rust-masked frames through Python's real IFAC code.
     for f in emit["ifac"]:
@@ -352,14 +357,14 @@ def python_verify_rust(emit, py_dest, ifaces_by_label):
                iface.ifac_key.hex() == f["key"])
         masked = bytes.fromhex(f["masked"])
         ok, plain = RNS.Transport.handle_ifac(masked, iface)
-        expect("IFAC-3", "Rust->Py", "lite", f"'{f['label']}' size {f['size']}: Rust-masked frame passes Transport.handle_ifac",
+        expect("IFAC-3", "Rust->Py", "C ABI", f"'{f['label']}' size {f['size']}: Rust-masked frame passes Transport.handle_ifac",
                ok and plain is not None and plain.hex() == f["plain"])
         RNS.Transport.transmit(iface, bytes.fromhex(f["plain"]))
-        expect("IFAC-5", "both", "lite", f"'{f['label']}': Rust and Python produce identical masked bytes",
+        expect("IFAC-5", "both", "C ABI", f"'{f['label']}': Rust and Python produce identical masked bytes",
                iface.captured[-1].hex() == f["masked"])
     other = ifaces_by_label["name only"]
     ok, _ = RNS.Transport.handle_ifac(bytes.fromhex(emit["ifac"][0]["masked"]), other)
-    expect("IFAC-4", "Rust->Py", "lite", "Rust frame for 'name+passphrase' rejected by a 'name only' interface", not ok,
+    expect("IFAC-4", "Rust->Py", "C ABI", "Rust frame for 'name+passphrase' rejected by a 'name only' interface", not ok,
            f"violations={other.violations[-1:] if other.violations else []}")
 
     # Path requests from Bothy, judged with Python's own parser and stamp check (Transport.py:2172-2230).
@@ -375,11 +380,12 @@ def python_verify_rust(emit, py_dest, ifaces_by_label):
             stamp_ok = RNS.Transport.validate_pr_stamp(pr[3][RNS.Transport.PR_EXT_HEADERLENGTH:], pr[0], pr[2])
         expect(p["id"], "Rust->Py", p["layer"], f"{p['label']}: format accepted by RNS 1.6.1 (length {len(pkt.data)})", fmt_ok,
                f"dest/tid/tag parsed: {pr is not None}; stamp valid: {stamp_ok}")
-        check = f"{p['label']}: survives STAMPS_ENFORCED = True (needs a valid PR stamp)"
         if p["stamped"]:
-            expect(p["id"], "Rust->Py", p["layer"], check, stamp_ok, f"value_fp={p.get('stamp_value_fp')}")
+            expect("PR-4", "Rust->Py", p["layer"], f"{p['label']}: valid PR stamp, survives STAMPS_ENFORCED = True",
+                   stamp_ok, "Transport.validate_pr_stamp at PR_COST 15.8")
         else:
-            gap("PR-4", "Rust->Py", p["layer"], check, not stamp_ok, "no stamp extension; Transport.py:2229-2230 drops it when enforced")
+            expect(p["id"], "Rust->Py", p["layer"], f"{p['label']}: no stamp, dropped with STAMPS_ENFORCED = True (expected)",
+                   not stamp_ok, "Transport.py:2229-2230 drops unstamped path requests when enforced")
 
     # IFAC end to end: Bothy's announce, masked by Rust, through Python's full inbound path.
     iface = ifaces_by_label["name+passphrase"]
@@ -387,7 +393,7 @@ def python_verify_rust(emit, py_dest, ifaces_by_label):
     deadline = time.time() + 5          # announce processing finishes on Transport's own thread
     while not RNS.Transport.has_path(bothy_dest) and time.time() < deadline:
         time.sleep(0.05)
-    expect("IFAC-6", "Rust->Py", "lite", "Rust-masked Bothy announce through Transport.inbound on an IFAC interface: path learned",
+    expect("IFAC-6", "Rust->Py", "C ABI", "Rust-masked Bothy announce through Transport.inbound on an IFAC interface: path learned",
            RNS.Transport.has_path(bothy_dest), f"hops={RNS.Transport.hops_to(bothy_dest)}")
 
 
@@ -459,7 +465,7 @@ def run_rust(rust_bin, stage, payload):
 
 
 def print_table(verbose):
-    order = {"ID": 0, "ANN": 1, "STAMP": 2, "LXMF": 3, "RAT": 4, "IFAC": 5, "PR": 6}
+    order = {"ID": 0, "POL": 0, "ANN": 1, "STAMP": 2, "LXMF": 3, "RAT": 4, "IFAC": 5, "PR": 6}
     rows = sorted(enumerate(results), key=lambda e: (order.get(e[1]["id"].split("-")[0], 9), e[1]["id"], e[0]))
     print()
     print(f"{'ID':8} {'Direction':9} {'Layer':7} {'Status':6} Check")

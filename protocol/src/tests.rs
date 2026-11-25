@@ -711,6 +711,21 @@ const OTHER_PROFILE: i32 = if ACTIVE_PROFILE == RS_HANDHELD_PROFILE_SMALL {
 
 /// Heap slot for the active profile's node + placement open_transport into it.
 /// The returned Box OWNS the node memory: keep it alive until after shutdown.
+/// Bothy's default stamps own path requests (request_path -> Pending until stamped). Tests of
+/// the immediate path-request wire/outbound mechanics switch that off first.
+pub(super) fn unstamped_prs(ctx: *mut RsHandheldRns) {
+    let mut policy = RsHandheldStampPolicy::default();
+    assert_eq!(
+        unsafe { rs_handheld_rns_get_stamp_policy(ctx, &mut policy) },
+        RsHandheldStatus::Ok
+    );
+    policy.stamp_prs = 0;
+    assert_eq!(
+        unsafe { rs_handheld_rns_set_stamp_policy(ctx, &policy) },
+        RsHandheldStatus::Ok
+    );
+}
+
 pub(super) fn open_transport_into(
     ctx: *mut RsHandheldRns,
     enabled: i32,
@@ -1922,6 +1937,7 @@ fn transport_announce_budget_drops_burst_but_exempts_path_responses() {
 fn transport_request_path_emits_wire_packet() {
     let ctx = loaded_ctx();
     let _node = open_transport_into(ctx, 1);
+    unstamped_prs(ctx);
     let dest = [0x11u8; 16];
     let tag = [0x22u8; 16];
     assert_eq!(
@@ -1962,6 +1978,7 @@ fn transport_request_path_endpoint_carries_transport_id() {
     // Every 1.6.0 node sends dest || transport_id || tag, endpoint or not (Transport.py:3702@1.6.0).
     let ctx = loaded_ctx();
     let _node = open_transport_into(ctx, 0);
+    unstamped_prs(ctx);
     let dest = [0x11u8; 16];
     let tag = [0x22u8; 16];
     assert_eq!(
@@ -1997,6 +2014,7 @@ fn transport_request_path_endpoint_carries_transport_id() {
 fn path_request_outcomes_map_to_firmware_statuses() {
     let ctx = loaded_ctx();
     let _node = open_transport_into(ctx, 0);
+    unstamped_prs(ctx);
     let dest = [0x11u8; 16];
     assert_eq!(
         unsafe { rs_handheld_rns_request_path(ctx, &dest, &[1; 16], 1, 1000) },
@@ -2040,6 +2058,7 @@ fn poll_outbound_undersized_buffer_preserves_frame() {
     // An undersized `out` must return ErrCapacity WITHOUT consuming the queued frame.
     let ctx = loaded_ctx();
     let _node = open_transport_into(ctx, 1);
+    unstamped_prs(ctx);
     let dest = [0x11u8; 16];
     let tag = [0x22u8; 16];
     assert_eq!(
@@ -4422,6 +4441,7 @@ fn freshness_rejected_announce_surfaces_no_event_and_changes_no_peer_state() {
 fn retained_outbound_capacity_exclusive_mode_and_partial_transfer() {
     let ctx = loaded_ctx();
     let _node = open_transport_into(ctx, 1);
+    unstamped_prs(ctx);
     let dest = [0x31; 16];
     let tag = [0x42; 16];
     assert_eq!(
@@ -4537,6 +4557,7 @@ fn retained_outbound_capacity_exclusive_mode_and_partial_transfer() {
 fn retained_outbound_ffi_retirement_and_invalid_transfer_do_not_consume() {
     let ctx = loaded_ctx();
     let _node = open_transport_into(ctx, 1);
+    unstamped_prs(ctx);
     let dest = [0x31; 16];
     let tag = [0x42; 16];
     assert_eq!(

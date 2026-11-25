@@ -234,6 +234,11 @@ pub unsafe extern "C" fn rs_handheld_lxmf_relay_decrypt(
         };
         let bytes = unsafe { core::slice::from_raw_parts_mut(buffer, length) };
         match relay::decrypt_message(bytes, identity, c.ratchet_ring.private_keys()) {
+            Ok((_, _, ring_index)) if ratchet_refused(c, ring_index) => {
+                // Fail closed: do not leave base-key plaintext in the caller's buffer.
+                bytes.fill(0);
+                RsHandheldStatus::ErrCrypto
+            }
             Ok((n, id, _)) => {
                 unsafe {
                     *out_length = n;

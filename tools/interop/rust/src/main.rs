@@ -7,13 +7,14 @@
 //!
 //! * `stage1 <py1.json> <out.json>`: verify what Python produced first (identities, announces,
 //!   IFAC frames, path requests, LXMF announce app_data) and emit what Bothy produces (announces,
-//!   LXMF messages to the Python identity, IFAC frames, path requests, stamps).
+//!   LXMF messages to the Python identity, IFAC frames, path requests).
 //! * `stage2 <py2.json> <out.json>`: verify LXMF messages Python encrypted to Bothy.
 //!
-//! Everything that crosses the firmware boundary goes through the same `rs_handheld_*` C ABI
-//! functions the firmware calls (`protocol/include/ratspeak_protocol.h`). Rows whose `layer` is
-//! `lite` call rns-lite-core / lxmf-lite-core directly because the C ABI has no entry point for
-//! that feature yet; the report says so.
+//! Everything goes through the `rs_handheld_*` C ABI the firmware links
+//! (`protocol/include/ratspeak_protocol.h`), including the D8 network-policy functions (stamp
+//! policy, destination / path-request stamp jobs, IFAC, ratchet enforcement). Rows whose `layer`
+//! is `lite` call rns-lite-core / lxmf-lite-core directly because the C ABI has no entry point
+//! for that feature (LXMF fields, raw IFAC key derivation).
 //!
 //! Each check becomes one result row: `{id, dir, layer, check, status, detail}` where status is
 //! PASS / FAIL / XFAIL (known gap, expected to fail) / XPASS (a known gap no longer reproduces)
@@ -22,22 +23,12 @@
 use std::alloc::{Layout, alloc_zeroed, dealloc};
 use std::fs;
 use std::mem::MaybeUninit;
+use std::time::Instant;
 
 use ratspeak_protocol::*;
-use rns_lite_core::identity::{
-    AnnounceStampExt, LXMF_DELIVERY_NAME, LocalIdentity, compose_random_hash, name_hash,
-};
-use rns_lite_core::ifac::{IfacError, derive_ifac_key, ifac_sign_into, ifac_verify_into};
-use rns_lite_core::packet_buffer::{PacketBuffer, WireBuffer};
-use rns_lite_core::stamps::{
-    DESTINATION_VALUE_FP, LR_COST_FP, NetworkStampSearch, PR_VALUE_FP, Progress,
-    destination_stamp_material,
-};
-use rns_lite_core::transport::stamped_path_request_ext;
-use rns_lite_core::wire::{
-    DestinationType, HeaderType, PacketContext, PacketFlags, PacketHeader, PacketType, PacketView,
-    TransportType, build_packet,
-};
+use rns_lite_core::identity::LocalIdentity;
+use rns_lite_core::ifac::derive_ifac_key;
+use rns_lite_core::wire::PacketView;
 use serde_json::{Value, json};
 
 // ---- Fixed inputs (deterministic vectors; never use fixed entropy on a device) ---------------
@@ -53,6 +44,8 @@ const IV: [u8; 16] = [0x44; 16];
 const IFACE: u8 = 0;
 /// LXMF timestamp of every Bothy-built message (float seconds, like Python's time.time()).
 const LXMF_TS: f64 = 1_795_564_800.25;
+/// Attempts per stamp step call: what one service-loop slice would test on the host.
+const STEP: u32 = 1 << 20;
 
 // ---- Small helpers ----------------------------------------------------------------------------
 
@@ -89,10 +82,6 @@ impl Results {
     fn expect(&mut self, id: &str, dir: &str, layer: &str, check: &str, ok: bool, detail: String) {
         self.push(id, dir, layer, check, if ok { "PASS" } else { "FAIL" }, detail);
     }
-    /// A documented gap: XFAIL while it still reproduces (`gap_present`), XPASS once it is gone.
-    fn gap(&mut self, id: &str, dir: &str, layer: &str, check: &str, gap_present: bool, detail: String) {
-        self.push(id, dir, layer, check, if gap_present { "XFAIL" } else { "XPASS" }, detail);
-    }
 }
 
 /// One `rs_handheld_rns_t` context with Bothy's identity, optionally with an open transport node
@@ -123,6 +112,16 @@ impl Ctx {
         let mut h = [0u8; 16];
         assert_eq!(unsafe { rs_handheld_rns_destination_hash(self.ptr, &mut h) }, RsHandheldStatus::Ok);
         h
+    }
+
+    fn policy(&self) -> RsHandheldStampPolicy {
+        let mut p = RsHandheldStampPolicy::default();
+        assert_eq!(unsafe { rs_handheld_rns_get_stamp_policy(self.ptr, &mut p) }, RsHandheldStatus::Ok);
+        p
+    }
+
+    fn set_policy(&self, p: &RsHandheldStampPolicy) {
+        assert_eq!(unsafe { rs_handheld_rns_set_stamp_policy(self.ptr, p) }, RsHandheldStatus::Ok);
     }
 
     fn open_node(mut self) -> Self {
@@ -189,6 +188,60 @@ impl Ctx {
         }
         value
     }
+
+    /// Build an announce frame exactly like `ProtocolRuntime::buildAnnouncePacket`.
+    fn announce_frame(&self, ratchet: Option<&[u8; 32]>, app: &[u8]) -> Vec<u8> {
+        let order = self.commit_announce_order();
+        let (mut out, mut len, mut dest) = ([0u8; 600], 0usize, [0u8; 16]);
+        let st = unsafe {
+            rs_handheld_rns_announce(
+                self.ptr, &RNG_SEED, order, ratchet.map_or(std::ptr::null(), |r| r as *const _),
+                app.as_ptr(), app.len(), out.as_mut_ptr(), out.len(), &mut len, &mut dest,
+            )
+        };
+        assert_eq!(st, RsHandheldStatus::Ok, "announce");
+        frame(1, 0, ratchet.is_some(), &dest, &out[..len])
+    }
+
+    fn ingest(&self, raw: &[u8], now_ms: u64) -> (RsHandheldStatus, i32) {
+        let mut action = -1i32;
+        let mut ev = zeroed::<RsHandheldAnnounceEvent>();
+        let mut local = zeroed::<RsHandheldLocalFrame>();
+        let st = unsafe {
+            rs_handheld_rns_packet_ingest(self.ptr, raw.as_ptr(), raw.len(), IFACE, now_ms, &mut action, &mut *ev, &mut *local)
+        };
+        (st, action)
+    }
+
+    fn has_path(&self, dest: &[u8; 16], now_ms: u64) -> i32 {
+        let mut has = 0i32;
+        unsafe { rs_handheld_rns_has_path(self.ptr, dest, now_ms, &mut has) };
+        has
+    }
+
+    fn take_outbound(&self) -> Vec<u8> {
+        let mut out = [0u8; 600];
+        let (mut len, mut ident, mut targets, mut gens, mut lifetime) =
+            (0usize, 0u64, 0u8, [0u32; 7], [0u8; RS_HANDHELD_TX_LIFETIME_BYTES]);
+        let st = unsafe {
+            rs_handheld_rns_outbound_select(self.ptr, 0, 0, &[1; 7], 1, out.as_mut_ptr(), out.len(), &mut len,
+                &mut ident, &mut targets, &mut gens, &mut lifetime)
+        };
+        assert_eq!(st, RsHandheldStatus::Ok, "outbound_select");
+        out[..len].to_vec()
+    }
+
+    fn ifac_configure(&self, iface: u8, name: Option<&str>, pass: Option<&str>, size: u8) -> RsHandheldStatus {
+        let (n, p) = (name.unwrap_or(""), pass.unwrap_or(""));
+        unsafe { rs_handheld_rns_ifac_configure(self.ptr, iface, n.as_ptr(), n.len(), p.as_ptr(), p.len(), size) }
+    }
+
+    fn ifac(&self, mask: bool, iface: u8, input: &[u8]) -> (RsHandheldStatus, Vec<u8>) {
+        let (mut out, mut len) = ([0u8; 600], 0usize);
+        let f = if mask { rs_handheld_rns_ifac_mask } else { rs_handheld_rns_ifac_unmask };
+        let st = unsafe { f(self.ptr, iface, input.as_ptr(), input.len(), out.as_mut_ptr(), out.len(), &mut len) };
+        (st, out[..len].to_vec())
+    }
 }
 
 impl Drop for Ctx {
@@ -214,8 +267,8 @@ fn bothy_app_data(name: &str) -> Vec<u8> {
     v
 }
 
-/// Frame a payload exactly like `ProtocolRuntime::buildAnnouncePacket` / the LXMF send path:
-/// HEADER_1 broadcast, hops 0, through `rs_handheld_rns_packet_build_flagged`.
+/// Frame a payload exactly like the firmware: HEADER_1 broadcast, hops 0, through
+/// `rs_handheld_rns_packet_build_flagged`.
 fn frame(packet_type: i32, context: u8, context_flag: bool, dest: &[u8; 16], payload: &[u8]) -> Vec<u8> {
     let mut out = [0u8; 600];
     let mut len = 0usize;
@@ -229,26 +282,41 @@ fn frame(packet_type: i32, context: u8, context_flag: bool, dest: &[u8; 16], pay
     out[..len].to_vec()
 }
 
-/// Deterministic exhaustive stamp search (counter candidates): reproducible vectors and run time.
-fn search_stamp(material: &[u8], cost_fp: u16) -> ([u8; 14], u32, u64) {
-    let mut search = NetworkStampSearch::new(material, cost_fp, u64::MAX).expect("stamp cost");
-    let mut counter: u64 = 0;
-    loop {
-        let p = search.step(1 << 16, |c| {
-            c.fill(0);
-            c[6..].copy_from_slice(&counter.to_be_bytes());
-            counter += 1;
-        });
-        match p {
-            Progress::Complete { stamp, value_fp } => return (stamp, value_fp, search.attempts()),
-            Progress::Searching { .. } => continue,
-            other => panic!("stamp search ended: {other:?}"),
-        }
-    }
-}
-
 fn status_name(st: RsHandheldStatus) -> String {
     format!("{st:?}")
+}
+
+/// Run the destination-stamp job through the C ABI the way the firmware would: begin, step in
+/// bounded slices, persist the job struct half way and resume from the copy, then load the stamp.
+fn destination_stamp(r: &mut Results, ctx: &Ctx) {
+    let mut job = RsHandheldDestStamp::default();
+    assert_eq!(unsafe { rs_handheld_rns_dest_stamp_begin(ctx.ptr, &mut job) }, RsHandheldStatus::Ok);
+    let t0 = Instant::now();
+    let (mut calls, mut persisted) = (0u32, false);
+    loop {
+        calls += 1;
+        match unsafe { rs_handheld_rns_dest_stamp_step(ctx.ptr, &mut job, STEP) } {
+            RsHandheldStatus::Pending => {
+                if calls == 8 && !persisted {
+                    // "Reboot": the caller stores the 48-byte job verbatim and resumes from it.
+                    let bytes: [u8; 48] = unsafe { std::mem::transmute(job) };
+                    job = unsafe { std::mem::transmute::<[u8; 48], RsHandheldDestStamp>(bytes) };
+                    persisted = true;
+                }
+            }
+            RsHandheldStatus::Ok => break,
+            other => panic!("dest_stamp_step -> {other:?}"),
+        }
+    }
+    let secs = t0.elapsed().as_secs_f64();
+    let mut value = 0u32;
+    let st = unsafe { rs_handheld_rns_dest_stamp_load(ctx.ptr, &job.stamp, &mut value) };
+    r.expect("STAMP-1", "Rust", "C ABI", "destination stamp job: begin/step (resumed from a persisted copy)/load",
+        st == RsHandheldStatus::Ok && value >= u32::from(job.target_fp),
+        format!("load -> {}; value {:.2} >= target {:.2}", status_name(st), value as f64 / 256.0, job.target_fp as f64 / 256.0));
+    r.push("STAMP-2", "Rust", "C ABI", "destination stamp search cost on the host (one core, SHA-NI)", "INFO",
+        format!("{} attempts in {calls} steps of {STEP}, {secs:.1} s ({:.1} M/s); one-off per identity",
+            job.next_counter, job.next_counter as f64 / secs / 1e6));
 }
 
 // ---- Stage 1 ----------------------------------------------------------------------------------
@@ -278,6 +346,13 @@ fn stage1(input: &Value) -> Value {
             format!("rust id={} dest={} | py id={} dest={}", hex(&idh), hex(&dest), hs(v, "identity_hash"), hs(v, "lxmf_delivery_hash")),
         );
     }
+
+    // -- Bothy's default network policy -------------------------------------------------------------
+    let p = Ctx::new(&bothy_prv).policy();
+    r.expect("POL-0", "Rust", "C ABI", "Bothy default stamp policy = RNS 1.6.1 defaults (check, stamp own announces and PRs, no enforcement)",
+        (p.stamps_enabled, p.stamps_enforced, p.stamp_destinations, p.stamp_prs) == (1, 0, 1, 1),
+        format!("enabled/enforced/destinations/prs = {}/{}/{}/{}; costs fp {}/{}/{}/{}", p.stamps_enabled, p.stamps_enforced,
+            p.stamp_destinations, p.stamp_prs, p.destination_cost_fp, p.destination_value_fp, p.pr_cost_fp, p.pr_value_fp));
 
     // -- ANN-*: Python announces validated by Rust -----------------------------------------------
     let mut py_ratchet: Option<[u8; 32]> = None;
@@ -320,19 +395,24 @@ fn stage1(input: &Value) -> Value {
             py_ratchet = Some(ev.ratchet);
         }
 
-        // Same frame through the full packet ingest path of an open endpoint node.
+        // Same frame through the full packet ingest path, default policy and enforcing policy.
         let node = Ctx::new(&bothy_prv).open_node();
-        let mut action = -1i32;
-        let mut ev2 = zeroed::<RsHandheldAnnounceEvent>();
-        let mut local = zeroed::<RsHandheldLocalFrame>();
-        let st2 = unsafe {
-            rs_handheld_rns_packet_ingest(node.ptr, raw.as_ptr(), raw.len(), IFACE, 1_000, &mut action, &mut *ev2, &mut *local)
-        };
-        let mut has_path = 0i32;
-        unsafe { rs_handheld_rns_has_path(node.ptr, &dest, 1_500, &mut has_path) };
+        let (st2, action) = node.ingest(&raw, 1_000);
+        let has_path = node.has_path(&dest, 1_500);
         r.expect(&id, "Py->Rust", "C ABI", &format!("{label}: packet_ingest learns the announce and a path"),
             st2 == RsHandheldStatus::Ok && action == 2 && has_path == 1,
             format!("status={} action={action} (2=LearnedAnnounce) has_path={has_path}", status_name(st2)));
+        let node = Ctx::new(&bothy_prv).open_node();
+        let mut p = node.policy();
+        p.stamps_enforced = 1;
+        node.set_policy(&p);
+        let (st3, action) = node.ingest(&raw, 1_000);
+        let has_path = node.has_path(&dest, 1_500);
+        let stamped = a["stamped"].as_bool().unwrap();
+        r.expect("ANN-10", "Py->Rust", "C ABI",
+            &format!("{label}: Bothy with stamps_enforced {}", if stamped { "learns it" } else { "drops it" }),
+            st3 == RsHandheldStatus::Ok && (has_path == 1) == stamped,
+            format!("status={} action={action} has_path={has_path}", status_name(st3)));
     }
 
     // -- LXMF announce app_data: Rust reads the LXMF delivery stamp cost Python announces ---------
@@ -347,55 +427,63 @@ fn stage1(input: &Value) -> Value {
             format!("known={known} cost_fp={cost} (expected known={} cost_fp={})", c["known"], c["cost_fp"]));
     }
 
-    // -- IFAC: Python-masked frames verified by rns-lite-core -------------------------------------
+    // -- IFAC: Python-masked frames through the C ABI ---------------------------------------------
     for f in input["ifac"].as_array().unwrap() {
+        let label = hs(f, "label");
         let name = f["network_name"].as_str();
         let pass = f["passphrase"].as_str();
         let size = f["size"].as_u64().unwrap() as u8;
         let key = derive_ifac_key(name, pass).expect("ifac key");
-        r.expect("IFAC-1", "both", "lite", &format!("IFAC key derivation '{}'", hs(f, "label")),
+        r.expect("IFAC-1", "both", "lite", &format!("IFAC key derivation '{label}' (key stays inside the C ABI)"),
             hex(&key) == hs(f, "key"), format!("rust={}… python={}…", &hex(&key)[..16], &hs(f, "key")[..16]));
         let masked = unhex(&hs(f, "masked"));
         let plain = unhex(&hs(f, "plain"));
-        let mut out = PacketBuffer::default();
-        let res = ifac_verify_into(&masked, &key, size, &mut out);
-        r.expect("IFAC-2", "Py->Rust", "lite", &format!("'{}' size {size}: Python-masked frame unmasks and authenticates", hs(f, "label")),
-            res.is_ok() && out.as_slice() == plain.as_slice(), format!("{res:?}"));
-        if res.is_ok() {
-            // What a wired-up firmware would do next: hand the unmasked frame to packet_ingest.
-            let node = Ctx::new(&bothy_prv).open_node();
-            let mut action = -1i32;
-            let mut ev = zeroed::<RsHandheldAnnounceEvent>();
-            let mut local = zeroed::<RsHandheldLocalFrame>();
-            let st = unsafe {
-                rs_handheld_rns_packet_ingest(node.ptr, out.as_slice().as_ptr(), out.len(), IFACE, 1_000, &mut action, &mut *ev, &mut *local)
-            };
-            r.expect("IFAC-7", "Py->Rust", "lite", &format!("'{}': unmasked Python announce accepted by packet_ingest", hs(f, "label")),
-                st == RsHandheldStatus::Ok && action == 2, format!("status={} action={action}", status_name(st)));
+        let ctx = Ctx::new(&bothy_prv).open_node();
+        let mut off_size = 99u8;
+        unsafe { rs_handheld_rns_ifac_size(ctx.ptr, IFACE, &mut off_size) };
+        let st_cfg = ctx.ifac_configure(IFACE, name, pass, size);
+        assert_eq!(ctx.ifac_configure(1, name, Some("not-the-network-passphrase"), size), RsHandheldStatus::Ok);
+        let (st, out) = ctx.ifac(false, IFACE, &masked);
+        r.expect("IFAC-2", "Py->Rust", "C ABI", &format!("'{label}' size {size}: ifac_unmask authenticates a Python-masked frame"),
+            off_size == 0 && st_cfg == RsHandheldStatus::Ok && st == RsHandheldStatus::Ok && out == plain,
+            format!("default size {off_size} (off); configure -> {}; unmask -> {}", status_name(st_cfg), status_name(st)));
+        let (st_wrong, _) = ctx.ifac(false, 1, &masked);
+        let (st_clear, _) = ctx.ifac(false, IFACE, &plain);
+        r.expect("IFAC-4", "Py->Rust", "C ABI", &format!("'{label}': wrong passphrase and clear frame on an IFAC interface are dropped"),
+            st_wrong == RsHandheldStatus::ErrCrypto && st_clear == RsHandheldStatus::ErrCrypto,
+            format!("wrong key -> {}; clear frame -> {}", status_name(st_wrong), status_name(st_clear)));
+        if st == RsHandheldStatus::Ok {
+            let (st_in, action) = ctx.ingest(&out, 1_000);
+            r.expect("IFAC-7", "Py->Rust", "C ABI", &format!("'{label}': unmasked Python announce accepted by packet_ingest"),
+                st_in == RsHandheldStatus::Ok && action == 2, format!("status={} action={action}", status_name(st_in)));
         }
-        // Same frame with a different passphrase must be refused.
-        let wrong = derive_ifac_key(name, Some("not-the-network-passphrase")).unwrap();
-        let res_wrong = ifac_verify_into(&masked, &wrong, size, &mut out);
-        r.expect("IFAC-4", "Py->Rust", "lite", &format!("'{}': wrong passphrase rejected", hs(f, "label")),
-            matches!(res_wrong, Err(IfacError::AuthenticationFailed)), format!("{res_wrong:?}"));
     }
 
-    // -- PR: Python path requests for Bothy's destination, through the open node -----------------
+    // -- PR: Python path requests for Bothy's destination, default and enforcing policy ----------
     for p in input["path_requests"].as_array().unwrap() {
         let raw = unhex(&hs(p, "raw"));
-        let node = Ctx::new(&bothy_prv).open_node();
-        let mut action = -1i32;
-        let mut ev = zeroed::<RsHandheldAnnounceEvent>();
-        let mut local = zeroed::<RsHandheldLocalFrame>();
-        let st = unsafe {
-            rs_handheld_rns_packet_ingest(node.ptr, raw.as_ptr(), raw.len(), IFACE, 2_000, &mut action, &mut *ev, &mut *local)
-        };
-        let (mut tag, mut tag_len) = ([0u8; 16], 0usize);
-        let st_tag = unsafe { rs_handheld_rns_take_own_path_request_tag(node.ptr, &mut tag, &mut tag_len) };
-        let ok = st == RsHandheldStatus::Ok && action == 10 && st_tag == RsHandheldStatus::Ok
-            && hex(&tag[..tag_len]) == hs(p, "tag");
-        r.expect("PR-3", "Py->Rust", "C ABI", &format!("{}: Bothy recognises a path request for its own destination", hs(p, "label")), ok,
-            format!("status={} action={action} (10=PATH_REQUEST_SELF) tag_ok={}", status_name(st), hex(&tag[..tag_len]) == hs(p, "tag")));
+        let stamped = p["stamped"].as_bool().unwrap();
+        for enforced in [false, true] {
+            let node = Ctx::new(&bothy_prv).open_node();
+            if enforced {
+                let mut pol = node.policy();
+                pol.stamps_enforced = 1;
+                node.set_policy(&pol);
+            }
+            let (st, action) = node.ingest(&raw, 2_000);
+            let (mut tag, mut tag_len) = ([0u8; 16], 0usize);
+            let st_tag = unsafe { rs_handheld_rns_take_own_path_request_tag(node.ptr, &mut tag, &mut tag_len) };
+            let seen = st == RsHandheldStatus::Ok && action == 10 && st_tag == RsHandheldStatus::Ok
+                && hex(&tag[..tag_len]) == hs(p, "tag");
+            if enforced {
+                r.expect("PR-5", "Py->Rust", "C ABI",
+                    &format!("{}: Bothy with stamps_enforced {}", hs(p, "label"), if stamped { "answers it" } else { "drops it" }),
+                    seen == stamped, format!("status={} action={action}", status_name(st)));
+            } else {
+                r.expect("PR-3", "Py->Rust", "C ABI", &format!("{}: Bothy recognises a path request for its own destination", hs(p, "label")),
+                    seen, format!("status={} action={action} (10=PATH_REQUEST_SELF)", status_name(st)));
+            }
+        }
     }
 
     // ---- What Bothy emits ------------------------------------------------------------------------
@@ -411,57 +499,20 @@ fn stage1(input: &Value) -> Value {
 
     let mut announces = Vec::new();
     {
-        // Plain announce (no ratchet): wire value = committed announce order, as the firmware does.
-        let ctx = Ctx::new(&bothy_prv);
-        let order = ctx.commit_announce_order();
-        let (mut out, mut len, mut dest) = ([0u8; 600], 0usize, [0u8; 16]);
-        let st = unsafe {
-            rs_handheld_rns_announce(ctx.ptr, &RNG_SEED, order, std::ptr::null(), app.as_ptr(), app.len(),
-                out.as_mut_ptr(), out.len(), &mut len, &mut dest)
-        };
-        assert_eq!(st, RsHandheldStatus::Ok);
-        announces.push(json!({"label": "Bothy announce, no ratchet (C ABI)", "id": "ANN-4", "layer": "C ABI",
-            "raw": hex(&frame(1, 0, false, &dest, &out[..len])), "ratchet": null, "stamped": false}));
+        // Before any destination stamp is held: the documented unstamped fallback.
+        let early = Ctx::new(&bothy_prv);
+        announces.push(json!({"label": "Bothy announce before a stamp is held (C ABI)", "id": "ANN-9", "layer": "C ABI",
+            "raw": hex(&early.announce_frame(None, &app)), "ratchet": null, "stamped": false}));
 
-        // Ratcheted announce: rotate + commit ring and order first (RustRatchetStore::prepareAnnounce).
+        // Default policy + destination stamp job + load, then plain and ratcheted announces.
         let ctx = Ctx::new(&bothy_prv);
+        destination_stamp(&mut r, &ctx);
+        announces.push(json!({"label": "Bothy stamped announce, no ratchet (C ABI)", "id": "ANN-4", "layer": "C ABI",
+            "raw": hex(&ctx.announce_frame(None, &app)), "ratchet": null, "stamped": true}));
         let ratchet = ctx.rotate_ratchet();
-        let order = ctx.commit_announce_order();
-        let st = unsafe {
-            rs_handheld_rns_announce(ctx.ptr, &RNG_SEED, order, &ratchet, app.as_ptr(), app.len(),
-                out.as_mut_ptr(), out.len(), &mut len, &mut dest)
-        };
-        assert_eq!(st, RsHandheldStatus::Ok);
         emit.insert("bothy_ratchet".into(), json!(hex(&ratchet)));
-        announces.push(json!({"label": "Bothy announce with ratchet (C ABI)", "id": "ANN-5", "layer": "C ABI",
-            "raw": hex(&frame(1, 0, true, &dest, &out[..len])), "ratchet": hex(&ratchet), "stamped": false}));
-
-        // Stamped announce, built with rns-lite-core because the C ABI cannot (announce.rs:117 calls
-        // create_lxmf_announce, which never appends the stamp extension).
-        let nh = name_hash(LXMF_DELIVERY_NAME);
-        let material = destination_stamp_material(&my_dest, lite_id.public_key(), &nh);
-        let t0 = std::time::Instant::now();
-        let (stamp, value_fp, attempts) = search_stamp(&material, DESTINATION_VALUE_FP);
-        let secs = t0.elapsed().as_secs_f64();
-        let ext = AnnounceStampExt { stamp, lr_cost_fp: LR_COST_FP };
-        let random_hash = compose_random_hash(&RNG_SEED, order);
-        let mut buf = [0u8; 600];
-        let n = lite_id
-            .create_announce_stamped(&nh, &random_hash, Some(&ratchet), &app, Some(&ext), &mut buf)
-            .expect("stamped announce");
-        let header = PacketHeader {
-            flags: PacketFlags {
-                header_type: HeaderType::Header1, context_flag: true, transport_type: TransportType::Broadcast,
-                destination_type: DestinationType::Single, packet_type: PacketType::Announce,
-            },
-            hops: 0, transport_id: None, destination_hash: my_dest, context: PacketContext::from_byte(0),
-        };
-        let raw = build_packet(header, &buf[..n]).expect("frame");
-        announces.push(json!({"label": "Bothy stamped announce (rns-lite-core API)", "id": "ANN-7", "layer": "lite",
-            "raw": hex(raw.as_slice()), "ratchet": hex(&ratchet), "stamped": true,
-            "stamp_value_fp": value_fp, "stamp_attempts": attempts, "stamp_secs": secs}));
-        r.push("STAMP-1", "Rust", "lite", "destination stamp search at DESTINATION_VALUE 25.0 (host, single thread)", "INFO",
-            format!("value {:.2} after {attempts} SHA-256 attempts in {secs:.1} s (one-off per identity; Python persists it)", value_fp as f64 / 256.0));
+        announces.push(json!({"label": "Bothy stamped announce with ratchet (C ABI)", "id": "ANN-5", "layer": "C ABI",
+            "raw": hex(&ctx.announce_frame(Some(&ratchet), &app)), "ratchet": hex(&ratchet), "stamped": true}));
     }
     emit.insert("announces".into(), Value::Array(announces));
 
@@ -510,58 +561,56 @@ fn stage1(input: &Value) -> Value {
     }
     emit.insert("messages".into(), Value::Array(messages));
 
-    // -- IFAC frames masked by Rust ---------------------------------------------------------------
+    // -- IFAC frames masked by the C ABI ----------------------------------------------------------
     let mut ifac = Vec::new();
+    let plain = unhex(&hs(&emit["announces"][1], "raw"));
     for f in input["ifac"].as_array().unwrap() {
-        let key = derive_ifac_key(f["network_name"].as_str(), f["passphrase"].as_str()).unwrap();
         let size = f["size"].as_u64().unwrap() as u8;
-        let plain = unhex(&hs(&emit["announces"][0], "raw"));
-        let mut out = WireBuffer::default();
-        ifac_sign_into(&plain, &key, size, &mut out).expect("ifac sign");
+        let ctx = Ctx::new(&bothy_prv);
+        assert_eq!(ctx.ifac_configure(IFACE, f["network_name"].as_str(), f["passphrase"].as_str(), size), RsHandheldStatus::Ok);
+        let (st, masked) = ctx.ifac(true, IFACE, &plain);
+        assert_eq!(st, RsHandheldStatus::Ok, "ifac_mask");
+        let key = derive_ifac_key(f["network_name"].as_str(), f["passphrase"].as_str()).unwrap();
         ifac.push(json!({"label": hs(f, "label"), "network_name": f["network_name"], "passphrase": f["passphrase"],
-            "size": size, "key": hex(&key), "plain": hex(&plain), "masked": hex(out.as_slice())}));
+            "size": size, "key": hex(&key), "plain": hex(&plain), "masked": hex(&masked)}));
     }
     emit.insert("ifac".into(), Value::Array(ifac));
 
-    // -- Path requests from Bothy -----------------------------------------------------------------
+    // -- Path requests from Bothy (C ABI) ---------------------------------------------------------
     let mut prs = Vec::new();
     {
+        // Default policy: request_path -> Pending, stamper stepped until the stamped request is queued.
         let node = Ctx::new(&bothy_prv).open_node();
         let tag = [0x7Au8; 16];
         let st = unsafe { rs_handheld_rns_request_path(node.ptr, &py_dest, &tag, IFACE, 5_000) };
-        let mut out = [0u8; 600];
-        let (mut len, mut ident, mut targets, mut gens, mut lifetime) = (0usize, 0u64, 0u8, [0u32; 7], [0u8; RS_HANDHELD_TX_LIFETIME_BYTES]);
-        let st2 = unsafe {
-            rs_handheld_rns_outbound_select(node.ptr, 0, 0, &[1; 7], 0, out.as_mut_ptr(), out.len(), &mut len,
-                &mut ident, &mut targets, &mut gens, &mut lifetime)
-        };
-        r.push("PR-0", "Rust", "C ABI", "request_path queues a frame immediately (stamp policy has stamp_prs = false)",
-            if st == RsHandheldStatus::Ok && st2 == RsHandheldStatus::Ok && len > 0 { "INFO" } else { "FAIL" },
-            format!("request_path={} outbound_select={} len={len}", status_name(st), status_name(st2)));
-        prs.push(json!({"label": "Bothy path request (C ABI, endpoint node)", "id": "PR-1", "layer": "C ABI",
-            "raw": hex(&out[..len]), "tag": hex(&tag), "transport_id": hex(&node.identity_hash()), "stamped": false}));
+        let t0 = Instant::now();
+        let (mut state, mut calls, mut st_step) = (-1i32, 0u64, RsHandheldStatus::Ok);
+        while calls < 10_000 {
+            calls += 1;
+            st_step = unsafe { rs_handheld_rns_path_request_stamp_step(node.ptr, 5_000 + calls, 1024, &mut state) };
+            if st_step != RsHandheldStatus::Ok || state != RS_HANDHELD_PR_STAMP_SEARCHING {
+                break;
+            }
+        }
+        let secs = t0.elapsed().as_secs_f64();
+        let raw = node.take_outbound();
+        r.expect("PR-0", "Rust", "C ABI", "request_path -> Pending, path_request_stamp_step until SENT, frame in outbound_select",
+            st == RsHandheldStatus::Pending && st_step == RsHandheldStatus::Ok && state == RS_HANDHELD_PR_STAMP_SENT && !raw.is_empty(),
+            format!("request_path={} last step={} state={state} after {calls} steps of 1024 ({secs:.3} s) len={}",
+                status_name(st), status_name(st_step), raw.len()));
+        prs.push(json!({"label": "Bothy path request, default policy (C ABI)", "id": "PR-1", "layer": "C ABI",
+            "raw": hex(&raw), "tag": hex(&tag), "transport_id": hex(&node.identity_hash()), "stamped": true}));
 
-        // Stamped variant built from rns-lite-core primitives (C ABI cannot switch stamp_prs on).
+        // stamp_prs off: the immediate unstamped request (the pre-D8 behaviour).
+        let node = Ctx::new(&bothy_prv).open_node();
+        let mut pol = node.policy();
+        pol.stamp_prs = 0;
+        node.set_policy(&pol);
         let tag2 = [0x7Bu8; 16];
-        let material = rns_lite_core::pr_stamper::pr_stamp_material(&py_dest, &tag2);
-        let (stamp, value_fp, attempts) = search_stamp(&material, PR_VALUE_FP);
-        let mut payload = Vec::new();
-        payload.extend_from_slice(&py_dest);
-        payload.extend_from_slice(&node.identity_hash());
-        payload.extend_from_slice(&tag2);
-        payload.extend_from_slice(&stamped_path_request_ext(&stamp));
-        let pr_dest = rns_lite_core::identity::destination_hash_from_name("rnstransport.path.request", None);
-        let header = PacketHeader {
-            flags: PacketFlags {
-                header_type: HeaderType::Header1, context_flag: false, transport_type: TransportType::Broadcast,
-                destination_type: DestinationType::Plain, packet_type: PacketType::Data,
-            },
-            hops: 0, transport_id: None, destination_hash: pr_dest, context: PacketContext::from_byte(0),
-        };
-        let raw = build_packet(header, &payload).expect("pr frame");
-        prs.push(json!({"label": "Bothy stamped path request (rns-lite-core primitives)", "id": "PR-2", "layer": "lite",
-            "raw": hex(raw.as_slice()), "tag": hex(&tag2), "transport_id": hex(&node.identity_hash()), "stamped": true,
-            "stamp_value_fp": value_fp, "stamp_attempts": attempts}));
+        let st = unsafe { rs_handheld_rns_request_path(node.ptr, &py_dest, &tag2, IFACE, 5_000) };
+        assert_eq!(st, RsHandheldStatus::Ok);
+        prs.push(json!({"label": "Bothy path request with stamp_prs = 0 (C ABI)", "id": "PR-2", "layer": "C ABI",
+            "raw": hex(&node.take_outbound()), "tag": hex(&tag2), "transport_id": hex(&node.identity_hash()), "stamped": false}));
     }
     emit.insert("path_requests".into(), Value::Array(prs));
 
@@ -576,11 +625,20 @@ fn stage2(input: &Value) -> Value {
     let py_pub: [u8; 64] = unhex_n(&hs(input, "python_public_key"));
 
     // Same deterministic ring as the stage-1 ratcheted announce (stands in for ratchet_seed after
-    // a reboot); a second context keeps only the base identity key.
+    // a reboot); a second context keeps only the base identity key; a third enforces ratchets.
     let ratcheted = Ctx::new(&bothy_prv);
     let ratchet = ratcheted.rotate_ratchet();
     assert_eq!(hex(&ratchet), hs(input, "bothy_ratchet"), "ratchet ring must be reproducible");
     let base_only = Ctx::new(&bothy_prv);
+    let enforcing = Ctx::new(&bothy_prv);
+    assert_eq!(enforcing.rotate_ratchet(), ratchet);
+    assert_eq!(unsafe { rs_handheld_rns_set_enforce_ratchets(enforcing.ptr, 1) }, RsHandheldStatus::Ok);
+
+    let parse = |ctx: &Ctx, payload: &[u8]| {
+        let mut msg = zeroed::<RsHandheldLxmfMessage>();
+        let st = unsafe { rs_handheld_rns_lxmf_parse(ctx.ptr, payload.as_ptr(), payload.len(), &py_pub, &mut *msg) };
+        (st, msg)
+    };
 
     for m in input["messages"].as_array().unwrap() {
         let raw = unhex(&hs(m, "raw"));
@@ -591,8 +649,7 @@ fn stage2(input: &Value) -> Value {
         let dest_ok = view.header.destination_hash == ratcheted.dest_hash();
 
         if m["tamper"].as_bool().unwrap_or(false) {
-            let mut msg = zeroed::<RsHandheldLxmfMessage>();
-            let st = unsafe { rs_handheld_rns_lxmf_parse(ratcheted.ptr, payload.as_ptr(), payload.len(), &py_pub, &mut *msg) };
+            let (st, _) = parse(&ratcheted, payload);
             r.expect(&id, "Py->Rust", "C ABI", &format!("{label}: rejected"), st == RsHandheldStatus::ErrCrypto,
                 format!("lxmf_parse -> {}", status_name(st)));
             continue;
@@ -600,8 +657,7 @@ fn stage2(input: &Value) -> Value {
 
         let (mut src, mut hint) = ([0u8; 16], 0u8);
         let st_peek = unsafe { rs_handheld_rns_lxmf_peek_source_hint(ratcheted.ptr, payload.as_ptr(), payload.len(), &mut src, &mut hint) };
-        let mut msg = zeroed::<RsHandheldLxmfMessage>();
-        let st = unsafe { rs_handheld_rns_lxmf_parse(ratcheted.ptr, payload.as_ptr(), payload.len(), &py_pub, &mut *msg) };
+        let (st, msg) = parse(&ratcheted, payload);
         let title = &msg.title[..msg.title_len as usize];
         let content = &msg.content[..msg.content_len as usize];
         let exp_ts = m["timestamp"].as_f64().unwrap();
@@ -618,23 +674,21 @@ fn stage2(input: &Value) -> Value {
 
         let expect_ratchet = m["expect_ratchet"].as_bool().unwrap();
         let used_ratchet = st_peek == RsHandheldStatus::Ok && hint != RS_HANDHELD_LXMF_BASE_KEY_HINT;
-        let mut msg2 = zeroed::<RsHandheldLxmfMessage>();
-        let st_base = unsafe { rs_handheld_rns_lxmf_parse(base_only.ptr, payload.as_ptr(), payload.len(), &py_pub, &mut *msg2) };
+        let (st_base, _) = parse(&base_only, payload);
+        let (st_enf, _) = parse(&enforcing, payload);
         if expect_ratchet {
             r.expect(&id, "Py->Rust", "C ABI", &format!("{label}: Python encrypted to Bothy's announced ratchet"),
                 used_ratchet && st_base == RsHandheldStatus::ErrCrypto,
                 format!("key hint={hint} (0xff=base key); base-key-only context -> {}", status_name(st_base)));
+            r.expect("RAT-1", "Py->Rust", "C ABI", &format!("{label}: accepted with enforce_ratchets = 1"),
+                st_enf == RsHandheldStatus::Ok, format!("lxmf_parse (enforcing) -> {}", status_name(st_enf)));
         } else {
             r.expect(&id, "Py->Rust", "C ABI", &format!("{label}: base identity key used"), !used_ratchet && st_base == RsHandheldStatus::Ok,
                 format!("key hint={hint}; base-key-only context -> {}", status_name(st_base)));
-            if m["after_ratchet_announce"].as_bool().unwrap_or(false) {
-                // Bothy announced a ratchet, yet accepts a message sealed to its base key: ratchets are
-                // never enforced (lxmf.rs:250 "Ring first ... base key fallback — never enforced").
-                r.gap("RAT-1", "Py->Rust", "C ABI",
-                    "Bothy enforces ratchets (rejects base-key message after announcing a ratchet)",
-                    st == RsHandheldStatus::Ok,
-                    format!("lxmf_parse with ratchet ring loaded -> {}", status_name(st)));
-            }
+            r.expect("RAT-0", "Py->Rust", "C ABI", &format!("{label}: accepted with enforce_ratchets = 0 (default)"),
+                st == RsHandheldStatus::Ok, format!("lxmf_parse -> {}", status_name(st)));
+            r.expect("RAT-1", "Py->Rust", "C ABI", &format!("{label}: rejected with enforce_ratchets = 1"),
+                st_enf == RsHandheldStatus::ErrCrypto, format!("lxmf_parse (enforcing) -> {}", status_name(st_enf)));
         }
     }
     json!({"results": r.0})

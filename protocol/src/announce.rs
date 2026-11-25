@@ -50,6 +50,10 @@ pub struct RsHandheldAnnounceEvent {
 /// destination_hash). The caller builds the packet header and MUST set its context_flag iff
 /// `ratchet` is non-null.
 ///
+/// Bothy (D8): when the stamp policy has `stamp_destinations` on and a destination stamp is
+/// held (`rs_handheld_rns_dest_stamp_load`), the 18-byte stamp extension is appended to
+/// `app_data` before signing; it counts against `RS_HANDHELD_ANNOUNCE_MAX_APP_DATA`.
+///
 /// Returns `ErrNotReady` if no identity is loaded, `ErrCapacity` if `out` is too small or
 /// `app_data_len` exceeds `RS_HANDHELD_ANNOUNCE_MAX_APP_DATA`, `ErrInvalidArg` on null/contract
 /// violations.
@@ -119,7 +123,27 @@ pub unsafe extern "C" fn rs_handheld_rns_announce(
         };
         let out_slice = unsafe { core::slice::from_raw_parts_mut(out, out_cap) };
 
-        match id.create_lxmf_announce(&random_hash, ratchet_ref, app, out_slice) {
+        // Bothy (D8): under `stamp_destinations`, append the held destination stamp extension
+        // (Destination.py `_announce`). Without a held stamp the announce stays unstamped:
+        // RNS 1.6.1 accepts it, an enforcing (1.6.2) node drops it, so run the dest-stamp job.
+        let c = unsafe { &*ctx };
+        let ext = match rns_lite_core::identity::announce_stamping(
+            &c.stamp_policy,
+            c.dest_stamp.as_ref(),
+            None,
+            None,
+        ) {
+            rns_lite_core::identity::AnnounceStamping::Stamped(ext) => Some(ext),
+            _ => None,
+        };
+        match id.create_announce_stamped(
+            &name_hash(LXMF_DELIVERY_NAME),
+            &random_hash,
+            ratchet_ref,
+            app,
+            ext.as_ref(),
+            out_slice,
+        ) {
             Ok(n) => {
                 // SAFETY: out_len / out_dest_hash non-null and writable per the contract.
                 unsafe {

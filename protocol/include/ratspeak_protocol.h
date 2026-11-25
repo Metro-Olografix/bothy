@@ -561,7 +561,8 @@ rs_handheld_status_t rs_handheld_rns_drop_path(rs_handheld_rns_t *ctx,
 /* Originate a path request for destination_hash[16] and queue it (poll via poll_outbound).
  * tag[16] is a caller-supplied random request tag. RS_HANDHELD_OK when queued;
  * RS_HANDHELD_PENDING when the stamp policy holds it for a path-request stamp (nothing is sent
- * yet); RS_HANDHELD_ERR_CAPACITY when the outbound or stamp queue refused it (retry later);
+ * yet; Bothy's default policy does this: drive it with rs_handheld_rns_path_request_stamp_step);
+ * RS_HANDHELD_ERR_CAPACITY when the outbound or stamp queue refused it (retry later);
  * RS_HANDHELD_ERR_NOT_READY if no node is open. */
 rs_handheld_status_t rs_handheld_rns_request_path(rs_handheld_rns_t *ctx, const uint8_t destination_hash[16],
                                         const uint8_t tag[16], uint8_t interface_id,
@@ -1382,6 +1383,106 @@ rs_handheld_status_t rs_handheld_voice_packet_view(const uint8_t *data, size_t l
 rs_handheld_status_t rs_handheld_voice_packet_encode(const uint32_t *signals, size_t count,
                                                   uint32_t codec, const uint8_t *payload, size_t length,
                                                   uint8_t *out, size_t capacity, size_t *out_len);
+
+/* ===== Bothy network policy (owner decision D8): RNS 1.6 stamps, IFAC, ratchet enforcement =====
+ * Bothy addition (src/netpolicy.rs). Defaults set by rs_handheld_rns_init: stamps checked but not
+ * enforced, own announces and path requests stamped (RNS 1.6.1 defaults, so RNS 1.6.2 nodes that
+ * drop unstamped traffic keep accepting Bothy), IFAC off on every interface, ratchets not enforced.
+ */
+
+/* Stamp switches (0/1) and costs in 8.8 fixed point (256 = 1.0, max 25600). A cost of 0 passed to
+ * set_stamp_policy selects the upstream default: destination cost 23.5 (6016), destination value
+ * 25.0 (6400), path-request cost = value 15.8 (4045). The policy lives on the context and is
+ * applied to the transport node now and by every later open_transport. */
+typedef struct rs_handheld_stamp_policy {
+    uint8_t stamps_enabled;     /* check inbound announce / path-request stamps */
+    uint8_t stamps_enforced;    /* drop inbound announces / path requests without a valid stamp */
+    uint8_t stamp_destinations; /* append the held destination stamp to own announces */
+    uint8_t stamp_prs;          /* stamp own path requests: request_path then returns PENDING */
+    uint16_t destination_cost_fp, destination_value_fp, pr_cost_fp, pr_value_fp;
+} rs_handheld_stamp_policy_t; /* 12 bytes */
+rs_handheld_status_t rs_handheld_rns_set_stamp_policy(rs_handheld_rns_t *ctx, const rs_handheld_stamp_policy_t *policy);
+rs_handheld_status_t rs_handheld_rns_get_stamp_policy(const rs_handheld_rns_t *ctx, rs_handheld_stamp_policy_t *out);
+
+/* Own lxmf.delivery destination stamp. The search costs ~2^value SHA-256 compressions (value 25:
+ * 33.5M on average, geometric spread), far too much for one call: the caller owns this plain-data
+ * job, steps it from its service loop, persists it verbatim to resume after a reboot, persists
+ * `stamp` once state == 1 and hands it to dest_stamp_load (also at every boot). The stamp depends
+ * only on public values, so it is computed once per identity; it is not secret. */
+#define RS_HANDHELD_DEST_STAMP_JOB_VERSION 1
+#define RS_HANDHELD_STAMP_STEP_MAX_ATTEMPTS 1048576u
+typedef struct rs_handheld_dest_stamp_job {
+    uint64_t next_counter;          /* candidates already tried */
+    uint32_t value_fp;              /* found stamp value (state 1) */
+    uint16_t target_fp;             /* value searched for (policy destination_value_fp at begin) */
+    uint8_t state;                  /* 0 searching, 1 complete */
+    uint8_t version;                /* RS_HANDHELD_DEST_STAMP_JOB_VERSION */
+    uint8_t destination_hash[16];   /* job belongs to this lxmf.delivery destination */
+    uint8_t stamp[14];
+    uint8_t reserved[2];
+} rs_handheld_dest_stamp_job_t; /* 48 bytes */
+/* ERR_NOT_READY without an identity. */
+rs_handheld_status_t rs_handheld_rns_dest_stamp_begin(const rs_handheld_rns_t *ctx, rs_handheld_dest_stamp_job_t *job);
+/* Test at most `attempts` (1..RS_HANDHELD_STAMP_STEP_MAX_ATTEMPTS) more candidates. PENDING while
+ * searching, OK once complete. ERR_INVALID_ARG if the job is not for the loaded identity (begin
+ * again after an identity change). Does not modify the context. */
+rs_handheld_status_t rs_handheld_rns_dest_stamp_step(const rs_handheld_rns_t *ctx, rs_handheld_dest_stamp_job_t *job,
+                                                   uint32_t attempts);
+/* Hold `stamp` after checking it reaches the policy's destination value for this identity;
+ * ERR_CRYPTO otherwise (held stamp unchanged). Cleared by load_identity. From then on
+ * rs_handheld_rns_announce appends the 18-byte stamp extension while stamp_destinations is on;
+ * without a held stamp announces stay unstamped (accepted by 1.6.1, dropped by enforcing nodes).
+ * out_value_fp may be NULL. */
+rs_handheld_status_t rs_handheld_rns_dest_stamp_load(rs_handheld_rns_t *ctx, const uint8_t stamp[14],
+                                                   uint32_t *out_value_fp);
+/* The held stamp; ERR_NOT_READY when none. out_value_fp may be NULL. */
+rs_handheld_status_t rs_handheld_rns_dest_stamp_current(const rs_handheld_rns_t *ctx, uint8_t out_stamp[14],
+                                                      uint32_t *out_value_fp);
+
+/* Path-request stamps. Under stamp_prs, request_path returns PENDING and queues a stamp job in the
+ * node (up to 32); nothing else steps it. Call this from the service loop with a bounded budget
+ * until it reports IDLE: SENT means the stamped request is queued (poll outbound_select);
+ * TIMED_OUT means the job passed Python's 15 s PR_STAMP_TIMEOUT and the request was dropped.
+ * ERR_CAPACITY if the finished request could not be queued (its stamp stays cached: request the
+ * path again). ERR_NOT_READY without an open node. */
+#define RS_HANDHELD_PR_STAMP_IDLE 0
+#define RS_HANDHELD_PR_STAMP_SEARCHING 1
+#define RS_HANDHELD_PR_STAMP_SENT 2
+#define RS_HANDHELD_PR_STAMP_TIMED_OUT 3
+rs_handheld_status_t rs_handheld_rns_path_request_stamp_step(rs_handheld_rns_t *ctx, uint64_t now_ms,
+                                                           uint32_t attempts, int32_t *out_state);
+
+/* IFAC (interface access codes), per interface id 0..7. Configure from a network name and/or a
+ * passphrase (UTF-8, not NUL-terminated, length 0 = absent; both absent disables IFAC there),
+ * derived exactly as Python Reticulum does. ifac_size is the tag length in BYTES, 1..64; 0 selects
+ * the RNode default 8 (Python's config value is in bits). The key stays inside Rust and is wiped
+ * on replacement, disable and shutdown. Use a high-entropy passphrase (docs/13 section 8). */
+#define RS_HANDHELD_IFAC_SLOTS 8
+rs_handheld_status_t rs_handheld_rns_ifac_configure(rs_handheld_rns_t *ctx, uint8_t interface_id,
+                                                  const uint8_t *network_name, size_t network_name_len,
+                                                  const uint8_t *passphrase, size_t passphrase_len,
+                                                  uint8_t ifac_size);
+/* Tag length on the interface in bytes, 0 when IFAC is off. Masked frames are this much longer. */
+rs_handheld_status_t rs_handheld_rns_ifac_size(const rs_handheld_rns_t *ctx, uint8_t interface_id, uint8_t *out_size);
+/* Outbound: frame to transmit for a clear packet (<= 500 bytes). IFAC on: tag + mask; IFAC off:
+ * copied unchanged, so it can be called for every frame. ERR_CAPACITY if out_cap is too small.
+ * raw and out must not overlap. */
+rs_handheld_status_t rs_handheld_rns_ifac_mask(const rs_handheld_rns_t *ctx, uint8_t interface_id,
+                                             const uint8_t *raw, size_t raw_len, uint8_t *out, size_t out_cap,
+                                             size_t *out_len);
+/* Inbound: clear packet to hand to packet_ingest. ERR_CRYPTO = drop the frame: IFAC on and the
+ * frame lacks the IFAC flag, is too short or has a wrong tag; or IFAC off and the frame HAS the
+ * flag. IFAC off and no flag: copied unchanged. raw and out must not overlap. */
+rs_handheld_status_t rs_handheld_rns_ifac_unmask(const rs_handheld_rns_t *ctx, uint8_t interface_id,
+                                               const uint8_t *raw, size_t raw_len, uint8_t *out, size_t out_cap,
+                                               size_t *out_len);
+
+/* Ratchet enforcement (0/1, default 0). When 1, opportunistic LXMF to the own destination that
+ * was encrypted to the base identity key instead of a retained own ratchet is refused with
+ * ERR_CRYPTO by lxmf_parse, lxmf_parse_hint, lxmf_parse_auto, lxmf_peek_source(_hint),
+ * lxmf_parse_hint_media and lxmf_relay_decrypt (which then wipes the buffer). With an empty ratchet
+ * ring every such message is refused, as in Python. Link-delivered LXMF is unaffected. */
+rs_handheld_status_t rs_handheld_rns_set_enforce_ratchets(rs_handheld_rns_t *ctx, int32_t enabled);
 
 #ifdef __cplusplus
 } /* extern "C" */
