@@ -18,7 +18,13 @@
 
 namespace handheld::voice {
 namespace {
+#ifdef BOTHY_TDECKMAX
+// Bothy: upstream Codec2 700C decode needs ~18 KB of stack (tests/audio stack probe), so 24 KB minus the 6 KB reserve
+// would stop playback with RunningStack.
+constexpr uint32_t StackBytes=32768, DriverAllowance=8192, StackReserve=6144, PcmBytes=640;
+#else
 constexpr uint32_t StackBytes=24576, DriverAllowance=8192, StackReserve=6144, PcmBytes=640;
+#endif
 constexpr uint8_t MemoProfile=0x10; // LXST ULBW selects native 700C; LXMF audio mode remains 0x03.
 #ifdef RSCARDPUTER
 constexpr size_t FreeFloor=ResourceBudget::CardInternalFree, LargestFloor=ResourceBudget::CardLargestBlock;
@@ -71,6 +77,10 @@ struct VoiceWorker::Impl {
         // actual active-direction driver without double-counting notifications.
 #ifdef RSCARDPUTER
         const uint32_t caps=MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT;
+#elif defined(BOTHY_TDECKMAX)
+        // Bothy: the Codec2 state (~33 KB) plus buffers would exceed the 64 KB internal-RAM cap below; the Max has
+        // 8 MB of PSRAM, so memos keep codec, PCM and memo buffers there, like calls.
+        const uint32_t caps=MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT;
 #else
         const uint32_t caps=(use==AudioUse::Call?MALLOC_CAP_SPIRAM:MALLOC_CAP_INTERNAL)|MALLOC_CAP_8BIT;
 #endif
@@ -117,7 +127,7 @@ VoiceWorker::MemoryStatus VoiceWorker::memoryStatus() {
 }
 void VoiceWorker::keepInputAlive() { _inputHeartbeat=uint32_t(nowMs()); }
 uint8_t VoiceWorker::capabilities() const {
-#if defined(RSDECK) || defined(RATPAGER) || defined(RSCARDPUTER)
+#if defined(RSDECK) || defined(RATPAGER) || defined(RSCARDPUTER) || (defined(BOTHY_TDECKMAX) && BOTHY_AUDIO_DEVICE)
     return 3;
 #else
     return 0;
@@ -372,7 +382,7 @@ void VoiceWorker::runMemo(Impl& i) {
         return elapsed<=(encoding?80000u:40000u);
     };
     auto frames=[&] {
-        const size_t completed=record?total:std::min(total,size_t(i.resumeFrame)+i.device.playedSamples()/320);
+        const size_t completed=record?total:std::min<size_t>(total,size_t(i.resumeFrame)+i.device.playedSamples()/320);
         portENTER_CRITICAL(&i.mux);i.status.frames=std::max(completed,size_t(i.resumeFrame));portEXIT_CRITICAL(&i.mux);
     };
     auto encode=[&](bool captureRunning=true) {

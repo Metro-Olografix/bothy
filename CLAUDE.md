@@ -112,8 +112,10 @@ for the area you are touching. Upstream code and datasheets are fetched with `sc
   directory in place).
 - Module map: `src/modem/` telephony core (portable C++, A6), `src/entropy/` key material (A7), `src/ui/` + `src/epd/`
   UI and refresh policy, `src/boards/tdeckmax/` board config, HAL, firmware backend and `compat/NoVoice.cpp` (inert
-  voice stubs, D3), `src/core/` ratspeak's runtime (Wi-Fi/TCP and ratspeak's UI glue removed, D23; `voice/` kept for
-  the voice-note pipeline but not built until the D21 audio integration).
+  live-call stubs, D22), `src/audio/` Codec2 700C adapter for voice notes (library built from `third_party/codec2`
+  via `src/audio/codec2.cmake`, D21), `src/core/` ratspeak's runtime (Wi-Fi/TCP and its UI glue removed, D23;
+  `voice/` builds the voice-note pipeline, with the Max's own `boards/tdeckmax/audio/AudioDevice.cpp`, a placeholder
+  until the ES8311 driver: `BOTHY_AUDIO_DEVICE=0`).
 - **UI without hardware**: desktop simulator in `sim/` (SDL2 + LVGL 8.3.11, emulated 1-bit e-paper with refresh
   timing). `cmake -S sim -B sim/build && cmake --build sim/build -j && ./sim/build/bothy_sim`. UI code in `src/ui/` and the
   refresh policy in `src/epd/` must stay LVGL/standard-C++ only (no Arduino) so the simulator and firmware share them.

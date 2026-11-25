@@ -52,6 +52,11 @@ A2 and A3 come first: if the toolchain or the core rebuild fails, everything aft
      after `outbound_select`, published capacity min(500, 508 - ifac_size).
   On-device cost (estimate from host measurements, measure in M1): destination stamp at value 25 about 7-14 min of
   one core on average, up to ~40 min at the 95th percentile, once per identity; path-request stamp about 1-4 s.
+- **Voice notes (D21), what is left for the device:** an ES8311 `AudioDevice` (I2S + codec init, XL9555 P12 LOW and
+  P06 HIGH while playing, Q7 data direction) replacing the placeholder in `src/boards/tdeckmax/audio/`, then
+  `BOTHY_AUDIO_DEVICE=1`; the firmware backend wired to ratspeak's memo controller once M1 runs `ProtocolRuntime`;
+  measure Codec2 encode/decode time per 40 ms frame (estimate 5-15 / 2-8 ms) via the worker's `encodeUs`/`decodeUs`.
+  Codec state and buffers live in PSRAM; the voice task stack is 32 KB.
 - `src/core/compat/` (ratspeak's IDF 4.4.7 backports) is not built. In M4, check that light sleep on IDF 5.5 needs
   none of its RTC patches.
 

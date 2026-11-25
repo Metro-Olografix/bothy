@@ -24,9 +24,9 @@ if(BOTHY_TARGET STREQUAL "tdeckmax")
        ${src}/epd/*.cpp ${src}/entropy/*.cpp
        ${src}/modem/*.cpp)  # telephony core (A6), started by the firmware in M3
   list(APPEND bothy_sources ${bothy_ui_sources})
-  # Left out of the Bothy build: core/voice (memo pipeline, until the D21 audio integration) and voice/AudioDevice.cpp
-  # (ratspeak's board-specific audio; the T-Deck Max gets its own ES8311 device).
-  list(FILTER bothy_sources EXCLUDE REGEX "/core/voice/")
+  # Left out: core/voice/AudioDevice.cpp, ratspeak's board-specific audio. The T-Deck Max has its own
+  # (boards/tdeckmax/audio/AudioDevice.cpp). The rest of core/voice is the voice-note pipeline (D21).
+  list(FILTER bothy_sources EXCLUDE REGEX "/core/voice/AudioDevice\\.cpp$")
   set(bothy_includes "${src}/boards/tdeckmax" "${src}/core" "${src}/.." "${src}" "${src}/ui" "${src}/epd" "${src}/modem")
 elseif(BOTHY_TARGET MATCHES "^test_")
   # Bring-up test envs (roadmap A5, docs/09): one small program each plus the shared helpers.
@@ -48,3 +48,12 @@ idf_component_register(SRCS ${bothy_sources}
 # Never link ratspeak's own prebuilt archives: they contain LXST code.
 target_link_libraries(${COMPONENT_LIB} PRIVATE
     "${CMAKE_CURRENT_LIST_DIR}/../protocol/prebuilt/bothy-xtensa-esp32s3/small/libratspeak_protocol.a")
+
+if(BOTHY_TARGET STREQUAL "tdeckmax")
+  # Voice notes (D21): upstream Codec2 700C (LGPL-2.1) + Bothy's voice codec C ABI adapter. Needs
+  # scripts/fetch-codec2.sh. src/audio/*.cpp is NOT in the source globs: the library defines those symbols.
+  include(${CMAKE_CURRENT_LIST_DIR}/audio/codec2.cmake)
+  bothy_codec2_library(bothy_codec2)
+  target_compile_definitions(bothy_codec2 PRIVATE BOTHY_CODEC2_VOICE_PROFILE)
+  target_link_libraries(${COMPONENT_LIB} PRIVATE bothy_codec2)
+endif()
