@@ -19,7 +19,7 @@ cd "$(dirname "$0")"
 repo="$(cd .. && pwd -P)"
 export PATH="$HOME/.cargo/bin:$PATH"
 
-# Toolchain pinned by ratspeak 2e91b8ed (tools/release_identity.json "archive_toolchain").
+# Toolchain pinned by ratspeak-handheld 2e91b8ed (its tools/release_identity.json "archive_toolchain").
 expected_toolchain="rustc 1.95.0-nightly (95e5bda86 2026-04-15) (1.95.0.0)"
 ver="$(rustc +esp --version)"
 test "$ver" = "$expected_toolchain" || { echo "ERROR: esp toolchain is '$ver', expected '$expected_toolchain'" >&2; exit 1; }

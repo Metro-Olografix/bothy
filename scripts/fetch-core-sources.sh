@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Fetch the Rust protocol core sources that protocol/Cargo.toml builds against, into third_party/ (git-ignored),
-# at the commits ratspeak-handheld 2e91b8ed pins in tools/release_identity.json.
+# at the commits ratspeak-handheld 2e91b8ed pinned (its tools/release_identity.json, see references/ratspeak-handheld).
 # rsLXST is deliberately NOT fetched: its licence forbids derivatives (NOTICE, owner decision D3).
 # Usage: scripts/fetch-core-sources.sh
 set -euo pipefail
