@@ -1,0 +1,68 @@
+#pragma once
+
+#include <Arduino.h>
+#include "config/BoardConfig.h"
+
+class Power {
+public:
+    // Board-owned peripheral rail setup; call first in setup
+    static void enablePeripherals();
+
+    void begin();
+    void loop();
+
+    // Strong activity = keyboard/touch — wakes from any state
+    void activity();
+    // Weak activity = trackball — wakes from DIM only, not SCREEN_OFF
+    void weakActivity();
+    // Turn the screen off now. Ignored when activity() woke the device from
+    // SCREEN_OFF in this same tick, so one keypress cannot wake and re-sleep.
+    void forceScreenOff();
+
+    // Battery
+    float batteryVoltage() const;
+    int batteryPercent() const;
+    bool isCharging() const;
+    void setBatteryModel(uint8_t model);  // BATTERY_MODEL_LIPO or BATTERY_MODEL_LINEAR
+    void setChargeThreshold(float v);
+    void setFullBatteryVoltage(float v);
+
+    // Display backlight, 1..100 %.
+    void setBrightness(uint8_t percent);
+    // Saved timeouts keep off >= dim; equal values turn the screen off without dimming.
+    void setDimTimeout(uint16_t seconds) { _dimTimeout = seconds * 1000UL; }
+    void setOffTimeout(uint16_t seconds) { _offTimeout = seconds * 1000UL; }
+
+    // Keyboard backlight — accepts percentage 0-100 (0 = off)
+    void setKbBrightness(uint8_t percent, bool apply=false);
+    void setKbAutoOn(bool enable) { _kbAutoOn = enable; }
+    void setKbAutoOff(bool enable) { _kbAutoOff = enable; }
+
+    enum State { ACTIVE, DIMMED, SCREEN_OFF };
+    State state() const { return _state; }
+    bool isScreenOn() const { return _state != SCREEN_OFF; }
+    bool isDimmed() const { return _state == DIMMED; }
+
+private:
+    void setState(State newState);
+    uint8_t percentToPWM(uint8_t pct) const;
+
+    State _state = ACTIVE;
+    unsigned long _lastActivity = 0;
+    unsigned long _dimTimeout = 30000;
+    unsigned long _offTimeout = 60000;
+    uint8_t _brightnessPct = 100;  // User brightness as 1-100%
+    static constexpr uint8_t DIM_PWM = 40;  // ~15% PWM when dimmed
+    // Dimming never brightens a low brightness setting.
+    uint8_t dimPWM() const { const uint8_t active = percentToPWM(_brightnessPct); return active < DIM_PWM ? active : DIM_PWM; }
+    uint8_t _kbBrightnessPct = 0xFF;  // Unknown until the first setKbBrightness.
+    bool _kbAutoOn = false;
+    bool _kbAutoOff = false;
+    bool _kbLitBeforeOff = false;
+    bool _justWokeFromOff = false;
+
+    // Battery
+    uint8_t _batteryModel = 0;
+    float _chargeThreshold = 4.0f;
+    float _fullBatteryV = 3.9f;
+};
