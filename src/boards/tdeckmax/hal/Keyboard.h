@@ -3,7 +3,7 @@
 // Matrix 4 x 10, event decoding and the three layers mirror LilyGO examples/keypad/keypad.ino (lines 9-10, 43-62,
 // 97-109, 372-380). Layer use (first mapping, to be tuned on the device in M2): the up-arrow key held = symbols,
 // a tap on "sym" toggles capitals. Keys come out as the codes the shell and LVGL take: ASCII, LV_KEY_ENTER,
-// LV_KEY_BACKSPACE.
+// LV_KEY_BACKSPACE, and shell::kKeyMic for the microphone key.
 #pragma once
 
 #include <cstdint>

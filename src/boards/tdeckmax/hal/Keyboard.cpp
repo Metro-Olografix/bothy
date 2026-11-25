@@ -4,6 +4,7 @@
 #include <Arduino.h>
 #include <lvgl.h>
 
+#include "Shell.h"
 #include "config/BoardConfig.h"
 
 namespace bothy::hal {
@@ -65,7 +66,8 @@ uint32_t Keyboard::poll() {
         if (!pressed) continue;
         const char c = up_held_ ? kSymbols[row][col] : caps_ ? kUpper[row][col] : kLower[row][col];
         switch (c) {
-            case kNone: case kAlt: case kMic: case kSpk: continue;  // TODO(M2): alt layer, mic and speaker keys
+            case kMic: return bothy::ui::shell::kKeyMic;  // voice note start / send (D21)
+            case kNone: case kAlt: case kSpk: continue;  // TODO(M2): alt layer and speaker key
             case kSym: caps_ = !caps_; continue;
             case kDel: return LV_KEY_BACKSPACE;
             case kEnt: return LV_KEY_ENTER;
