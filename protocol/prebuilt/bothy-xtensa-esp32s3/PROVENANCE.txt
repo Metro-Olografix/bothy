@@ -1,11 +1,11 @@
-built: 2026-11-25T17:59:39Z
+built: 2026-11-25T18:19:34Z
 built-by: protocol/build-xtensa-bothy.sh
 toolchain: rustc 1.95.0-nightly (95e5bda86 2026-04-15) (1.95.0.0)
-bothy-commit: 7e54ed5739247058952c28fe0eb21770651baf21 +dirty
+bothy-commit: d67e91e13d9b31e669d6abddede4b2113239936d +dirty
 profile: small (features: profile-small; lxst off)
 rsReticulumLite: cc28bcf0a51d1eb17bad1932afdba58d70db4542
 rsLXMFLite: c1a352b2316b476e21406e64b7564c3d0f0e303e
 rsReticulum: 184bbfe59f1e089af802df2de706688b82dd49d2
 rsLXMF: 2520ee1594034ee522f06301670fbe8e5064f28d
 lxst-strings: 0
-small.sha256: 8844b314872bf71ad2c1cd97d8a4598b73ce6976bbdfafe6b7a2ada1d20ac90a
+small.sha256: 7a9114249228b3717587c27c78ff5bf1377e695225a418d2d4109f9f76c718de
