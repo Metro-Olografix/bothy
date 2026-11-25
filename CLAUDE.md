@@ -11,7 +11,7 @@ Bothy has two jobs:
 messenger gateway (`docs/15-apps-and-messengers.md`). Do not build them; keep their UI behind feature flags that are off.
 If they come back: never route user data through the modem's own TLS/HTTP stacks.
 
-Owner decisions are in `docs/16-decision-log.md` (D1–D17); the plan is `docs/10-roadmap.md` (Phase A without hardware,
+Owner decisions are in `docs/16-decision-log.md` (D1–D20); the plan is `docs/10-roadmap.md` (Phase A without hardware,
 then M0–M5, then phase C). Add a row to `16` for every new owner decision.
 
 Everything researched before this repo existed lives in `docs/`. Read `docs/00-project-brief.md` first, then the doc

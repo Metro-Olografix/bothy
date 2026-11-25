@@ -1,6 +1,6 @@
 # 10 — Roadmap
 
-Updated 2026-11-25 after the owner decisions D1–D17 in `16-decision-log.md`. The hardware has not arrived yet, so the
+Updated 2026-11-25 after the owner decisions D1–D20 in `16-decision-log.md`. The hardware has not arrived yet, so the
 roadmap has three phases: **Phase A** is everything that can be built and checked without the T-Deck Max, **Phase B**
 are the hardware milestones M0–M5, **Phase C** is encryption at rest and the lock, deferred until everything else is
 tested (D13). There are no dates; every step ends with a check the owner can run.
