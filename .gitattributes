@@ -9,3 +9,4 @@ merge_firmware.py linguist-vendored
 vendor/** linguist-vendored
 src/ui/lvgl/fonts/*.c linguist-generated
 protocol/prebuilt/** linguist-generated
+tests/host/fuzz/corpus/** binary
