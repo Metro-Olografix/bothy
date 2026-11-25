@@ -15,6 +15,7 @@ step() {  # name command...
 }
 mkdir -p .pio
 step core-tests      bash -c 'cd protocol && cargo +system test --offline'
+step audio-tests     bash -c 'scripts/fetch-codec2.sh >/dev/null && cmake -S tests/audio -B tests/audio/build >/dev/null && cmake --build tests/audio/build -j && ctest --test-dir tests/audio/build --output-on-failure'
 step entropy-tests   bash -c 'cmake -S tests/entropy -B tests/entropy/build >/dev/null && cmake --build tests/entropy/build -j && ctest --test-dir tests/entropy/build --output-on-failure'
 if [ -f tests/host/CMakeLists.txt ]; then
 step modem-tests     bash -c 'cmake -S tests/host -B tests/host/build >/dev/null && cmake --build tests/host/build -j && ctest --test-dir tests/host/build --output-on-failure'

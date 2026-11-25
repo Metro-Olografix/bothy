@@ -439,7 +439,7 @@ mod voice;
 #[cfg(feature = "lxst")]
 pub use voice::*;
 // memo.rs stays: its LXMF media parsing (parse_media_view / parse_hint_media) is the firmware's normal LXMF receive
-// path and uses only lxmf-lite-core. Only the Codec2 clip inspection inside it is gated on `lxst`.
+// path and uses only lxmf-lite-core. Its clip inspection uses Codec2 700C frame constants from upstream Codec2 (D21).
 mod memo;
 pub use memo::*;
 mod voice_endpoint;

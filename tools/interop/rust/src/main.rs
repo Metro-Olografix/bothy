@@ -8,7 +8,11 @@
 //! * `stage1 <py1.json> <out.json>`: verify what Python produced first (identities, announces,
 //!   IFAC frames, path requests, LXMF announce app_data) and emit what Bothy produces (announces,
 //!   LXMF messages to the Python identity, IFAC frames, path requests).
-//! * `stage2 <py2.json> <out.json>`: verify LXMF messages Python encrypted to Bothy.
+//! * `stage2 <py2.json> <out.json>`: verify LXMF messages Python encrypted to Bothy, and Python's
+//!   voice memos (LXMF FIELD_AUDIO, Codec2 700C).
+//!
+//! Voice memos (AUD rows, owner decision D21) use Bothy's Codec2 700C C ABI
+//! (`src/audio/Codec2Voice.cpp` on upstream Codec2, LGPL-2.1), linked by `build.rs`; no LXST code.
 //!
 //! Everything goes through the `rs_handheld_*` C ABI the firmware links
 //! (`protocol/include/ratspeak_protocol.h`), including the D8 network-policy functions (stamp
@@ -251,6 +255,106 @@ impl Drop for Ctx {
             unsafe { dealloc(buf, layout) };
         }
     }
+}
+
+// ---- Voice memos: Bothy's Codec2 700C C ABI (src/audio/Codec2Voice.cpp, linked by build.rs) ----
+
+// The firmware gets these from src/audio (the protocol crate's own voice.rs needs `lxst`, which is off).
+// Statuses are returned as i32 and compared with `RsHandheldStatus::... as i32`.
+unsafe extern "C" {
+    fn rs_handheld_voice_codec_size() -> usize;
+    fn rs_handheld_voice_codec_align() -> usize;
+    fn rs_handheld_voice_codec_init(storage: *mut u8, capacity: usize, profile: u32) -> i32;
+    fn rs_handheld_voice_codec_encode_frame(
+        storage: *mut u8,
+        pcm: *const i16,
+        samples: usize,
+        out: *mut u8,
+        capacity: usize,
+    ) -> i32;
+    fn rs_handheld_voice_codec_decode_frame(
+        storage: *mut u8,
+        payload: *const u8,
+        length: usize,
+        pcm: *mut i16,
+        capacity: usize,
+    ) -> i32;
+    fn rs_handheld_voice_codec_clear(storage: *mut u8);
+    /// tests/audio/speech_signal.c: deterministic synthetic speech-like PCM (8 kHz, mono).
+    fn bothy_speech_signal(out: *mut i16, samples: usize, seed: u32);
+}
+
+/// The memo profile VoiceWorker initialises (VoiceWorker.cpp MemoProfile): Codec2 700C, 320 samples -> 4 bytes.
+const MEMO_PROFILE: u32 = 0x10;
+const FRAME_SAMPLES: usize = 320;
+const FRAME_BYTES: usize = 4;
+
+/// One codec storage block, allocated with the queried size and alignment as VoiceWorker does.
+struct Codec {
+    ptr: *mut u8,
+    layout: Layout,
+}
+
+impl Codec {
+    fn new() -> Self {
+        let layout = unsafe { Layout::from_size_align(rs_handheld_voice_codec_size(), rs_handheld_voice_codec_align()) }
+            .expect("codec layout");
+        let ptr = unsafe { alloc_zeroed(layout) };
+        assert!(!ptr.is_null());
+        let st = unsafe { rs_handheld_voice_codec_init(ptr, layout.size(), MEMO_PROFILE) };
+        assert_eq!(st, RsHandheldStatus::Ok as i32, "codec init");
+        Codec { ptr, layout }
+    }
+
+    fn encode(&self, pcm: &[i16]) -> Option<Vec<u8>> {
+        let mut bits = vec![0u8; pcm.len() / FRAME_SAMPLES * FRAME_BYTES];
+        for (frame, out) in pcm.chunks_exact(FRAME_SAMPLES).zip(bits.chunks_exact_mut(FRAME_BYTES)) {
+            let st = unsafe {
+                rs_handheld_voice_codec_encode_frame(self.ptr, frame.as_ptr(), FRAME_SAMPLES, out.as_mut_ptr(), FRAME_BYTES)
+            };
+            if st != RsHandheldStatus::Ok as i32 {
+                return None;
+            }
+        }
+        Some(bits)
+    }
+
+    fn decode(&self, bits: &[u8]) -> Option<Vec<i16>> {
+        let mut pcm = vec![0i16; bits.len() / FRAME_BYTES * FRAME_SAMPLES];
+        for (frame, out) in bits.chunks_exact(FRAME_BYTES).zip(pcm.chunks_exact_mut(FRAME_SAMPLES)) {
+            let st = unsafe {
+                rs_handheld_voice_codec_decode_frame(self.ptr, frame.as_ptr(), FRAME_BYTES, out.as_mut_ptr(), FRAME_SAMPLES)
+            };
+            if st != RsHandheldStatus::Ok as i32 {
+                return None;
+            }
+        }
+        Some(pcm)
+    }
+}
+
+impl Drop for Codec {
+    fn drop(&mut self) {
+        unsafe {
+            rs_handheld_voice_codec_clear(self.ptr);
+            dealloc(self.ptr, self.layout);
+        }
+    }
+}
+
+fn pcm_bytes(pcm: &[i16]) -> Vec<u8> {
+    pcm.iter().flat_map(|v| v.to_le_bytes()).collect()
+}
+
+fn pcm_from_bytes(bytes: &[u8]) -> Vec<i16> {
+    bytes.chunks_exact(2).map(|b| i16::from_le_bytes([b[0], b[1]])).collect()
+}
+
+fn rms(pcm: &[i16]) -> f64 {
+    if pcm.is_empty() {
+        return 0.0;
+    }
+    (pcm.iter().map(|&v| f64::from(v) * f64::from(v)).sum::<f64>() / pcm.len() as f64).sqrt()
 }
 
 fn zeroed<T>() -> Box<T> {
@@ -561,6 +665,50 @@ fn stage1(input: &Value) -> Value {
     }
     emit.insert("messages".into(), Value::Array(messages));
 
+    // -- Voice memo Bothy -> Python (D21): Codec2 700C frames from Bothy's codec, LXMF FIELD_AUDIO via the C ABI --
+    // Upstream's decoder draws unvoiced phases from one process-wide generator (codec2_rand, sine.c:652-656): this is the
+    // first decode in the process, so its PCM can be compared with a fresh upstream c2dec run.
+    let work = std::path::PathBuf::from(hs(input, "work_dir"));
+    let mut audio = Vec::new();
+    {
+        let frames = 375; // 15 s: the recorder limit (memo.rs RS_HANDHELD_MEMO_RECORD_BYTES = 1500 bytes)
+        let mut pcm = vec![0i16; frames * FRAME_SAMPLES];
+        unsafe { bothy_speech_signal(pcm.as_mut_ptr(), pcm.len(), 0xB07B_0A09) };
+        let bits = Codec::new().encode(&pcm).expect("encode");
+        let mut info = RsHandheldMemoInfo::default();
+        let st_inspect = unsafe { rs_handheld_memo_inspect(RS_HANDHELD_MEMO_MODE, bits.len(), &mut info) };
+        r.expect("AUD-1", "Rust", "C ABI",
+            "Bothy encodes 15 s of speech-like PCM with Codec2 700C (codec_encode_frame); memo_inspect agrees",
+            bits.len() == 1500 && st_inspect == RsHandheldStatus::Ok && info.frames == 375 && info.duration_ms == 15_000
+                && info.frame_bytes == 4 && info.frame_samples == 320 && info.sample_rate == 8000,
+            format!("{} bytes; memo_inspect -> {} frames={} duration_ms={} profile=0x{:02x}", bits.len(),
+                status_name(st_inspect), info.frames, info.duration_ms, info.codec_profile));
+        let decoded = Codec::new().decode(&bits).expect("decode");
+        let (pcm_in, pcm_dec) = (work.join("aud-bothy-in.raw"), work.join("aud-bothy-dec.raw"));
+        fs::write(&pcm_in, pcm_bytes(&pcm)).expect("write pcm");
+        fs::write(&pcm_dec, pcm_bytes(&decoded)).expect("write pcm");
+
+        let ctx = Ctx::new(&bothy_prv);
+        let (title, content) = ("A9 voice", "Voice memo from Bothy");
+        let mut size = 0usize;
+        assert_eq!(unsafe { rs_handheld_lxmf_audio_packed_size(title.len(), content.len(), RS_HANDHELD_MEMO_MODE,
+            bits.len(), &mut size) }, RsHandheldStatus::Ok);
+        let (mut out, mut len, mut dest, mut mid) = (vec![0u8; size], 0usize, [0u8; 16], [0u8; 32]);
+        let st = unsafe {
+            rs_handheld_rns_lxmf_build_audio(ctx.ptr, &py_pub, LXMF_TS, title.as_ptr(), title.len(), content.as_ptr(),
+                content.len(), RS_HANDHELD_MEMO_MODE, bits.as_ptr(), bits.len(), out.as_mut_ptr(), out.len(), &mut len,
+                &mut dest, &mut mid)
+        };
+        assert_eq!(st, RsHandheldStatus::Ok, "lxmf_build_audio");
+        assert_eq!(dest, py_dest);
+        out.truncate(len);
+        audio.push(json!({"id": "AUD-2", "label": "Bothy voice memo (rs_handheld_rns_lxmf_build_audio, 15 s 700C)",
+            "layer": "C ABI", "raw": hex(&out), "message_id": hex(&mid), "source_hash": hex(&my_dest), "title": title,
+            "content": content, "timestamp": LXMF_TS, "mode": RS_HANDHELD_MEMO_MODE, "audio": hex(&bits),
+            "pcm_in": pcm_in.to_str().unwrap(), "pcm_dec": pcm_dec.to_str().unwrap()}));
+    }
+    emit.insert("audio".into(), Value::Array(audio));
+
     // -- IFAC frames masked by the C ABI ----------------------------------------------------------
     let mut ifac = Vec::new();
     let plain = unhex(&hs(&emit["announces"][1], "raw"));
@@ -690,6 +838,55 @@ fn stage2(input: &Value) -> Value {
             r.expect("RAT-1", "Py->Rust", "C ABI", &format!("{label}: rejected with enforce_ratchets = 1"),
                 st_enf == RsHandheldStatus::ErrCrypto, format!("lxmf_parse (enforcing) -> {}", status_name(st_enf)));
         }
+    }
+
+    // -- Voice memos Python -> Bothy (D21): parse_media_view, memo_inspect, Bothy's Codec2 decoder ------------------
+    // First decode in this process (see stage 1), so the PCM is comparable with upstream c2dec run on its own.
+    for m in input["audio_messages"].as_array().unwrap() {
+        let raw = unhex(&hs(m, "raw"));
+        let (id, label) = (hs(m, "id"), hs(m, "label"));
+        let mut view = RsHandheldMediaView::default();
+        let st = unsafe {
+            rs_handheld_rns_lxmf_parse_media_view(ratcheted.ptr, raw.as_ptr(), raw.len(), &py_pub, &mut view)
+        };
+        if m["tamper"].as_bool().unwrap_or(false) {
+            r.expect(&id, "Py->Rust", "C ABI", &format!("{label}: rejected, nothing published"),
+                st == RsHandheldStatus::ErrCrypto && view.audio.state == 0,
+                format!("parse_media_view -> {} audio.state={}", status_name(st), view.audio.state));
+            continue;
+        }
+        let audio = unhex(&hs(m, "audio"));
+        let span = |off: u32, len: u32| raw.get(off as usize..(off as usize + len as usize)).unwrap_or(&[]);
+        let mode = m["mode"].as_u64().unwrap() as u32;
+        let ok = st == RsHandheldStatus::Ok
+            && view.audio.state == 1
+            && view.audio.mode == mode
+            && span(view.audio.offset, view.audio.length) == audio.as_slice()
+            && span(view.message.title_offset, view.message.title_len) == hs(m, "title").as_bytes()
+            && span(view.message.content_offset, view.message.content_len) == hs(m, "content").as_bytes()
+            && hex(&view.message.message_id) == hs(m, "message_id")
+            && view.message.timestamp == m["timestamp"].as_f64().unwrap();
+        r.expect(&id, "Py->Rust", "C ABI",
+            &format!("{label}: parse_media_view authenticates; audio span, mode, title, content, id, timestamp"), ok,
+            format!("status={} audio state={} mode={} length={} (python {})", status_name(st), view.audio.state,
+                view.audio.mode, view.audio.length, audio.len()));
+        let mut info = RsHandheldMemoInfo::default();
+        let st_inspect = unsafe { rs_handheld_memo_inspect(view.audio.mode as u8, view.audio.length as usize, &mut info) };
+        if mode != u32::from(RS_HANDHELD_MEMO_MODE) {
+            r.expect(&id, "Py->Rust", "C ABI", &format!("{label}: well-framed but not playable (memo_inspect)"),
+                st_inspect == RsHandheldStatus::ErrUnsupported, format!("memo_inspect -> {}", status_name(st_inspect)));
+            continue;
+        }
+        let frames = audio.len() / FRAME_BYTES;
+        let decoded = Codec::new().decode(&audio).unwrap_or_default();
+        let reference = pcm_from_bytes(&fs::read(hs(m, "pcm_ref")).unwrap_or_default());
+        r.expect(&id, "Py->Rust", "codec",
+            &format!("{label}: memo_inspect OK; Bothy's Codec2 decoder output == upstream c2dec (bit-exact), not silent"),
+            st_inspect == RsHandheldStatus::Ok && info.frames as usize == frames && decoded.len() == frames * FRAME_SAMPLES
+                && decoded == reference && rms(&decoded) > 300.0,
+            format!("memo_inspect -> {} frames={} duration_ms={}; decoded {} samples, RMS {:.0}; c2dec {} samples, equal: {}",
+                status_name(st_inspect), info.frames, info.duration_ms, decoded.len(), rms(&decoded), reference.len(),
+                decoded == reference));
     }
     json!({"results": r.0})
 }

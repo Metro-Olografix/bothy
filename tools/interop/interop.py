@@ -10,16 +10,23 @@ used to drive Python's real IFAC code. Usage (normally through run.sh):
     python -I interop.py --rust-bin rust/target/release/bothy-interop [--verbose]
 
 Flow: Python stage 1 (identities, announces, IFAC frames, path requests) -> Rust stage 1 (verify
-those, emit Bothy announces/messages/frames) -> Python verifies Rust output and encrypts LXMF to
-Bothy -> Rust stage 2 (verify those messages). Prints one table and exits 1 on any FAIL or XPASS.
+those, emit Bothy announces/messages/frames/voice memo) -> Python verifies Rust output and encrypts
+LXMF to Bothy, builds voice memos -> Rust stage 2 (verify those messages). Prints one table and exits
+1 on any FAIL or XPASS.
+
+Voice memos (AUD rows, owner decision D21): Codec2 700C frames in LXMF FIELD_AUDIO. Bothy's side is
+src/audio/Codec2Voice.cpp on upstream Codec2 (LGPL-2.1); the reference is upstream's own c2enc / c2dec
+built from the same sources by tests/audio (--c2enc / --c2dec). No LXST code on either side.
 """
 
 import argparse
 import hashlib
 import json
+import math
 import os
 import re
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
@@ -57,6 +64,7 @@ IFAC_CASES = [
 ]
 
 results = []
+TOOLS = {}   # "c2enc" / "c2dec": upstream Codec2 command-line tools (set in main)
 
 
 def row(rid, direction, layer, check, status, detail=""):
@@ -162,6 +170,48 @@ def validate(raw, enforced=False):
     finally:
         RNS.Transport.STAMPS_ENFORCED = saved
         RNS.Identity._reset_validation_caches()
+
+
+# ---- Codec2 (upstream tools) ---------------------------------------------------------------------
+
+def c2(tool, data, suffix_in, suffix_out):
+    """Run upstream c2enc / c2dec 700C on bytes; ".bit"/".raw" files (a ".c2" name would get a header, c2enc.c:103)."""
+    with tempfile.TemporaryDirectory(prefix="bothy-a9-c2-") as d:
+        src, dst = Path(d) / ("in" + suffix_in), Path(d) / ("out" + suffix_out)
+        src.write_bytes(data)
+        subprocess.run([TOOLS[tool], "700C", str(src), str(dst)], check=True, stdout=subprocess.DEVNULL,
+                       stderr=subprocess.DEVNULL)
+        return dst.read_bytes()
+
+
+def pcm_rms(pcm):
+    n = len(pcm) // 2
+    if n == 0:
+        return 0.0
+    samples = struct.unpack("<%dh" % n, pcm[:2 * n])
+    return (sum(v * v for v in samples) / n) ** 0.5
+
+
+def python_speech(seconds):
+    """Python's own speech-like test PCM (independent of Bothy's generator): harmonic voiced syllables with a pitch
+    glide and vibrato, 8 kHz, signed 16-bit little endian."""
+    rate, out = 8000, []
+    t, phase = 0, 0.0
+    total = int(seconds * rate)
+    while len(out) < total:
+        syllable = int(0.32 * rate)
+        f0 = 110.0 + 60.0 * ((len(out) // syllable) % 3)
+        for i in range(syllable):
+            env = min(1.0, i / 160.0, (syllable - i) / 320.0)
+            f = f0 * (1.0 + 0.15 * i / syllable) * (1.0 + 0.01 * math.sin(2 * math.pi * 5 * t / rate))
+            phase += 2 * math.pi * f / rate
+            # Harmonics with a falling spectrum and two formant-like bumps.
+            v = sum((1.0 / h) * (1.6 if 4 <= h <= 6 or 14 <= h <= 16 else 1.0) * math.sin(h * phase) for h in range(1, 20))
+            out.append(int(max(-32768, min(32767, 5000.0 * env * v))))
+            t += 1
+        out.extend([0] * int(0.08 * rate))
+        t += int(0.08 * rate)
+    return struct.pack("<%dh" % total, *out[:total])
 
 
 # ---- Python stage 1 ------------------------------------------------------------------------------
@@ -396,6 +446,33 @@ def python_verify_rust(emit, py_dest, ifaces_by_label):
     expect("IFAC-6", "Rust->Py", "C ABI", "Rust-masked Bothy announce through Transport.inbound on an IFAC interface: path learned",
            RNS.Transport.has_path(bothy_dest), f"hops={RNS.Transport.hops_to(bothy_dest)}")
 
+    # Voice memo Bothy -> Python: LXMF 1.3.1's own unpacker, then upstream Codec2 on the frames.
+    for a in emit["audio"]:
+        raw, audio = bytes.fromhex(a["raw"]), bytes.fromhex(a["audio"])
+        lxm = LXMessage.unpack_from_bytes(raw)
+        field = lxm.fields.get(LXMF.FIELD_AUDIO)
+        field_ok = (isinstance(field, (list, tuple)) and len(field) == 2 and field[0] == LXMF.AM_CODEC2_700C
+                    and bytes(field[1]) == audio)
+        ok = (lxm.signature_validated and lxm.hash.hex() == a["message_id"] and lxm.source_hash.hex() == a["source_hash"]
+              and lxm.destination_hash == py_dest.hash and lxm.title_as_string() == a["title"]
+              and lxm.content_as_string() == a["content"] and lxm.timestamp == a["timestamp"] and field_ok
+              and a["mode"] == LXMF.AM_CODEC2_700C)
+        expect(a["id"], "Rust->Py", a["layer"],
+               f"{a['label']}: LXMF 1.3.1 unpacks; signature, id, title, content; FIELD_AUDIO = [AM_CODEC2_700C, exact frames]",
+               ok, f"signature_validated={lxm.signature_validated} fields={sorted(lxm.fields)} "
+                   f"mode={field[0] if field_ok else field!r} audio bytes={len(field[1]) if field_ok else None}")
+        pcm_in = Path(a["pcm_in"]).read_bytes()
+        ref = c2("c2enc", pcm_in, ".raw", ".bit")
+        expect("AUD-3", "Rust->Py", "codec", "Bothy's Codec2 700C frames == upstream c2enc on the same PCM (bit-exact)",
+               ref == audio, f"{len(audio)} bytes; first difference at "
+                             f"{next((i for i, (x, y) in enumerate(zip(ref, audio)) if x != y), None)}")
+        pcm = c2("c2dec", audio, ".bit", ".raw")
+        own = Path(a["pcm_dec"]).read_bytes()
+        expect("AUD-4", "Rust->Py", "codec",
+               "upstream c2dec decodes Bothy's frames: 15 s, not silent, == Bothy's own decoder output (bit-exact)",
+               len(pcm) == len(audio) // 4 * 320 * 2 and pcm_rms(pcm) > 300 and pcm == own,
+               f"{len(pcm) // 2} samples, RMS {pcm_rms(pcm):.0f} (input RMS {pcm_rms(pcm_in):.0f}); equal to Bothy's: {pcm == own}")
+
 
 class LxmfBuilder:
     """Python LXMF sender to Bothy, through LXMessage.pack() and the router's own packet framing."""
@@ -452,6 +529,38 @@ def python_stage2b(b):
     return b.messages
 
 
+def python_audio_messages(emit, py_dest):
+    """Python LXMF 1.3.1 voice memos to Bothy (Link/Resource packing, lxm.packed), frames from upstream c2enc."""
+    bothy_dest_hash = bytes.fromhex(emit["bothy_lxmf_dest"])
+    dest = RNS.Destination(RNS.Identity.recall(bothy_dest_hash), RNS.Destination.OUT, RNS.Destination.SINGLE,
+                           "lxmf", "delivery")
+    pcm = python_speech(6.0)
+    frames = c2("c2enc", pcm, ".raw", ".bit")
+    ref = WORK / "aud-py-dec.raw"
+    ref.write_bytes(c2("c2dec", frames, ".bit", ".raw"))
+    row("AUD-0", "Py", "codec", "Python test PCM through upstream c2enc / c2dec", "INFO",
+        f"{len(pcm) // 2} samples RMS {pcm_rms(pcm):.0f} -> {len(frames)} bytes -> RMS {pcm_rms(ref.read_bytes()):.0f}")
+
+    def build(mid, label, title, content, mode, audio):
+        lxm = LXMessage(dest, py_dest, content, title, {LXMF.FIELD_AUDIO: [mode, audio]},
+                        desired_method=LXMessage.DIRECT)
+        lxm.timestamp = PY_TS
+        lxm.pack()
+        return {"id": mid, "label": label, "raw": lxm.packed.hex(), "message_id": lxm.hash.hex(), "title": title,
+                "content": content, "timestamp": PY_TS, "mode": mode, "audio": audio.hex(), "pcm_ref": str(ref)}
+
+    memo = build("AUD-5", "Python voice memo (LXMessage FIELD_AUDIO, AM_CODEC2_700C, 6 s)", "A9 py voice",
+                 "Voice memo from Python", LXMF.AM_CODEC2_700C, frames)
+    raw = bytearray(bytes.fromhex(memo["raw"]))
+    at = raw.find(frames)
+    raw[at + 10] ^= 0x01
+    tampered = {"id": "AUD-6", "label": "Python voice memo with one audio bit flipped", "raw": bytes(raw).hex(),
+                "tamper": True}
+    opus = build("AUD-7", "Python audio message in AM_OPUS_OGG (not a memo codec)", "A9 py opus", "Opus clip",
+                 LXMF.AM_OPUS_OGG, b"OggS" + bytes(60))
+    return [memo, tampered, opus]
+
+
 # ---- Orchestration --------------------------------------------------------------------------------
 
 def run_rust(rust_bin, stage, payload):
@@ -465,7 +574,7 @@ def run_rust(rust_bin, stage, payload):
 
 
 def print_table(verbose):
-    order = {"ID": 0, "POL": 0, "ANN": 1, "STAMP": 2, "LXMF": 3, "RAT": 4, "IFAC": 5, "PR": 6}
+    order = {"ID": 0, "POL": 0, "ANN": 1, "STAMP": 2, "LXMF": 3, "RAT": 4, "IFAC": 5, "PR": 6, "AUD": 7}
     rows = sorted(enumerate(results), key=lambda e: (order.get(e[1]["id"].split("-")[0], 9), e[1]["id"], e[0]))
     print()
     print(f"{'ID':8} {'Direction':9} {'Layer':7} {'Status':6} Check")
@@ -488,7 +597,10 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--rust-bin", required=True)
     ap.add_argument("--verbose", action="store_true")
+    ap.add_argument("--c2enc", required=True, help="upstream Codec2 c2enc (built by tests/audio)")
+    ap.add_argument("--c2dec", required=True, help="upstream Codec2 c2dec (built by tests/audio)")
     args = ap.parse_args()
+    TOOLS.update(c2enc=args.c2enc, c2dec=args.c2dec)
 
     if RNS.__version__ != EXPECT_RNS or LXMF.__version__ != EXPECT_LXMF:
         print(f"ERROR: pinned RNS {EXPECT_RNS} / LXMF {EXPECT_LXMF}, found {RNS.__version__} / {LXMF.__version__}", file=sys.stderr)
@@ -499,6 +611,8 @@ def main():
     try:
         storage = os.path.join(configdir, "storage")
         py1, py_dest = python_stage1(storage)
+        WORK.mkdir(parents=True, exist_ok=True)
+        py1["work_dir"] = str(WORK)
         save_stamp_cache(configdir)
         ifaces = {i.name[3:]: i for i in RNS.Transport.interfaces if isinstance(i, CaptureInterface)}
 
@@ -508,8 +622,10 @@ def main():
         builder = python_stage2a(emit, py_dest)
         python_verify_rust(emit, py_dest, ifaces)
         msgs = python_stage2b(builder)
+        audio = python_audio_messages(emit, py_dest)
         run_rust(args.rust_bin, "stage2", {"bothy_private_key": BOTHY_PRV.hex(), "python_public_key": py1["python_public_key"],
-                                           "bothy_ratchet": emit["bothy_ratchet"], "messages": msgs})
+                                           "bothy_ratchet": emit["bothy_ratchet"], "messages": msgs,
+                                           "audio_messages": audio})
     except Exception as e:  # report what ran, then fail
         import traceback
         traceback.print_exc()

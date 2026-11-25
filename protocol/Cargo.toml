@@ -28,7 +28,8 @@ profile-small = []
 profile-micro = []
 # Bothy (owner decision D3, docs/16-decision-log.md): rsLXST is licensed "non-commercial use only, no derivatives
 # or use outside Ratspeak" (NOTICE), so its crates are not dependencies here and voice memos are not built.
-# `lxst` only gates the voice/memo modules; enabling it needs the two rsLXST dependencies re-added and a licence.
+# `lxst` only gates the live-voice module (voice.rs); enabling it needs the two rsLXST dependencies re-added and a
+# licence. Voice memos use upstream Codec2 in C (src/audio, D21) and need no `lxst`.
 lxst = []
 
 [dependencies]

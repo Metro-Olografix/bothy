@@ -49,18 +49,6 @@ fn audio_message(ctx: &Context, bytes: &[u8]) -> Vec<u8> {
     output
 }
 
-#[cfg(not(feature = "lxst"))]
-#[test]
-fn clip_inspection_is_unsupported_without_lxst() {
-    let mut info = RsHandheldMemoInfo::default();
-    assert_eq!(
-        unsafe { rs_handheld_memo_inspect(RS_HANDHELD_MEMO_MODE, 4, &mut info) },
-        RsHandheldStatus::ErrUnsupported
-    );
-    assert_eq!(info, RsHandheldMemoInfo::default());
-}
-
-#[cfg(feature = "lxst")]
 #[test]
 fn clip_inspection_checks_mode_frame_boundaries_and_duration_without_mutating_errors() {
     let mut info = RsHandheldMemoInfo::default();

@@ -37,34 +37,36 @@ pub unsafe extern "C" fn rs_handheld_memo_inspect(
     if mode != RS_HANDHELD_MEMO_MODE {
         return RsHandheldStatus::ErrUnsupported;
     }
-    // Bothy (D3): without rsLXST there is no Codec2, so no recorded clip can be inspected, played or sent.
-    #[cfg(not(feature = "lxst"))]
-    {
-        let _ = byte_length;
-        RsHandheldStatus::ErrUnsupported
-    }
-    #[cfg(feature = "lxst")]
-    inspect_codec2(byte_length, out)
+    inspect_700c(byte_length, out)
 }
 
-#[cfg(feature = "lxst")]
-fn inspect_codec2(byte_length: usize, out: *mut RsHandheldMemoInfo) -> RsHandheldStatus {
-    let native = lxst_codec2::Mode::Rate700C;
-    if byte_length == 0 || byte_length % native.bytes() != 0 {
+// Codec2 700C frame shape, from upstream Codec2 (drowe67/codec2 @ 310777b1c6f1af0bc7c72f5b32f80f6fd9136962, fetched
+// by scripts/fetch-codec2.sh; Bothy decodes memos with it, src/audio/Codec2Voice.cpp, owner decision D21):
+// codec2_bits_per_frame = 28 for 700C (src/codec2.c:318), codec2_bytes_per_frame = (28 + 7) / 8 = 4
+// (src/codec2.c:334-335), codec2_samples_per_frame = 320 (src/codec2.c:355), sample rate 8000 Hz
+// (src/codec2.c:132, c2const_create(8000, N_S)). 320 samples at 8 kHz = 40 ms per frame.
+const CODEC2_700C_FRAME_BYTES: usize = 4;
+const CODEC2_700C_FRAME_SAMPLES: usize = 320;
+const CODEC2_SAMPLE_RATE: usize = 8000;
+/// The codec profile the memo owner initialises (`VoiceWorker.cpp` MemoProfile, 700C).
+const MEMO_CODEC_PROFILE: u32 = 0x10;
+
+fn inspect_700c(byte_length: usize, out: *mut RsHandheldMemoInfo) -> RsHandheldStatus {
+    if byte_length == 0 || byte_length % CODEC2_700C_FRAME_BYTES != 0 {
         return RsHandheldStatus::ErrInvalidArg;
     }
     if byte_length > RS_HANDHELD_MEMO_PLAY_BYTES {
         return RsHandheldStatus::ErrCapacity;
     }
-    let frames = byte_length / native.bytes();
+    let frames = byte_length / CODEC2_700C_FRAME_BYTES;
     unsafe {
         *out = RsHandheldMemoInfo {
             frames: frames as u32,
-            duration_ms: (frames * native.samples() / 8) as u32,
-            sample_rate: 8000,
-            frame_samples: native.samples() as u32,
-            frame_bytes: native.bytes() as u32,
-            codec_profile: 0x10,
+            duration_ms: (frames * CODEC2_700C_FRAME_SAMPLES * 1000 / CODEC2_SAMPLE_RATE) as u32,
+            sample_rate: CODEC2_SAMPLE_RATE as u32,
+            frame_samples: CODEC2_700C_FRAME_SAMPLES as u32,
+            frame_bytes: CODEC2_700C_FRAME_BYTES as u32,
+            codec_profile: MEMO_CODEC_PROFILE,
         };
     }
     RsHandheldStatus::Ok
