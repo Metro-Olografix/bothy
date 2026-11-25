@@ -1319,6 +1319,13 @@ void Modem::emitCb(const CbMessage& m) {
     e.flag = m.incomplete;
     for (const auto& r : cfg_.cb_warning_ids)
         if (m.message_id >= r.first && m.message_id <= r.second) e.cb_public_warning = true;
+    if (e.cb_public_warning) {
+        const WarningInfo wi = classifyMessageId(m.message_id);
+        e.cb_warning_class = uint8_t(wi.cls);
+        e.cb_additional_language = wi.additional_language;
+        // Geo-fencing triggers and ETWS tests are control or silent messages (TS 23.041 §9.4.1.2.2).
+        if (wi.cls == WarningClass::GeoFenceTrigger || wi.cls == WarningClass::EtwsTest) e.cb_public_warning = false;
+    }
     emit(e);
 }
 

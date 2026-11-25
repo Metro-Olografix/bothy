@@ -114,6 +114,8 @@ struct ModemEvent {
     uint8_t cb_pages_total = 0;
     bool cb_binary = false;
     bool cb_public_warning = false;
+    uint8_t cb_warning_class = 0;      // WarningClass (ModemCbs.h), 0 = None
+    bool cb_additional_language = false;  // the identifier is the "additional languages" one of its pair
     std::string language;
 };
 

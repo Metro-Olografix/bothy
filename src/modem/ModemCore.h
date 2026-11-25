@@ -69,7 +69,9 @@ struct ModemConfig {
     // the IT-alert / EU-Alert identifiers must come from a cited source (3GPP TS 23.041 / the IT-alert
     // documentation), which is not in references/ yet. TODO(M3): fill from that source; until then every broadcast
     // is reported with its identifier and the UI decides.
-    std::vector<std::pair<uint16_t, uint16_t>> cb_warning_ids;
+    // Default: the Public Warning System range 4352-6399 and EU-Info 6400 (3GPP TS 23.041 V18.2.0 §9.4.1.2.2; see
+    // classifyMessageId in ModemCbs.h for the per-identifier class).
+    std::vector<std::pair<uint16_t, uint16_t>> cb_warning_ids = {{4352, 6399}, {6400, 6400}};
     // Clock (D17): a modem clock year below this is "not set by the network yet". TODO(M3): check what AT+CCLK?
     // answers before NITZ arrives.
     int min_plausible_year = 2025;

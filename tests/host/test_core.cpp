@@ -490,7 +490,7 @@ TEST(cell_broadcast_reported_once_with_its_identifier) {
         CHECK_EQ(ev[0].cb_message_id, 999);
         CHECK_EQ(ev[0].cb_serial, 0x5235);
         CHECK_EQ(ev[0].text, std::string("Prova di allerta: restare a casa."));
-        CHECK(!ev[0].cb_public_warning);  // no identifier list configured (not sourced yet)
+        CHECK(!ev[0].cb_public_warning);  // 999 is outside the default public warning ranges (TS 23.041)
         CHECK(!ev[0].flag);
     }
     r.feed(L("+CBM: 88") + L(kCbPage));  // repeated broadcast
@@ -506,6 +506,28 @@ TEST(cell_broadcast_warning_ranges_are_configuration) {
     r.feed(L("+CBM: 88") + L(kCbPage));
     auto ev = r.events.of(ModemEvent::Type::CellBroadcast);
     CHECK(ev.size() == 1 && ev[0].cb_public_warning);
+}
+
+TEST(cell_broadcast_default_ranges_follow_ts23041) {
+    // EU-Alert level 1 (4370) is a displayed public warning; the geo-fencing trigger (4400) is not.
+    Rig r;
+    CHECK(r.bootToIdle());
+    for (uint16_t id : {uint16_t(4370), uint16_t(4400)}) {
+        std::string page = kCbPage;
+        char mid[5];
+        std::snprintf(mid, sizeof mid, "%04X", unsigned(id));
+        page.replace(4, 4, mid);  // octets 3-4 of the page = message identifier (TS 23.041 §9.4.1.2)
+        page.replace(0, 4, id == 4370 ? "6001" : "6002");  // distinct serial numbers, so no repeat suppression
+        r.feed(L("+CBM: 88") + L(page));
+    }
+    auto ev = r.events.of(ModemEvent::Type::CellBroadcast);
+    CHECK_EQ(ev.size(), 2u);
+    if (ev.size() == 2) {
+        CHECK(ev[0].cb_public_warning);
+        CHECK_EQ(int(ev[0].cb_warning_class), int(WarningClass::Level1));
+        CHECK(!ev[1].cb_public_warning);
+        CHECK_EQ(int(ev[1].cb_warning_class), int(WarningClass::GeoFenceTrigger));
+    }
 }
 
 TEST(cell_broadcast_inside_a_command_response) {

@@ -107,4 +107,38 @@ private:
     std::vector<Seen> seen_;
 };
 
+// ---------------------------------------------------------------- public warning classes (D19)
+//
+// Source: 3GPP TS 23.041 V18.2.0 (ETSI TS 123 041 V18.2.0, 2023-10) §9.4.1.2.2, Message Identifier table, and
+// ETSI TS 102 900 V1.3.1 (2019-02) §5.2.1 Table 1 ("Message Identifiers for EU-Alert shall be the same as their
+// comparable CMAS message types"). Copies fetched 2026-11-25 (not committed, see docs/12). Networks use only
+// 4352-6399 for the Public Warning System (TS 23.041 §9.4.1.2.2). Which of these Italy's IT-alert actually sends is
+// not stated in either document (docs/09 Q25).
+enum class WarningClass : uint8_t {
+    None,         // not a public warning identifier
+    EtwsEarthquakeTsunami,  // 4352-4354, 4356: ETWS (Japan-style warnings)
+    EtwsTest,     // 4355: "The UE silently discards this message"
+    Level1,       // 4370 local language / 4383 additional languages: no opt-out ("Not settable by MMI")
+    Level2,       // 4371-4372 / 4384-4385
+    Level3,       // 4373-4378 / 4386-4391
+    Level4,       // 4396 / 4397 (Public Safety)
+    Amber,        // 4379 / 4392
+    MonthlyTest,  // 4380 / 4393
+    Exercise,     // 4381 / 4394
+    Operator,     // 4382 / 4395 (EU-Reserved: national government requests)
+    StateLocalTest,  // 4398 / 4399
+    GeoFenceTrigger,  // 4400: a control message, never displayed
+    Info,         // 6400: EU-Info, local language
+    OtherPws,     // anything else in 4352-6399
+};
+
+struct WarningInfo {
+    WarningClass cls = WarningClass::None;
+    bool additional_language = false;  // the "additional languages" identifier of the pair (filter by DCS language)
+};
+
+WarningInfo classifyMessageId(uint16_t id);
+// Whether a class is a warning meant to be displayed at all (geo-fencing triggers and ETWS tests are not).
+bool isDisplayedWarning(WarningClass c);
+
 }  // namespace bothy::modem

@@ -293,4 +293,36 @@ bool CbAssembler::nextDeadline(uint32_t& at) const {
     return true;
 }
 
+// See ModemCbs.h for the source table (3GPP TS 23.041 V18.2.0 §9.4.1.2.2).
+WarningInfo classifyMessageId(uint16_t id) {
+    WarningInfo w;
+    auto pair = [&](uint16_t local, uint16_t additional, WarningClass c) {
+        if (id == local) { w.cls = c; return true; }
+        if (id == additional) { w.cls = c; w.additional_language = true; return true; }
+        return false;
+    };
+    if (id >= 4352 && id <= 4354) { w.cls = WarningClass::EtwsEarthquakeTsunami; return w; }
+    if (id == 4355) { w.cls = WarningClass::EtwsTest; return w; }
+    if (id == 4356) { w.cls = WarningClass::EtwsEarthquakeTsunami; return w; }
+    if (pair(4370, 4383, WarningClass::Level1)) return w;
+    if (id == 4371 || id == 4372) { w.cls = WarningClass::Level2; return w; }
+    if (id == 4384 || id == 4385) { w.cls = WarningClass::Level2; w.additional_language = true; return w; }
+    if (id >= 4373 && id <= 4378) { w.cls = WarningClass::Level3; return w; }
+    if (id >= 4386 && id <= 4391) { w.cls = WarningClass::Level3; w.additional_language = true; return w; }
+    if (pair(4379, 4392, WarningClass::Amber)) return w;
+    if (pair(4380, 4393, WarningClass::MonthlyTest)) return w;
+    if (pair(4381, 4394, WarningClass::Exercise)) return w;
+    if (pair(4382, 4395, WarningClass::Operator)) return w;
+    if (pair(4396, 4397, WarningClass::Level4)) return w;
+    if (pair(4398, 4399, WarningClass::StateLocalTest)) return w;
+    if (id == 4400) { w.cls = WarningClass::GeoFenceTrigger; return w; }
+    if (id == 6400) { w.cls = WarningClass::Info; return w; }
+    if (id >= 4352 && id <= 6399) { w.cls = WarningClass::OtherPws; return w; }
+    return w;
+}
+
+bool isDisplayedWarning(WarningClass c) {
+    return c != WarningClass::None && c != WarningClass::EtwsTest && c != WarningClass::GeoFenceTrigger;
+}
+
 }  // namespace bothy::modem

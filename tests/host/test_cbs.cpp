@@ -50,6 +50,37 @@ const std::string kCb9 = "007103E74411DEAD" + std::string(160, '0');
 
 }  // namespace
 
+// Every row of 3GPP TS 23.041 V18.2.0 §9.4.1.2.2 that classifyMessageId maps.
+TEST(warning_classes_follow_ts23041_table) {
+    using W = WarningClass;
+    struct Row { uint16_t id; W cls; bool additional; };
+    const Row rows[] = {
+        {4352, W::EtwsEarthquakeTsunami, false}, {4354, W::EtwsEarthquakeTsunami, false},
+        {4355, W::EtwsTest, false}, {4356, W::EtwsEarthquakeTsunami, false},
+        {4370, W::Level1, false}, {4383, W::Level1, true},
+        {4371, W::Level2, false}, {4372, W::Level2, false}, {4384, W::Level2, true}, {4385, W::Level2, true},
+        {4373, W::Level3, false}, {4378, W::Level3, false}, {4386, W::Level3, true}, {4391, W::Level3, true},
+        {4379, W::Amber, false}, {4392, W::Amber, true},
+        {4380, W::MonthlyTest, false}, {4393, W::MonthlyTest, true},
+        {4381, W::Exercise, false}, {4394, W::Exercise, true},
+        {4382, W::Operator, false}, {4395, W::Operator, true},
+        {4396, W::Level4, false}, {4397, W::Level4, true},
+        {4398, W::StateLocalTest, false}, {4399, W::StateLocalTest, true},
+        {4400, W::GeoFenceTrigger, false}, {6400, W::Info, false},
+        {4357, W::OtherPws, false}, {6399, W::OtherPws, false},
+        {4351, W::None, false}, {6401, W::None, false}, {0, W::None, false}, {40960, W::None, false},
+    };
+    for (const auto& r : rows) {
+        const WarningInfo w = classifyMessageId(r.id);
+        CHECK(w.cls == r.cls);
+        CHECK_EQ(w.additional_language, r.additional);
+    }
+    CHECK(!isDisplayedWarning(W::GeoFenceTrigger));
+    CHECK(!isDisplayedWarning(W::EtwsTest));
+    CHECK(!isDisplayedWarning(W::None));
+    CHECK(isDisplayedWarning(W::Level1));
+}
+
 TEST(gsm7_page_fields) {
     CbPage p;
     CHECK(decodeCbPage(kCb1, 88, p) == CbError::None);
