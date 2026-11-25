@@ -49,6 +49,18 @@ fn audio_message(ctx: &Context, bytes: &[u8]) -> Vec<u8> {
     output
 }
 
+#[cfg(not(feature = "lxst"))]
+#[test]
+fn clip_inspection_is_unsupported_without_lxst() {
+    let mut info = RsHandheldMemoInfo::default();
+    assert_eq!(
+        unsafe { rs_handheld_memo_inspect(RS_HANDHELD_MEMO_MODE, 4, &mut info) },
+        RsHandheldStatus::ErrUnsupported
+    );
+    assert_eq!(info, RsHandheldMemoInfo::default());
+}
+
+#[cfg(feature = "lxst")]
 #[test]
 fn clip_inspection_checks_mode_frame_boundaries_and_duration_without_mutating_errors() {
     let mut info = RsHandheldMemoInfo::default();
@@ -97,7 +109,7 @@ fn signed_media_view_matches_python_fixture_and_retains_input_relative_spans() {
     let output = audio_message(&tx, &audio);
     assert_eq!(
         output,
-        include_bytes!("../../../rsLXMFLite/tests/fixtures/audio-700c.lxmf")
+        include_bytes!("../../third_party/rsLXMFLite/tests/fixtures/audio-700c.lxmf")
     );
     let source = LocalIdentity::from_private_key(&[0x51; 64]);
     let mut view = RsHandheldMediaView::default();

@@ -37,6 +37,18 @@ pub unsafe extern "C" fn rs_handheld_memo_inspect(
     if mode != RS_HANDHELD_MEMO_MODE {
         return RsHandheldStatus::ErrUnsupported;
     }
+    // Bothy (D3): without rsLXST there is no Codec2, so no recorded clip can be inspected, played or sent.
+    #[cfg(not(feature = "lxst"))]
+    {
+        let _ = byte_length;
+        RsHandheldStatus::ErrUnsupported
+    }
+    #[cfg(feature = "lxst")]
+    inspect_codec2(byte_length, out)
+}
+
+#[cfg(feature = "lxst")]
+fn inspect_codec2(byte_length: usize, out: *mut RsHandheldMemoInfo) -> RsHandheldStatus {
     let native = lxst_codec2::Mode::Rate700C;
     if byte_length == 0 || byte_length % native.bytes() != 0 {
         return RsHandheldStatus::ErrInvalidArg;

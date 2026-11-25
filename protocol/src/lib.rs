@@ -417,14 +417,14 @@ mod rrc_secret;
 pub use proof::*;
 pub use rrc::*;
 pub use rrc_secret::*;
-// Bothy: voice and memo need rsLXST (Codec2), which is not built (D3). See the `lxst` feature in Cargo.toml.
+// Bothy: live voice needs rsLXST (Codec2), which is not built (D3). See the `lxst` feature in Cargo.toml.
 #[cfg(feature = "lxst")]
 mod voice;
 #[cfg(feature = "lxst")]
 pub use voice::*;
-#[cfg(feature = "lxst")]
+// memo.rs stays: its LXMF media parsing (parse_media_view / parse_hint_media) is the firmware's normal LXMF receive
+// path and uses only lxmf-lite-core. Only the Codec2 clip inspection inside it is gated on `lxst`.
 mod memo;
-#[cfg(feature = "lxst")]
 pub use memo::*;
 mod voice_endpoint;
 use voice_endpoint::VOICE_DESTINATION_NAME;
