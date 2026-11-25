@@ -19,3 +19,7 @@ __pycache__
 references/
 sim/build/
 images/LILYGO-*
+# ESP-IDF builds (pioarduino): downloaded components and the generated per-env sdkconfig.
+# The sources of truth are config/sdkconfig.defaults* and dependencies.lock (committed).
+managed_components/
+sdkconfig.tdeckmax*

@@ -1,0 +1,5 @@
+# Release builds (env tdeckmax_release). Reduced release hygiene without eFuses (D7, roadmap S5).
+CONFIG_HEAP_POISONING_DISABLED=y
+CONFIG_LOG_DEFAULT_LEVEL_WARN=y
+CONFIG_BOOTLOADER_LOG_LEVEL_WARN=y
+CONFIG_APP_REPRODUCIBLE_BUILD=y

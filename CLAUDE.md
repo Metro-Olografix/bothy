@@ -82,7 +82,13 @@ for the area you are touching. Upstream code and datasheets are fetched with `sc
 
 ## Build and flash
 
-- PlatformIO. Env name `tdeckmax`. Typical: `pio run -e tdeckmax`, `pio run -e tdeckmax -t upload`, `pio device monitor -b 115200`.
+- PlatformIO. Envs `tdeckmax` (dev) and `tdeckmax_release` in `[tdeckmax_base]` of `platformio.ini`; ratspeak's own envs
+  (`tdeck`, `tpager`, …) are inherited and not used by Bothy.
+- The Bothy envs are `framework = arduino, espidf`, so **`build_src_filter` is ignored**: `src/CMakeLists.txt` picks the
+  sources from `BOTHY_TARGET` (passed in `board_build.cmake_extra_args`). sdkconfig changes go in
+  `config/sdkconfig.defaults` (+ `.dev` / `.release`); `sdkconfig.<env>` is generated and git-ignored. Arduino's managed
+  components are trimmed with `custom_component_remove`; `dependencies.lock` is committed.
+- Env name `tdeckmax`. Typical: `pio run -e tdeckmax`, `pio run -e tdeckmax -t upload`, `pio device monitor -b 115200`.
 - If upload fails: download mode = hold BOOT, tap RST (back of the device), release BOOT.
 - Do **not** use ratspeak's prebuilt `libratspeak_protocol.a`: it contains rsLXST code (verified 2026-11-25). Build the
   core with `protocol/build-xtensa.sh` (pinned esp-rs Xtensa toolchain) without LXST, record our hashes in `PROVENANCE.txt`.

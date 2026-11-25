@@ -1,0 +1,33 @@
+# Bothy ESP-IDF defaults shared by every T-Deck Max env (platformio.ini [tdeckmax_base]).
+# Layered with sdkconfig.defaults.dev or sdkconfig.defaults.release (ESP-IDF SDKCONFIG_DEFAULTS list).
+#
+# Never enable CONFIG_SECURE_BOOT*, CONFIG_SECURE_FLASH_ENC* or anything that burns eFuses
+# (owner decision D7, docs/16-decision-log.md).
+
+# Flash and PSRAM: 16 MB QIO 80 MHz flash, 8 MB QSPI PSRAM (docs/01-hardware-tdeck-max.md "SoC";
+# LilyGO boards/T-Deck-Pro.json memory_type qio_qspi). OPI is impossible: GPIO33-37 are used by peripherals.
+CONFIG_ESPTOOLPY_FLASHMODE_QIO=y
+CONFIG_ESPTOOLPY_FLASHFREQ_80M=y
+CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y
+CONFIG_PARTITION_TABLE_CUSTOM=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions/bothy-16mb.csv"
+CONFIG_SPIRAM=y
+CONFIG_SPIRAM_MODE_QUAD=y
+CONFIG_SPIRAM_SPEED_80M=y
+
+# Arduino as an ESP-IDF component: its CMakeLists.txt requires a 1000 Hz tick; autostart gives setup()/loop().
+CONFIG_FREERTOS_HZ=1000
+CONFIG_AUTOSTART_ARDUINO=y
+
+# Hardening that needs no eFuse (docs/13-security.md sections 4 and 11).
+CONFIG_ESP_SYSTEM_MEMPROT_FEATURE=y
+CONFIG_COMPILER_STACK_CHECK_MODE_STRONG=y
+CONFIG_ESP_COREDUMP_ENABLE_TO_NONE=y
+
+# Power management for automatic light sleep (docs/03-power-and-sleep.md, milestone M4).
+# Enabled now to prove the toolchain allows it; nothing uses it until M4.
+CONFIG_PM_ENABLE=y
+CONFIG_FREERTOS_USE_TICKLESS_IDLE=y
+
+# Bluetooth is not used (Reticulum over LoRa only, D1).
+CONFIG_BT_ENABLED=n
