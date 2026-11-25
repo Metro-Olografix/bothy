@@ -44,3 +44,6 @@ These rows supersede parts of D5, D6, D9 and D11 above; the old rows are kept as
 - 2026-11-25, D8: stamps, IFAC and ratchet enforcement are in the protocol C ABI and interoperate with RNS 1.6.1 /
   LXMF 1.3.1 (`tools/interop`, PASS 79). Defaults until the network answers: stamps emitted but not enforced, IFAC
   off, ratchet enforcement off. Firmware wiring is an M1 step (`10`, "M1 wiring of the D8 network policy").
+- 2026-11-25, D23: git history now starts with one signed import commit of ratspeak-handheld 2e91b8ed (Reticulum
+  License); ratspeak's 298 commits, release tags and the `upstream` remote were removed (owner's choice). The
+  ratspeak-handheld repository stays readable in `references/` through `scripts/fetch-references.sh`.
