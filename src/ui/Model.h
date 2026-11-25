@@ -145,6 +145,18 @@ struct Mesh {
     std::vector<Announce> announces;
 };
 
+// ---------------------------------------------------------------- public warnings (D19)
+
+// A cell-broadcast public warning (IT-alert in Italy). Text is already sanitised by the modem core. Which message
+// identifiers mean which severity is not decided in the UI: the identifier is shown as received.
+struct PublicWarning {
+    uint32_t id = 0;           // local id
+    uint16_t message_id = 0;   // CBS message identifier (3GPP TS 23.041)
+    std::string text;
+    int64_t time = 0;          // unix seconds, 0 if unknown
+    bool acknowledged = false;
+};
+
 // ---------------------------------------------------------------- notes app
 
 struct Note {
@@ -209,6 +221,7 @@ struct Model {
     std::vector<Contact> contacts;
     std::vector<CallLogEntry> call_log;  // newest first
     std::vector<Note> notes;
+    std::vector<PublicWarning> warnings;  // newest first
 
     Conversation* conversation(uint32_t id) {
         for (auto& c : conversations)

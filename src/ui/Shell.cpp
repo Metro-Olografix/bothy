@@ -23,7 +23,7 @@ using namespace bothy::model;
 // Face = the home screen: logo, time, day, nothing else. Locked or not, the device rests on it.
 // Pin  = PIN pad, shown over the face only when the user starts to unlock.
 // Menu = the list of apps, one press of the circle key away from the face.
-enum class Screen : uint8_t { None, Face, Pin, Menu, App, Call };
+enum class Screen : uint8_t { None, Face, Pin, Menu, App, Call, Warning };
 
 struct State {
     bool running = false;
@@ -41,8 +41,9 @@ struct State {
     lv_obj_t* app_scr = nullptr;
     lv_obj_t* pin_scr = nullptr;
     lv_obj_t* call_scr = nullptr;
+    lv_obj_t* warn_scr = nullptr;
     Screen shown = Screen::None;
-    bool face_dirty = false, menu_dirty = false, pin_dirty = false, call_dirty = false;
+    bool face_dirty = false, menu_dirty = false, pin_dirty = false, call_dirty = false, warn_dirty = false;
 
     bool locked = false;
     bool pin_visible = false;
@@ -630,6 +631,45 @@ void buildCall() {
     s.call_dirty = false;
 }
 
+// ---------------------------------------------------------------- public warning (D19)
+
+PublicWarning* pendingWarning() {
+    for (auto& w : s.m.warnings)
+        if (!w.acknowledged) return &w;
+    return nullptr;
+}
+
+void acknowledgeWarning() {
+    if (PublicWarning* pw = pendingWarning()) {
+        pw->acknowledged = true;
+        s.be->acknowledgeWarning(pw->id);
+    }
+}
+
+// Shown over everything except a call, also over the lock screen: the text is a public broadcast, not private data.
+void buildWarning() {
+    lv_obj_clean(s.warn_scr);
+    w::newPageGroup();
+    const PublicWarning* pw = pendingWarning();
+    if (!pw) return;
+    lv_obj_t* c = content(s.warn_scr);
+    lv_obj_set_flex_flow(c, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_all(c, 6, 0);
+    lv_obj_set_style_pad_row(c, 4, 0);
+    w::label(c, LV_SYMBOL_WARNING " Public warning", theme::kFontTitle, true);
+    char meta[64];
+    std::snprintf(meta, sizeof meta, "Cell broadcast, id %u", unsigned(pw->message_id));
+    std::string when = pw->time ? text::shortTime(pw->time, s.be->now()) + " - " + meta : std::string(meta);
+    w::label(c, when, theme::kFontSmall, true);
+    lv_obj_t* body = w::scrollBody(c);
+    lv_obj_set_flex_grow(body, 1);
+    w::label(body, pw->text, theme::kFontBody, true);
+    lv_obj_t* ok = w::button(c, LV_SYMBOL_OK " Read", [] { defer(acknowledgeWarning); }, true);
+    lv_obj_set_width(ok, 160);
+    lv_group_focus_obj(ok);
+    s.warn_dirty = false;
+}
+
 // ---------------------------------------------------------------- screen selection
 
 lv_obj_t*& screenObj(Screen sc) {
@@ -640,6 +680,7 @@ lv_obj_t*& screenObj(Screen sc) {
         case Screen::Menu: return s.menu_scr;
         case Screen::App: return s.app_scr;
         case Screen::Call: return s.call_scr;
+        case Screen::Warning: return s.warn_scr;
         default: return none;
     }
 }
@@ -647,6 +688,7 @@ lv_obj_t*& screenObj(Screen sc) {
 void present() {
     if (!s.running) return;
     Screen want = s.m.call.state != CallState::Idle ? Screen::Call
+                : pendingWarning()                  ? Screen::Warning
                 : s.locked                          ? (s.pin_visible ? Screen::Pin : Screen::Face)
                 : s.app                             ? Screen::App
                 : s.menu_open                       ? Screen::Menu
@@ -666,13 +708,14 @@ void present() {
             case Screen::Pin: s.pin_dirty = true; break;
             case Screen::Menu: s.menu_dirty = true; break;
             case Screen::Call: s.call_dirty = true; break;
+            case Screen::Warning: s.warn_dirty = true; break;
             case Screen::App:
                 w::newPageGroup();
                 if (s.app) s.app->onResume();
                 break;
             default: break;
         }
-        for (Screen other : {Screen::Face, Screen::Pin, Screen::Menu, Screen::Call}) {
+        for (Screen other : {Screen::Face, Screen::Pin, Screen::Menu, Screen::Call, Screen::Warning}) {
             lv_obj_t*& o = screenObj(other);
             if (other != want && o) {
                 lv_obj_del(o);
@@ -690,6 +733,7 @@ void present() {
     if (s.shown == Screen::Pin && s.pin_dirty) buildPin();
     if (s.shown == Screen::Menu && s.menu_dirty) buildMenu();
     if (s.shown == Screen::Call && s.call_dirty) buildCall();
+    if (s.shown == Screen::Warning && s.warn_dirty) buildWarning();
 }
 
 void closeApp() {
@@ -756,6 +800,12 @@ void handle(const Change& c) {
                 s.prev_call = s.m.call.state;
             }
             s.call_dirty = true;
+            break;
+        case Change::Warning:
+            // Interrupts like a call: strong alert, full refresh so no ghost of the previous screen remains.
+            s.be->alert(Alert::PublicWarning);
+            s.warn_dirty = true;
+            if (s.hooks.request_full_refresh) s.hooks.request_full_refresh();
             break;
         case Change::CallLog:
             s.menu_dirty = true;
@@ -859,6 +909,9 @@ bool key(uint32_t k) {
         return false;
     }
     switch (s.shown) {
+        case Screen::Warning:
+            if (k == LV_KEY_ENTER) defer(acknowledgeWarning);
+            return true;
         case Screen::Call: {
             const CallState st = s.m.call.state;
             if (st == CallState::Incoming && k == LV_KEY_ENTER) s.be->answer();
@@ -931,6 +984,9 @@ void touchKey(TouchKey k) {
         if (k != TouchKey::Center) return;
     }
     switch (s.shown) {
+        case Screen::Warning:
+            if (k == TouchKey::Right) defer(acknowledgeWarning);
+            break;
         case Screen::Call:
             if (k == TouchKey::Right && s.m.call.state == CallState::Incoming) s.be->answer();
             break;

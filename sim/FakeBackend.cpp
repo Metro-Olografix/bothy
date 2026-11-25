@@ -451,6 +451,13 @@ void FakeBackend::markCallsSeen() {
     emit(Change::CallLog);
 }
 
+void FakeBackend::acknowledgeWarning(uint32_t id) {
+    for (auto& w : m_->warnings)
+        if (w.id == id) w.acknowledged = true;
+    std::printf("[cbs] %u ms: warning %u read\n", unsigned(now_ms_), unsigned(id));
+    emit(Change::Warning);
+}
+
 // ---------------------------------------------------------------- data, gateway, mesh
 
 void FakeBackend::dataUp(std::function<void()> then) {
@@ -663,7 +670,7 @@ void FakeBackend::setFrontlight(uint8_t level) {
 // ---------------------------------------------------------------- the outside world
 
 const char* FakeBackend::injectHelp() {
-    return "sms, call, lxmf, bridged, hangup, announce, battery=N, charge, tray, gnss";
+    return "sms, call, lxmf, bridged, alert, hangup, announce, battery=N, charge, tray, gnss";
 }
 
 bool FakeBackend::inject(const std::string& name, const std::string& arg) {
@@ -730,6 +737,17 @@ bool FakeBackend::inject(const std::string& name, const std::string& arg) {
         after(kRingTimeoutMs, [this, gen] {
             if (gen == call_gen_ && m_->call.state == CallState::Incoming) endCall(true);
         });
+    } else if (name == "alert") {
+        // Simulated public warning (D19). The message identifier 0 is a placeholder: the real IT-alert identifiers
+        // come from the modem core once their source is confirmed.
+        PublicWarning w;
+        w.id = next_msg_++;
+        w.message_id = 0;
+        w.time = now();
+        w.text = "TEST - simulated public warning. This is how an IT-alert cell broadcast would appear on Bothy.";
+        m_->warnings.insert(m_->warnings.begin(), w);
+        std::printf("[cbs] %u ms: public warning received (simulated)\n", unsigned(now_ms_));
+        emit(Change::Warning);
     } else if (name == "hangup") {
         if (m_->call.state == CallState::Incoming) endCall(true);
         else endCall(false);

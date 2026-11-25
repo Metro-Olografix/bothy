@@ -80,7 +80,7 @@ events the touch controller really reports for them is not verified yet (`docs/0
 
 ### Scripted events (`--event`)
 
-Times count from the moment the shell starts (after the boot screen). Names: `sms`, `call`, `lxmf`, `bridged`,
+Times count from the moment the shell starts (after the boot screen). Names: `sms`, `call`, `lxmf`, `bridged`, `alert` (public warning, D19),
 `hangup`, `announce`, `battery=N`, `charge`, `tray`, `gnss`, plus input: `tap=X,Y`, `type=TEXT`,
 `key=enter|esc|tab|up|down|left|right|bksp`, `touch=left|center|right`, `lock`, `open=APP`
 (`messages`, `phone`, `contacts`, `mesh`, `gps`, `notes`, `settings`). Example: a headless tour that unlocks,

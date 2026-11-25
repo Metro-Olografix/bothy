@@ -60,6 +60,7 @@ void FirmwareBackend::dtmf(char) { stub("modem", "dtmf"); }
 void FirmwareBackend::setMute(bool) { stub("modem", "setMute"); }
 void FirmwareBackend::setVolume(uint8_t) { stub("modem", "setVolume"); }
 void FirmwareBackend::markCallsSeen() { stub("modem", "markCallsSeen"); }
+void FirmwareBackend::acknowledgeWarning(uint32_t) { stub("cbs", "acknowledgeWarning"); }
 
 void FirmwareBackend::syncNow() { stub("net", "syncNow (LTE data deferred, D1)"); }
 void FirmwareBackend::announce() { stub("rns", "announce"); }

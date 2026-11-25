@@ -30,6 +30,7 @@ public:
     void setMute(bool mute) override;
     void setVolume(uint8_t step) override;
     void markCallsSeen() override;
+    void acknowledgeWarning(uint32_t id) override;
 
     void syncNow() override;
     void announce() override;

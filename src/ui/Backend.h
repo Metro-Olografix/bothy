@@ -25,6 +25,7 @@ struct Change {
         Call,         // model.call
         CallLog,
         Settings,     // the backend adjusted settings (e.g. modem kill switch forced data off)
+        Warning,      // a public warning arrived (model.warnings, D19)
     };
     What what;
     uint32_t conv = 0;  // Message: conversation id
@@ -32,7 +33,7 @@ struct Change {
     bool incoming = false;  // Message: a new received message (the shell notifies)
 };
 
-enum class Alert : uint8_t { Message, MissedCall, LowBattery };
+enum class Alert : uint8_t { Message, MissedCall, LowBattery, PublicWarning };
 
 class Backend {
 public:
@@ -65,6 +66,9 @@ public:
     virtual void setMute(bool mute) = 0;
     virtual void setVolume(uint8_t step) = 0;
     virtual void markCallsSeen() = 0;
+
+    // ---- public warnings (cell broadcast, D19)
+    virtual void acknowledgeWarning(uint32_t id) = 0;
 
     // ---- data and mesh
     virtual void syncNow() = 0;  // LTE/Wi-Fi sync: gateway full sync, propagation node over TCP (proposed, M6/M7)
