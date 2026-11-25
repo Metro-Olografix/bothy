@@ -417,9 +417,14 @@ mod rrc_secret;
 pub use proof::*;
 pub use rrc::*;
 pub use rrc_secret::*;
+// Bothy: voice and memo need rsLXST (Codec2), which is not built (D3). See the `lxst` feature in Cargo.toml.
+#[cfg(feature = "lxst")]
 mod voice;
+#[cfg(feature = "lxst")]
 pub use voice::*;
+#[cfg(feature = "lxst")]
 mod memo;
+#[cfg(feature = "lxst")]
 pub use memo::*;
 mod voice_endpoint;
 use voice_endpoint::VOICE_DESTINATION_NAME;

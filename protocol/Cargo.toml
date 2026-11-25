@@ -26,15 +26,18 @@ default = ["std", "profile-small"]
 std = []
 profile-small = []
 profile-micro = []
+# Bothy (owner decision D3, docs/16-decision-log.md): rsLXST is licensed "non-commercial use only, no derivatives
+# or use outside Ratspeak" (NOTICE), so its crates are not dependencies here and voice memos are not built.
+# `lxst` only gates the voice/memo modules; enabling it needs the two rsLXST dependencies re-added and a licence.
+lxst = []
 
 [dependencies]
-lxst-codec2 = { path = "../../rsLXST/crates/lxst-codec2" }
-lxst-embedded = { path = "../../rsLXST/crates/lxst-embedded" }
 # The embedded Reticulum port (rsReticulumLite) for identity/announce/transport/proof/link/resource,
 # and the split LXMF codec (rsLXMFLite). Cross-repo path deps; both are no_std and stay faithful to
 # the trusted ../rsReticulum / ../rsLXMF.
-rns-lite-core = { path = "../../rsReticulumLite" }
-lxmf-lite-core = { path = "../../rsLXMFLite" }
+# Bothy: sources live in third_party/ (git-ignored, fetched at pinned commits by scripts/fetch-core-sources.sh).
+rns-lite-core = { path = "../third_party/rsReticulumLite" }
+lxmf-lite-core = { path = "../third_party/rsLXMFLite" }
 sha2 = { version = "0.10", default-features = false }
 zeroize = { version = "1", default-features = false }
 
