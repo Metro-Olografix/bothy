@@ -52,6 +52,9 @@ public:
     void setVolume(uint8_t step) override;
     void markCallsSeen() override;
     void acknowledgeWarning(uint32_t id) override;
+    void startMemo(uint32_t conv) override;
+    void stopMemo(bool send) override;
+    void playMemo(uint32_t conv, uint32_t msg) override;
     void syncNow() override;
     void announce() override;
     void syncPropagation() override;
@@ -107,4 +110,6 @@ private:
     bool tray_out_ = false;
     bool pn_delivered_ = false;
     bool started_ = false;
+    uint32_t memo_started_ms_ = 0;
+    uint32_t memo_gen_ = 0;  // invalidates timers of a take or playback that already ended
 };

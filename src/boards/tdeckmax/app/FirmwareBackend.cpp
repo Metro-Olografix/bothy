@@ -61,6 +61,10 @@ void FirmwareBackend::setMute(bool) { stub("modem", "setMute"); }
 void FirmwareBackend::setVolume(uint8_t) { stub("modem", "setVolume"); }
 void FirmwareBackend::markCallsSeen() { stub("modem", "markCallsSeen"); }
 void FirmwareBackend::acknowledgeWarning(uint32_t) { stub("cbs", "acknowledgeWarning"); }
+// Voice notes (D21): ES8311 capture/playback + Codec2 700C + LXMF audio field come with the audio integration.
+void FirmwareBackend::startMemo(uint32_t) { stub("memo", "startMemo"); }
+void FirmwareBackend::stopMemo(bool) { stub("memo", "stopMemo"); }
+void FirmwareBackend::playMemo(uint32_t, uint32_t) { stub("memo", "playMemo"); }
 
 void FirmwareBackend::syncNow() { stub("net", "syncNow (LTE data deferred, D1)"); }
 void FirmwareBackend::announce() { stub("rns", "announce"); }

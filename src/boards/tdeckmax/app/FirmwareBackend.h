@@ -31,6 +31,9 @@ public:
     void setVolume(uint8_t step) override;
     void markCallsSeen() override;
     void acknowledgeWarning(uint32_t id) override;
+    void startMemo(uint32_t conv) override;
+    void stopMemo(bool send) override;
+    void playMemo(uint32_t conv, uint32_t msg) override;
 
     void syncNow() override;
     void announce() override;

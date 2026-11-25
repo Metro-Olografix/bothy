@@ -75,13 +75,14 @@ events the touch controller really reports for them is not verified yet (`docs/0
 | Tab / Shift+Tab, Up / Down | move the keyboard focus (the device has no arrows or trackball; this stands in for its key combos) |
 | letters on the face or app list | **M**essages, **P**hone, **C**ontacts, **R** Mesh, **G**PS, **N**otes, **S**ettings, **L**ock; s**Y**nc on the app list |
 | Ctrl+1 … Ctrl+9 | incoming SMS, incoming call, incoming LXMF, bridged message, remote hang-up, announce heard, battery 8 %, pull/insert the SIM+SD tray, toggle the GNSS fix |
+| F4 | keyboard mic key: start / send a voice note in an LXMF conversation (D21) |
 | F5 / F6 / F7 / F8 / F9 | reboot / outline the last refreshed area (red partial, blue full) / full refresh / screenshot / lock |
 | Ctrl+Q | quit |
 
 ### Scripted events (`--event`)
 
 Times count from the moment the shell starts (after the boot screen). Names: `sms`, `call`, `lxmf`, `bridged`, `alert` (public warning, D19),
-`hangup`, `announce`, `battery=N`, `charge`, `tray`, `gnss`, plus input: `tap=X,Y`, `type=TEXT`,
+`memo` (incoming voice note), `hangup`, `announce`, `battery=N`, `charge`, `tray`, `gnss`, plus input: `tap=X,Y`, `type=TEXT`,
 `key=enter|esc|tab|up|down|left|right|bksp`, `touch=left|center|right`, `lock`, `open=APP`
 (`messages`, `phone`, `contacts`, `mesh`, `gps`, `notes`, `settings`). Example: a headless tour that unlocks,
 opens Messages and receives a call, with one BMP per panel refresh:

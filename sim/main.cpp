@@ -85,7 +85,7 @@ void usage() {
         "  --fresh              first-boot state: no conversations, contacts, notes or gateway\n"
         "  --event MS:NAME[=ARG]  run an event MS ms after the shell starts (repeatable). NAME is one of\n"
         "                       %s,\n"
-        "                       tap=X,Y  type=TEXT  key=enter|esc|tab|up|down|left|right|bksp\n"
+        "                       tap=X,Y  type=TEXT  key=enter|esc|tab|up|down|left|right|bksp|mic\n"
         "                       touch=left|center|right  lock  open=APP\n"
         "  --demo               a message, an SMS and a call over the first minute\n"
         "Keys: F1/F2/F3 touch keys heart / circle / send (back / face<->apps / main action), F5 reboot,\n"
@@ -256,6 +256,7 @@ void drawTouchKeys(SDL_Renderer* ren, int s) {
 uint32_t keyByName(const std::string& n) {
     if (n == "enter") return LV_KEY_ENTER;
     if (n == "esc") return LV_KEY_ESC;
+    if (n == "mic") return bothy::ui::shell::kKeyMic;
     if (n == "tab" || n == "down") return LV_KEY_NEXT;
     if (n == "up") return LV_KEY_PREV;
     if (n == "left") return LV_KEY_LEFT;
@@ -480,7 +481,8 @@ int main(int argc, char** argv) {
                             static const char* const kEv[] = {"sms",  "call",    "lxmf", "bridged", "hangup",
                                                               "announce", "battery", "tray", "gnss"};
                             runEvent({g.now, kEv[k - SDLK_1], k == SDLK_7 ? "8" : ""});
-                        } else if (k == SDLK_F1) bothy::ui::shell::touchKey(TouchKey::Left);
+                        } else if (k == SDLK_F4) sendKey(bothy::ui::shell::kKeyMic);  // keyboard mic key (D21)
+                        else if (k == SDLK_F1) bothy::ui::shell::touchKey(TouchKey::Left);
                         else if (k == SDLK_F2) bothy::ui::shell::touchKey(TouchKey::Center);
                         else if (k == SDLK_F3) bothy::ui::shell::touchKey(TouchKey::Right);
                         else if (k == SDLK_F9) bothy::ui::shell::lock();

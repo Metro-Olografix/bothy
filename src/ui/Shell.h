@@ -33,6 +33,9 @@ void tick(uint32_t now_ms);
 
 // Input from the host, before LVGL. Returns true if the key was consumed.
 bool key(uint32_t key);
+// The keyboard's microphone key (not an LVGL key code; a private value): in an LXMF conversation it starts and stops
+// a voice note (D21).
+constexpr uint32_t kKeyMic = 0xE000;
 // The three capacitive keys under the display, heart / circle / send in LilyGO's product photo. Which events the
 // touch controller reports for them is not verified yet (docs/09 Q9). Bothy's meaning:
 //   heart (left)  = back

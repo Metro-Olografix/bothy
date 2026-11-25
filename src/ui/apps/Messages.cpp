@@ -2,6 +2,7 @@
 // external chat looks like one more conversation in the message list").
 #include "../Features.h"
 #include <algorithm>
+#include <cstdio>
 #include <map>
 
 #include "../Shell.h"
@@ -83,9 +84,56 @@ public:
             refreshThread();
         }
         if (page == kInfo && c.what == Change::Conversations) invalidate();
+        if (page == kThread && c.what == Change::Memo) invalidate();  // swap compose bar <-> voice note panel
+    }
+
+    // ------------------------------------------------------------ voice notes (D21)
+    bool memoActiveHere() const {
+        const MemoState& mm = shell::model().memo;
+        return (mm.phase == MemoState::Phase::Recording || mm.phase == MemoState::Phase::Recorded) &&
+               mm.conv == top().arg;
+    }
+    void toggleMemo() {
+        const MemoState& mm = shell::model().memo;
+        if (memoActiveHere()) shell::backend().stopMemo(true);
+        else if (mm.phase == MemoState::Phase::Idle) shell::backend().startMemo(top().arg);
+    }
+    static std::string memoLength(uint16_t ms) {
+        const unsigned s = (ms + 500) / 1000;
+        char b[16];
+        std::snprintf(b, sizeof b, "%u:%02u", s / 60, s % 60);
+        return b;
+    }
+    void buildMemoPanel(lv_obj_t* pg) {
+        const MemoState& mm = shell::model().memo;
+        lv_obj_t* box = lv_obj_create(pg);
+        lv_obj_remove_style_all(box);
+        lv_obj_set_size(box, LV_PCT(100), LV_SIZE_CONTENT);
+        lv_obj_set_style_border_width(box, 2, 0);
+        lv_obj_set_style_border_side(box, LV_BORDER_SIDE_TOP, 0);
+        lv_obj_set_style_border_color(box, theme::ink(), 0);
+        lv_obj_set_style_pad_all(box, 4, 0);
+        lv_obj_set_style_pad_row(box, 3, 0);
+        lv_obj_set_flex_flow(box, LV_FLEX_FLOW_COLUMN);
+        lv_obj_clear_flag(box, LV_OBJ_FLAG_SCROLLABLE);
+        // No running counter: on e-paper it would refresh the panel every second.
+        if (mm.phase == MemoState::Phase::Recording)
+            w::label(box, LV_SYMBOL_AUDIO " Recording voice note (max " + memoLength(kMemoMaxMs) + ")", theme::kFontBody, true);
+        else
+            w::label(box, LV_SYMBOL_AUDIO " Voice note " + memoLength(mm.length_ms) + " ready", theme::kFontBody, true);
+        lv_obj_t* r = w::buttonRow(box);
+        w::button(r, LV_SYMBOL_CLOSE " Discard", [] { shell::backend().stopMemo(false); });
+        lv_obj_t* s = w::button(r, LV_SYMBOL_RIGHT " Send", [] { shell::backend().stopMemo(true); }, true);
+        lv_group_focus_obj(s);
     }
 
     bool onKey(uint32_t k) override {
+        if (top().kind == kThread && k == shell::kKeyMic) {
+            const Conversation* c = shell::model().conversation(top().arg);
+            if (c && c->kind == Kind::Lxmf) toggleMemo();
+            else shell::toast(LV_SYMBOL_AUDIO " Voice notes", "Only in mesh (LXMF) conversations");
+            return true;
+        }
         if (top().kind != kThread || !compose_) return false;
         if (k == LV_KEY_ENTER && w::focused() == compose_) {
             send();
@@ -98,7 +146,8 @@ public:
 
     bool onAction() override {
         if (top().kind == kThread) {
-            send();
+            if (memoActiveHere()) shell::backend().stopMemo(true);
+            else send();
             return true;
         }
         if (top().kind == kList) {
@@ -187,7 +236,14 @@ private:
         thread_conv_ = conv_id;
         fillThread();
 
-        // Compose: text area + send; SMS shows the segment counter.
+        compose_ = nullptr;
+        counter_ = nullptr;
+        if (memoActiveHere()) {
+            buildMemoPanel(pg);
+            return;
+        }
+
+        // Compose: text area + send; SMS shows the segment counter; LXMF adds the voice note button (D21).
         lv_obj_t* bar = lv_obj_create(pg);
         lv_obj_remove_style_all(bar);
         lv_obj_set_size(bar, LV_PCT(100), LV_SIZE_CONTENT);
@@ -206,6 +262,7 @@ private:
         lv_obj_set_height(compose_, LV_SIZE_CONTENT);
         lv_obj_set_style_max_height(compose_, 52, 0);
         lv_textarea_set_text(compose_, drafts_[conv_id].c_str());
+        if (c->kind == Kind::Lxmf) w::button(bar, LV_SYMBOL_AUDIO, [this] { toggleMemo(); });
         w::button(bar, LV_SYMBOL_RIGHT, [this] { send(); }, true);
 
         if (c->kind == Kind::Sms) {
@@ -258,7 +315,18 @@ private:
         lv_obj_set_size(b, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
         lv_obj_clear_flag(b, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
 
-        const std::string body = text::foldForFont(msg.text);
+        std::string body = text::foldForFont(msg.text);
+        if (msg.audio_ms) {
+            const MemoState& mm = shell::model().memo;
+            const bool playing = mm.phase == MemoState::Phase::Playing && mm.msg == msg.id;
+            std::string head = std::string(playing ? LV_SYMBOL_STOP " Playing " : LV_SYMBOL_PLAY " Voice note ") +
+                               memoLength(msg.audio_ms);
+            if (!msg.outgoing && !msg.audio_played) head += " - new";
+            body = body.empty() ? head : head + "\n" + body;
+            lv_obj_add_flag(b, LV_OBJ_FLAG_CLICKABLE);
+            const uint32_t conv = thread_conv_, id = msg.id;
+            w::onClick(b, [conv, id] { shell::backend().playMemo(conv, id); });
+        }
         std::string meta = text::shortTime(msg.time, now) + " - " + viaText(msg.via);
         if (msg.outgoing) meta += std::string(" ") + deliveryText(msg.state);
 

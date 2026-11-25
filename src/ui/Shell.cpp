@@ -801,6 +801,8 @@ void handle(const Change& c) {
             }
             s.call_dirty = true;
             break;
+        case Change::Memo:
+            break;  // the Messages app redraws its thread (D21)
         case Change::Warning:
             // Interrupts like a call: strong alert, full refresh so no ghost of the previous screen remains.
             s.be->alert(Alert::PublicWarning);

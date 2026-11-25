@@ -451,6 +451,79 @@ void FakeBackend::markCallsSeen() {
     emit(Change::CallLog);
 }
 
+// ---------------------------------------------------------------- voice notes (D21)
+
+void FakeBackend::startMemo(uint32_t conv) {
+    Conversation* c = m_->conversation(conv);
+    if (!c || c->kind != Kind::Lxmf || m_->memo.phase != MemoState::Phase::Idle) return;
+    m_->memo = MemoState{MemoState::Phase::Recording, conv, 0, 0};
+    memo_started_ms_ = now_ms_;
+    const uint32_t gen = ++memo_gen_;
+    std::printf("[memo] %u ms: recording\n", unsigned(now_ms_));
+    after(kMemoMaxMs, [this, gen] {
+        if (gen != memo_gen_ || m_->memo.phase != MemoState::Phase::Recording) return;
+        m_->memo.phase = MemoState::Phase::Recorded;
+        m_->memo.length_ms = kMemoMaxMs;
+        std::printf("[memo] %u ms: 15 s limit reached, waiting for send or discard\n", unsigned(now_ms_));
+        emit(Change::Memo);
+    });
+    emit(Change::Memo);
+}
+
+void FakeBackend::stopMemo(bool send) {
+    MemoState& mm = m_->memo;
+    if (mm.phase != MemoState::Phase::Recording && mm.phase != MemoState::Phase::Recorded) return;
+    uint32_t len = mm.phase == MemoState::Phase::Recorded ? mm.length_ms : now_ms_ - memo_started_ms_;
+    len = std::min<uint32_t>(std::max<uint32_t>(len, 1000), kMemoMaxMs);
+    const uint32_t conv = mm.conv;
+    mm = MemoState{};
+    ++memo_gen_;
+    if (send) {
+        Message x;
+        x.id = next_msg_++;
+        x.outgoing = true;
+        x.time = now();
+        x.state = Delivery::Sending;
+        x.via = Via::LoRa;
+        x.audio_ms = uint16_t(len);
+        if (Conversation* c = m_->conversation(conv)) c->messages.push_back(x);
+        std::printf("[memo] %u ms: voice note %u ms sent (%u bytes Codec2 700C)\n", unsigned(now_ms_), unsigned(len),
+                    unsigned(len / 40 * 4));
+        emit(Change::Message, conv, x.id);
+        emit(Change::Conversations);
+        deliverOutgoing(conv, x.id);
+    } else {
+        std::printf("[memo] %u ms: voice note discarded\n", unsigned(now_ms_));
+    }
+    emit(Change::Memo);
+}
+
+void FakeBackend::playMemo(uint32_t conv, uint32_t msg) {
+    MemoState& mm = m_->memo;
+    if (mm.phase == MemoState::Phase::Recording || mm.phase == MemoState::Phase::Recorded) return;
+    if (mm.phase == MemoState::Phase::Playing && mm.msg == msg) {  // second tap stops
+        mm = MemoState{};
+        ++memo_gen_;
+        emit(Change::Memo);
+        emit(Change::Message, conv, msg);
+        return;
+    }
+    Message* x = message(conv, msg);
+    if (!x || !x->audio_ms) return;
+    x->audio_played = true;
+    mm = MemoState{MemoState::Phase::Playing, conv, msg, x->audio_ms};
+    const uint32_t gen = ++memo_gen_;
+    std::printf("[memo] %u ms: playing %u ms\n", unsigned(now_ms_), unsigned(x->audio_ms));
+    after(x->audio_ms, [this, gen, conv, msg] {
+        if (gen != memo_gen_) return;
+        m_->memo = MemoState{};
+        emit(Change::Memo);
+        emit(Change::Message, conv, msg);
+    });
+    emit(Change::Memo);
+    emit(Change::Message, conv, msg);
+}
+
 void FakeBackend::acknowledgeWarning(uint32_t id) {
     for (auto& w : m_->warnings)
         if (w.id == id) w.acknowledged = true;
@@ -670,7 +743,7 @@ void FakeBackend::setFrontlight(uint8_t level) {
 // ---------------------------------------------------------------- the outside world
 
 const char* FakeBackend::injectHelp() {
-    return "sms, call, lxmf, bridged, alert, hangup, announce, battery=N, charge, tray, gnss";
+    return "sms, call, lxmf, bridged, memo, alert, hangup, announce, battery=N, charge, tray, gnss";
 }
 
 bool FakeBackend::inject(const std::string& name, const std::string& arg) {
@@ -737,6 +810,22 @@ bool FakeBackend::inject(const std::string& name, const std::string& arg) {
         after(kRingTimeoutMs, [this, gen] {
             if (gen == call_gen_ && m_->call.state == CallState::Incoming) endCall(true);
         });
+    } else if (name == "memo") {
+        // Incoming voice note in the first LXMF conversation (D21).
+        for (auto& c : m_->conversations) {
+            if (c.kind != Kind::Lxmf) continue;
+            Message x;
+            x.id = next_msg_++;
+            x.time = now();
+            x.via = Via::LoRa;
+            x.audio_ms = 8000;
+            c.messages.push_back(x);
+            ++c.unread;
+            std::printf("[memo] %u ms: voice note received in conversation %u\n", unsigned(now_ms_), unsigned(c.id));
+            emit(Change::Message, c.id, x.id, true);
+            emit(Change::Conversations);
+            break;
+        }
     } else if (name == "alert") {
         // Simulated public warning (D19). The message identifier 0 is a placeholder: the real IT-alert identifiers
         // come from the modem core once their source is confirmed.

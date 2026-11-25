@@ -26,6 +26,7 @@ struct Change {
         CallLog,
         Settings,     // the backend adjusted settings (e.g. modem kill switch forced data off)
         Warning,      // a public warning arrived (model.warnings, D19)
+        Memo,         // model.memo changed (recording / playback of a voice note, D21)
     };
     What what;
     uint32_t conv = 0;  // Message: conversation id
@@ -66,6 +67,11 @@ public:
     virtual void setMute(bool mute) = 0;
     virtual void setVolume(uint8_t step) = 0;
     virtual void markCallsSeen() = 0;
+
+    // ---- voice notes (D21): Codec2 700C in an LXMF audio field, LXMF conversations only
+    virtual void startMemo(uint32_t conv) = 0;             // start recording; stops by itself at kMemoMaxMs
+    virtual void stopMemo(bool send) = 0;                  // end the take: send it, or discard it
+    virtual void playMemo(uint32_t conv, uint32_t msg) = 0;  // play a voice note; again = stop
 
     // ---- public warnings (cell broadcast, D19)
     virtual void acknowledgeWarning(uint32_t id) = 0;

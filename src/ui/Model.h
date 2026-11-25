@@ -46,6 +46,8 @@ struct Message {
     int64_t time = 0;  // unix seconds
     Delivery state = Delivery::Received;
     Via via = Via::LoRa;
+    uint16_t audio_ms = 0;      // voice note length (D21), 0 = text only
+    bool audio_played = false;  // incoming voice note listened to
 };
 
 struct Conversation {
@@ -145,6 +147,20 @@ struct Mesh {
     std::vector<Announce> announces;
 };
 
+// ---------------------------------------------------------------- voice notes (D21)
+
+// Longest voice note: ratspeak's recorder limit, RS_HANDHELD_MEMO_RECORD_BYTES (1500) of Codec2 700C at 4 bytes per
+// 40 ms frame (protocol/src/memo.rs) = 15 s.
+constexpr uint16_t kMemoMaxMs = 15000;
+
+struct MemoState {
+    enum class Phase : uint8_t { Idle, Recording, Recorded, Playing };
+    Phase phase = Phase::Idle;
+    uint32_t conv = 0;        // recording / recorded: target conversation; playing: the message's conversation
+    uint32_t msg = 0;         // playing: the message
+    uint16_t length_ms = 0;   // recorded: length of the take
+};
+
 // ---------------------------------------------------------------- public warnings (D19)
 
 // A cell-broadcast public warning (IT-alert in Italy). Text is already sanitised by the modem core. Which message
@@ -222,6 +238,7 @@ struct Model {
     std::vector<CallLogEntry> call_log;  // newest first
     std::vector<Note> notes;
     std::vector<PublicWarning> warnings;  // newest first
+    MemoState memo;
 
     Conversation* conversation(uint32_t id) {
         for (auto& c : conversations)
