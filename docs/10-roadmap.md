@@ -1,0 +1,105 @@
+# 10 — Roadmap
+
+Updated 2026-11-25 after the owner decisions D1–D17 in `16-decision-log.md`. The hardware has not arrived yet, so the
+roadmap has three phases: **Phase A** is everything that can be built and checked without the T-Deck Max, **Phase B**
+are the hardware milestones M0–M5, **Phase C** is encryption at rest and the lock, deferred until everything else is
+tested (D13). There are no dates; every step ends with a check the owner can run.
+
+## Scope
+
+**In:** Reticulum/LXMF over LoRa with the network's parameters (D9); calls and SMS through the A7682E on TIM, in
+automatic network mode, with VoLTE tested but no LTE-only switch yet (D10, D15); no SIM PIN (D14); the e-paper UI
+already designed in the simulator; power management; the entropy fix for key generation (S1).
+
+**Deferred until after M5 (D13):** data at rest encrypted with a passphrase-derived key, the boot passphrase and
+lock policy (D5, D6), encrypted identity backup. Until then identity, messages and SMS are stored in plaintext and
+the mesh starts at boot.
+
+**Deferred (D1, D3, D7):** LTE data and Reticulum over LTE (`14`), apps beyond the built-in ones and the messenger
+gateway (`15`), Wi-Fi, voice memos (rsLXST licence), eFuse lock-down (Secure Boot, flash encryption).
+
+## Phase A — before the hardware arrives
+
+| Step | Scope | Done when | Closes |
+|---|---|---|---|
+| **A1 Repo** | Create the Bothy git repo: fork ratspeak-handheld at 2e91b8ed (upstream remote kept), add this kit on top (`docs/`, `sim/`, `src/ui/`, `src/epd/`, `tools/`, `scripts/`). `.gitignore`: `references/`, `sim/build/`, `.venv/`. Keep ratspeak's `LICENSE`/`NOTICE`. | `git log` shows ratspeak history + a Bothy commit; the simulator builds and `ctest --test-dir sim/build` passes | — |
+| **A2 S0 toolchain** | Env `tdeckmax` on pioarduino 55.03.x, `framework = arduino, espidf`, `qio_qspi`, 16 MB flash, own partition table (no coredump partition in release), `sdkconfig.defaults` per env (`tdeckmax`, `tdeckmax_release`). Blink + PSRAM/flash size print. | `pio run -e tdeckmax` builds; the bootloader is compiled from source | Q16 (part 1) |
+| **A3 Rust core without LXST** | Fetch rsReticulumLite cc28bcf, rsLXMFLite c1a352b (and the rsReticulum/rsLXMF siblings `build-xtensa.sh` links); make LXST an opt-in cargo feature (off) or drop the deps; install the pinned esp-rs Xtensa toolchain; rebuild SMALL profile; record our own hashes in `PROVENANCE.txt`; remove ratspeak `src/core/voice/` memo code from the build. | The library links into the A2 env; `strings libratspeak_protocol.a \| grep -ci lxst` prints 0 | Q16 (part 2), licensing (`13` §8) |
+| **A4 Compile-only port** | ratspeak `src/core` on Arduino 3.3/IDF 5.5; `src/boards/tdeckmax/` skeleton: `BoardConfig.h` with pins cited from `01` and `TDeckMaxBoard.h`, TCXO 2.4 V, LoRa defaults per D9, `bothy_*` NVS and `/bothy` SD names; firmware `Backend` implementation with stubs behind `src/ui/Backend.h`. | Firmware links; size report fits the partition table | — |
+| **A5 Bring-up envs** | Write ahead the test envs for `09` steps 1–8 and 10: `test_boot` (chip info, PSRAM, read-only `espefuse summary` notes), `test_i2c_scan`, `test_xl9555`, `test_kbd`, `test_epd`, `test_touch`, `test_sd`, `test_lora`, `test_modem`. For each, `09` lists the expected serial lines. | All envs build; `09` has the expected output per env | — |
+| **A6 Telephony core (host)** | `modem_*` module: AT line reader, URC dispatcher, command queue with timeouts, state machine (off → booting → registering → idle → incoming/outgoing/active), PDU-mode SMS parser (UCS2, multipart), SIM-change detection. Host unit tests from AT manual examples and Meck/LilyGO transcripts; libFuzzer on the PDU parser (S3). | `ctest` passes; the fuzzer runs 30 min without findings | S3 (code part) |
+| **A7 Entropy (host)** | Entropy rule from `13` §7 as an API (`bootloader_random_enable` window, DRBG, health test) used by every key generation. The keys-and-storage work that was here moved to phase C (D13). | Host tests pass | S1 (code part) |
+| **A8 Simulator per decisions** | Feature flags `BOTHY_FEATURE_LTE_DATA` and `BOTHY_FEATURE_GATEWAY` (off) hide the "proposed" items; no boot passphrase: phone and mesh both start at boot (D13); the lock screen stays as UI only; no SIM PIN screen (D14); radio settings with TX power and an EU-limit note; no voice memo UI. | A headless snap run shows no "proposed" items; `FakeBackend` follows D13 | — |
+| **A9 Interop (host)** | Rust core host build (`std` feature) against Python RNS 1.6.x / LXMF 1.3.x on a laptop: announces, LXMF pack/unpack, ratchets, IFAC, stamps. No radio needed. | Interop tests pass in both directions | Q8 (protocol part) |
+| **A10 Owner tasks** | Ask the network about IFAC, ratchet enforcement and RNS 1.6.2 stamps (D8); centre frequency confirmed as 868.000 MHz (D16); disable the SIM PIN (D14); check that the TIM plan has VoLTE enabled; get a USB power meter (Q6), ideally a Nordic PPK2. | Answers recorded in `16` | D8 |
+
+A2 and A3 come first: if the toolchain or the core rebuild fails, everything after them changes.
+
+## Phase B — hardware milestones
+
+| Milestone | Scope | Done when | Closes |
+|---|---|---|---|
+| **M0 Bring-up** | Flash the A5 envs in order (`09` steps 1–8). Update `01` with every confirmed fact, dated. | Every env shows its expected output | Q1, Q2, Q9, Q10, Q11 (label/gauge), Q12, Q13, Q14 |
+| **M1 Mesh** | Firmware with the Rust core on the device; LoRa interface with D9 params; identity generated in the entropy window (S1; stored in plaintext until phase C, D13), under Bothy's own NVS/SD names; LXMF chat in the Bothy UI; IFAC/ratchets/stamps per D8 (S4). | Two-way LXMF with Sideband over the owner's network, with delivery confirmation; announces visible in `rnstatus`; works after reboot | Q8 |
+| **M2 E-ink UX and lock** | `src/ui` on GxEPD2 with the refresh policy; keyboard, touch keys, front light. | A 100-character message costs only a few partial refreshes; no ghosting after 1 h | Q9 (touch keys) |
+| **M3 Telephony** | Modem task from A6 on the device: SMS, calls, DTMF, volume, audio routing P12/P06, ringing + haptics; SMS stored on SD then deleted from the SIM, no SIM PIN (D14); SIM-change alarm (S3); clock from network time and GNSS (D17); VoLTE on TIM tested in automatic mode with no `AT+CNMP` write (D15); `AT+CSHELL=?` check. | `09` acceptance tests for SMS and calls pass in automatic mode; Q4 has a recorded answer | Q3, Q4, Q5, Q15 |
+| **M4 Power** | Light sleep with GPIO wake, `AT+CFGRI=1` so every URC pulses RI, modem CSCLK/DTR sleep + RI wake, rails off when unused, backlight timeouts, battery UI. | ≥ 48 h idle with LoRa RX on and the modem registered, measured | Q6, Q11 (capacity) |
+| **M5 Daily carry** | Propagation node sync, GPS share, settings, signed updates from SD (signature checked by the running firmware; no Secure Boot, D7), release env (coredump off, USB diagnostic console off). Then a 1-week outdoor test. | The owner uses it as the outdoor phone for a week; findings logged | Q7 if audio is used for notifications |
+
+## Phase C — encryption at rest and lock (after M5, D13)
+
+The design is `13` §6 and §10 with D5–D7: KEK from the passphrase only, KDF wrapper (Argon2id vs PBKDF2, benchmark on
+the S3, target ≈ 1 s unlock), wrapped identity and DB keys, sealed-box writes while locked, AEAD file format for the
+SD card, crypto-shred, wrong-attempt counter, duress PIN, lock screen with real effect, encrypted identity backup,
+SIM PIN revisited (D14). Before it starts, the owner decides again on two points the review raised: the USB-JTAG
+port of a running device is probably open without eFuses (D7; *inferred*, see the status note in `13`), and LTE-only (D11) depends on Q4 and Q22. The plaintext
+stores written during testing have to be migrated or wiped when phase C lands.
+
+## Security track (re-mapped to D1–D17)
+
+| Step | When | Scope now |
+|---|---|---|
+| S0 Toolchain | A2–A3 | As in `13` §12, plus the core rebuild without LXST |
+| S1 Entropy | A7 → M1 | Entropy window for all key generation. "No plaintext keys" moves to phase C (D13) |
+| S2 Storage encryption + lock | Phase C | KEK from passphrase only (no eFuse HMAC); D5 and D6 |
+| S3 Hardened telephony | A6 → M3 | PDU parser with fuzz tests, SIM-change alarm, least functionality. No SIM PIN (D14); automatic mode (D15) |
+| S4 Mesh hardening | M1/M5 | IFAC, ratchets, stamps as settings until D8 is answered |
+| S5 Device lock-down | M5 | **Reduced (D7):** release env, coredump off, console off, signed SD updates checked by the firmware. No eFuse burning. |
+| S6 Cell monitor | Later | Downgrade/jamming URCs; partly covered by LTE-only |
+| S7 Connectivity and apps | Deferred with `14`/`15` | — |
+
+## Open questions → where they close
+
+| Question (`09`) | Step |
+|---|---|
+| Q16 | A2, A3 |
+| Q8 | A9 (protocol), M1 (radio) |
+| Q1, Q2, Q10, Q12, Q13, Q14, Q23 | M0 |
+| Q9 | M0 (PWM), M2 (touch keys) |
+| Q11 | M0 (label, gauge), M4 (discharge) |
+| Q3, Q4, Q5, Q15 | M3 |
+| Q6 | M4 |
+| Q7 | M5 (only if ES8311 audio is used) |
+| Q22 | After M3, only with the owner's approval of the `AT+CNMP=38` write (D15) |
+| Q17–Q21 | Parked with D1 |
+
+## Risks
+
+- **S0 fails** (pioarduino hybrid build or Arduino 3.3 port of ratspeak). With D7 there is no Secure Boot to lose, so
+  staying on `espressif32@6.7.0` for M0–M1 is an acceptable fallback; the cost is an end-of-life IDF without
+  security fixes and without memory protection. *Unverified:* whether the prebuilt Arduino sdkconfig allows the
+  automatic light sleep that M4 needs; check before relying on the fallback beyond M1. Owner decides if it happens.
+- **The Rust core sources are not reachable** at the pinned commits, or do not build without LXST. Then the choice
+  between asking Ratspeak for an LXST licence and microReticulum + own LXMF (D3) comes back to the owner.
+- **VoLTE on TIM fails** in M3: calls keep working through 2G in automatic mode (D15); LTE-only (D11) is then not
+  possible and the 2G policy goes back to the owner.
+- **Plaintext during testing** (D13): a lost or seized test device gives away the identity key, messages and SMS.
+  The owner accepted this for the test phase.
+- **+22 dBm at 868.0 MHz** (D9) exceeds the EU sub-band limit; the owner accepted this. The channel straddles the
+  868.0 MHz edge (D16). The 1 % duty cycle is a regulatory limit that announce and propagation traffic has to fit in;
+  ratspeak's core caps announces at 2 % airtime.
+
+## Later
+
+Deferred scope (`14`, `15`, Wi-Fi, voice memos under a clean licence), VoLTE IMS tuning, RNode mode for laptops,
+custom case, sandboxed third-party apps (WASM), cell monitor (S6).

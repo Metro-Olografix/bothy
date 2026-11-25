@@ -1,0 +1,149 @@
+# 14 — LTE data: using the A7682E as the device's internet connection
+
+Research snapshot: 2026-11-25. Status: **deferred by the owner on 2026-11-25** (`16-decision-log.md`, D1); kept as research. Originally proposed scope. The owner added this goal on
+2026-11-25 ("people can use the 4G connection, LoRa through Reticulum, and launch apps such as Signal, Telegram,
+WhatsApp"). It changes the phase-1 assumption in `00` that the modem is only used through plain AT commands for
+calls and SMS. The app and messenger side is in `15-apps-and-messengers.md`; the security consequences are in
+`13-security.md` §9 and §14.
+
+Items marked *inferred*, *estimate* or *unverified* are not facts yet (see CLAUDE.md).
+
+## 1. What changes compared to phase 1
+
+In phase 1 the modem is a phone: one UART, AT commands, SMS and voice, sleeping with `AT+CSCLK=1` between events.
+An internet connection adds three new requirements:
+
+1. An IP data session (PDP context) on LTE, with the operator's APN.
+2. A way to carry IP traffic over the **same single UART** while calls and SMS keep working. The board wires only
+   TXD/RXD/DTR/RI to the ESP32 (`13` §3); modem USB goes to test points only, so USB RNDIS/ECM is not an option.
+3. A TCP/IP and TLS stack somewhere, either inside the modem or on the ESP32.
+
+Reticulum over LoRa does not depend on any of this and must keep working with data off.
+
+## 2. Two ways to get IP over the UART
+
+### Option A — modem's own TCP/IP and TLS stack (AT socket commands)
+
+The A76XX firmware has an internal IP stack driven by AT commands (TCP/UDP sockets, HTTP(S), MQTT, SSL; see the
+application notes in `references/_txt/`: `HTTP(S)`, `SSL`, `MQTT EX`). The ESP32 never sees IP packets, only
+socket payloads framed in AT responses.
+
+Advantages: no PPP, no CMUX, no lwIP on the ESP32; AT commands for calls/SMS can be interleaved between socket
+operations on the same UART.
+
+Problems:
+
+- **TLS stops at 1.2.** `AT+CSSLCFG="sslversion"` accepts 0 SSL3.0, 1 TLS1.0, 2 TLS1.1, 3 TLS1.2, 4 All
+  (AT manual V1.09, `AT+CSSLCFG`, `references/_txt/A76XX_Series_AT_Command_Manual_V1.09.txt` ~line 22210).
+  There is no TLS 1.3. Modern services may still accept 1.2 today, but this is a dead end for the long term.
+- **The modem terminates TLS.** Plaintext and session keys live in the baseband. That contradicts the T6 threat
+  ("compromised modem baseband", `13` §2), which assumes the modem only ever sees ciphertext.
+- Every protocol (HTTP, WebSocket, MQTT, Reticulum TCP framing) has to be squeezed through AT socket commands,
+  with their own payload limits and URC formats per command family. Debugging is hard and nothing is portable to
+  the A7670G variant without re-testing.
+
+Use it only for quick bring-up tests (for example an HTTPS GET from the factory examples), never for user data.
+
+### Option B — PPP over CMUX, IP and TLS on the ESP32 (**recommended**)
+
+`AT+CMUX` splits the UART into virtual channels (DLCs, data link connections): one carries PPP for IP traffic,
+another keeps carrying AT commands for calls, SMS and status. The ESP32 runs lwIP (the IP stack bundled with
+ESP-IDF) and mbedTLS, so TLS 1.3, certificate pinning and every protocol run in code Bothy controls, and the modem
+only ever sees encrypted bytes.
+
+Facts from the AT manual V1.09 §10.2.8 (`AT+CMUX`):
+
+- `+CMUX: (0),(0),(1-8),(1-1500),(0),(0),(2-1000)`; only `<value>` 0 (**basic mode**) is supported.
+- `<N1>` maximum frame size 1–1500; `<port_speed>` is ignored (set the UART speed **before** enabling CMUX).
+- `NO_SAVE` → must be re-sent after each modem boot. Example read: `+CMUX: 0,0,5,1500,0,0,600`.
+
+The software path is Espressif's **`esp_modem`** component (esp-protocols), which implements CMUX, PPP and a
+netif for lwIP. Known issues for the A76XX family, from the `esp_modem` documentation (checked 2026-11-25):
+
+- The A7670 "does not correctly exit CMUX mode"; the docs link a patch for the exit sequence.
+- "A76xx series modems use 2 bytes CMUX payload", which can overflow buffers when defragmenting payloads.
+- A community gist shows PPPoS (PPP without CMUX) reaching "Connected" with an IP on an A7670. CMUX + PPP together
+  on an A76XX is **not confirmed** by any source found → open question Q17 in `09`.
+
+**Toolchain dependency:** `esp_modem` is an ESP-IDF component. It fits the `framework = arduino, espidf` build that
+`13` §5 already recommends (milestone S0). On the ratspeak Arduino-only build (`espressif32@6.7.0`, IDF 4.4, EOL)
+it would have to be vendored by hand. This is one more reason to settle S0 first.
+
+## 3. Coexistence with calls and SMS
+
+With CMUX the telephony task (CLAUDE.md: "one FreeRTOS task owning UART1, RI and DTR") keeps ownership of the UART,
+and becomes the owner of the CMUX multiplexer instead of the raw byte stream:
+
+```text
+UART1 ──► CMUX (owned by the modem task)
+            ├── DLC 1: AT channel  → modem state machine (calls, SMS, status, URCs)
+            └── DLC 2: PPP channel → esp_netif / lwIP → TLS → apps, Reticulum TCP interface
+```
+
+- Calls and SMS must keep priority. An incoming call while PPP is up should still produce `RING`/`+CLIP` on the
+  AT channel; whether the A7682E keeps the PDP context during a CSFB call (voice falls back to 2G, `07`) is
+  **unverified** → Q18. With VoLTE the data session normally survives a call; on CSFB it may be suspended.
+- The CMUX exit bug above means "leave data mode" should be implemented as "close PPP, keep CMUX up", and a full
+  CMUX teardown only on modem power-off.
+- The modem task keeps the existing state machine and adds a parallel data sub-state:
+  `data_off → attaching → ppp_up → ppp_suspended (call on CSFB) → data_off`.
+
+## 4. APN and SIM
+
+- APN comes from the user (settings screen) with operator presets for Italy as a convenience; Meck stores a
+  user-set APN in `/sms/apn.cfg` (`references/Meck/examples/companion_radio/ui-new/ModemManager.cpp:27,285`).
+  Bothy stores it under `/bothy/` and encrypted like every other SD file (`13` §6).
+- PDP context with `AT+CGDCONT` (AT manual §5.2.5). Check whether writing it is saved to NV on this firmware before
+  calling it at every boot; if it is AUTO_SAVE, treat it like the other NV writes in CLAUDE.md (ask the owner).
+- **Data SIM vs voice SIM.** M2M SIMs are a bad idea for voice (`07`). The owner's normal voice SIM with a data
+  plan is the expected case.
+
+## 5. Power: data is the expensive part
+
+From the A7682E Hardware Design V1.05, Table 35 (VBAT 3.8 V): **LTE data at 23 dBm TX is 417–837 mA typical**
+depending on band and bandwidth (B20 541–588 mA, B3 566–587 mA, B7 ~835 mA). LTE idle is 12 mA and LTE sleep 2 mA.
+The datasheet gives no figure for "connected but not transferring" (RRC connected); that has to be measured (Q19).
+
+Consequences for a 1400 mAh battery (*estimate*, see `03`):
+
+- Short bursts (send a message, sync a chat) are fine: a few seconds at ~600 mA cost about 1 mAh each.
+- A **permanently open TCP connection** (what push notifications from a server need) keeps the modem out of
+  `AT+CSCLK` sleep every time a keep-alive is exchanged. The Sleep Mode app note requires the module to be idle
+  ("no data transmission, no audio playing, no other AT…") before sleeping, and entering sleep takes ~10–20 s
+  (`02`). A keep-alive every 30 s would keep it awake almost permanently.
+- Whether a TCP packet arriving while the modem sleeps wakes the host through RI (with `AT+CFGRI=1` for URCs, or
+  through CMUX) is **unverified** → Q20. If it does not, Bothy cannot get push messages over LTE without polling.
+
+Design rule: **data is off by default and on demand** ("sync now", sending a message, a timed sync every N
+minutes chosen by the user). A "stay online" mode exists but the UI shows its battery cost. For messages that must
+arrive while the device sleeps, use **LoRa** (Reticulum/LXMF, `15` §5) or **SMS** as the wake-up path, not a
+held-open LTE socket.
+
+## 6. Reticulum over LTE
+
+Phase 1 is LoRa-only by owner decision (`00`). With PPP on the ESP32, adding a Reticulum `TCPClientInterface` to a
+transport node the owner runs becomes straightforward: ratspeak already has
+`src/core/transport/TCPClientInterface` (`05`). Uses:
+
+- Reach the owner's network from places with no LoRa coverage.
+- Reach the messenger gateway in `15` §5 over LTE when LoRa is out of range.
+
+Caveats: the same keep-alive/power problem as §5; the interface should only be up while data is on. IFAC on that
+interface if the network uses it (`13` §8). It stays a separate milestone (it was M6 before the deferral; `10` has no such milestone now), after LoRa works.
+
+## 7. Wi-Fi
+
+The ESP32-S3 has 2.4 GHz Wi-Fi (`01`). It is far cheaper in power than LTE data for syncs at home, and the IP/TLS
+path above (lwIP + mbedTLS) is the same, so apps do not care which link carries their traffic. `13` §8 asks to
+remove Wi-Fi at compile time for phase 1; with this scope that becomes "compiled in, off by default, user toggle".
+Owner decision (`13` §13, item 7).
+
+## 8. Implementation steps (each one flashable and testable)
+
+1. `test_modem_data`: power up, register, `AT+CGDCONT` with the user APN, PPPoS **without** CMUX, DNS + HTTPS GET to
+   a known host with certificate check on the ESP32. Observe: `[modem] ppp up ip=…` and the HTTP status code.
+2. Same with CMUX: AT channel answers `AT+CSQ` every 5 s while a 1 MB download runs on PPP.
+3. During a download, call the device: `RING`/`+CLIP` arrives, the call can be answered, and data resumes after
+   hang-up (or the doc records that it does not on CSFB).
+4. Measure current in: PPP up idle, transfer, after PPP close, back in CSCLK sleep (time to sleep).
+5. Reticulum `TCPClientInterface` over PPP to a test `rnsd`; LXMF both ways.

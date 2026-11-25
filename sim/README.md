@@ -1,0 +1,149 @@
+# Bothy desktop simulator
+
+Runs the real Bothy UI code (`src/ui/`) on LVGL 8.3.11 inside an SDL2 window, with an emulated
+240×320 1-bit e-paper panel. Use it to design screens before (or without) the T-Deck Max on the desk.
+
+![Simulator tour](../images/bothy-sim-demo.gif)
+
+(Regenerate with `tools/make-demo-gif.sh`.)
+
+After the boot screen the simulator runs the whole proposed UI, driven by a fake backend that plays the part of the
+modem, Reticulum/LXMF, GNSS, the messenger gateway and the power manager. It covers the agreed milestones M1–M5
+and the **proposed** M6 (LTE data, `docs/14`) and M7 (apps and bridged messengers, `docs/15`). Proposed items
+are labelled "proposed" on screen: they are there to look at and discuss, not because they are decided.
+
+The UI aims for as little friction and distraction as possible:
+
+- **Home is a quiet face**: the house logo, the time and the day. A thin line on top shows the phone network
+  (bars + "4G", or "no SIM"), the mesh (LoRa) and the battery; data link, Wi-Fi, GNSS and a missing SD card appear
+  there only while they are on or wrong. The bottom line shows what waits for you: new messages and missed calls,
+  as counts. No status bar. The same face is the
+  lock screen; the PIN pad appears only when you touch the screen or press a key (a digit counts as the first
+  PIN digit) and goes away again after 20 s.
+- **Circle** goes from the face to the app list (Messages, Phone, Contacts, Mesh, GPS, Notes, Settings, Lock),
+  and back. From inside an app it goes to the app list, so switching apps takes two presses. Unlocking lands
+  on the app list too. On the face, a letter opens its app directly (M, P, C, R, G, N, S; L locks).
+- **New messages only buzz.** Their counts show on the face and in the app list. Banners over the open app are
+  opt-in (Settings > Display). Settings > Privacy > Home screen chooses between no message icons, counts
+  (default) and counts plus the newest message's text. Calls and a low battery are the only things that interrupt.
+- The status bar (app list, apps, calls) shows time, signal and battery, plus only what is unusual or costs
+  battery: data link up, GNSS on, a missing radio.
+
+## Build and run
+
+Needs a C++17 compiler, CMake ≥ 3.16 and SDL2 development files (`dnf install SDL2-devel` /
+`apt install libsdl2-dev`). LVGL is downloaded by CMake the first time (pinned tarball + SHA-256).
+
+```bash
+cmake -S sim -B sim/build
+cmake --build sim/build -j
+./sim/build/bothy_sim                 # window, 2x scale; lock-screen PIN is 1234
+./sim/build/bothy_sim --no-lock --demo
+./sim/build/bothy_sim --scale 3 --fail storage --fail lora="SX1262 busy timeout"
+ctest --test-dir sim/build            # host tests (refresh policy, text helpers)
+```
+
+Offline: after `scripts/fetch-references.sh`, add
+`-DFETCHCONTENT_SOURCE_DIR_LVGL=$PWD/references/T-Deck-MAX/lib/lvgl` to the first cmake command.
+
+| Option | Effect |
+|---|---|
+| `--scale N` | window scale (default 2) |
+| `--instant` | refreshes take 0 ms: handy for pure layout work |
+| `--fail STAGE[=text]` | make a boot stage fail (`io`, `storage`, `input`, `lora`, `reticulum`, `modem`); the shell then starts with that part missing |
+| `--headless --run-ms N --snap-dir DIR` | no window, virtual time; one BMP per panel refresh (CI, screenshots) |
+| `--no-lock` | start unlocked and never auto-lock |
+| `--pin DIGITS` | lock-screen PIN (default `1234`) |
+| `--fresh` | first-boot state: no conversations, contacts, notes, call log or gateway |
+| `--demo` | an LXMF message, an SMS, a bridged message and an incoming call during the first minute |
+| `--event MS:NAME[=ARG]` | run an event MS ms after the shell starts; repeatable (see below) |
+
+### Keys and mouse
+
+The mouse is the touch screen. The three capacitive keys under the display (heart, circle, send, as in
+LilyGO's product photo) are drawn below the panel and can be clicked, or pressed with **F1** heart = back,
+**F2** circle = face ↔ app list, **F3** send = the screen's main action (send, call, answer, unlock). Which
+events the touch controller really reports for them is not verified yet (`docs/09` Q9).
+
+| Key | Effect |
+|---|---|
+| typed text, Enter, Backspace | the shell first (PIN, app letters, send in a thread, call on the keypad), then the focused field |
+| Esc | back (from the app list: the face) |
+| Tab / Shift+Tab, Up / Down | move the keyboard focus (the device has no arrows or trackball; this stands in for its key combos) |
+| letters on the face or app list | **M**essages, **P**hone, **C**ontacts, **R** Mesh, **G**PS, **N**otes, **S**ettings, **L**ock; s**Y**nc on the app list |
+| Ctrl+1 … Ctrl+9 | incoming SMS, incoming call, incoming LXMF, bridged message, remote hang-up, announce heard, battery 8 %, pull/insert the SIM+SD tray, toggle the GNSS fix |
+| F5 / F6 / F7 / F8 / F9 | reboot / outline the last refreshed area (red partial, blue full) / full refresh / screenshot / lock |
+| Ctrl+Q | quit |
+
+### Scripted events (`--event`)
+
+Times count from the moment the shell starts (after the boot screen). Names: `sms`, `call`, `lxmf`, `bridged`,
+`hangup`, `announce`, `battery=N`, `charge`, `tray`, `gnss`, plus input: `tap=X,Y`, `type=TEXT`,
+`key=enter|esc|tab|up|down|left|right|bksp`, `touch=left|center|right`, `lock`, `open=APP`
+(`messages`, `phone`, `contacts`, `mesh`, `gps`, `notes`, `settings`). Example: a headless tour that unlocks,
+opens Messages and receives a call, with one BMP per panel refresh:
+
+```bash
+./sim/build/bothy_sim --headless --instant --run-ms 20000 --snap-dir /tmp/snaps \
+  --event 500:type=1234 --event 700:key=enter --event 2000:key=m --event 5000:call
+```
+
+### What the fake backend does (`FakeBackend.cpp`)
+
+Deterministic and scripted; timings only aim to feel plausible and are **not** measurements.
+
+- The modem registers 5 s after start. SMS fail if the modem is not registered; any message whose text contains
+  "fail" fails.
+- "Base camp" is an echo bot: every LXMF message you send it comes back a few seconds later. LXMF messages go
+  sending → sent → delivered (delivery proof).
+- LoRa TX off ("RX only") queues LXMF messages until TX is back on.
+- Mobile data follows `docs/14` §3: off → attaching → up → suspended during a call (CSFB, `docs/09` Q18) → off.
+  "On demand" closes the link after each sync; "Stay online" keeps it up.
+- Bridged chats that are LoRa favourites arrive at once; the others wait "on the gateway" until a sync over
+  LTE or Wi-Fi (`docs/15` §5).
+- Pulling the tray removes both SIM and SD card (`docs/08`, inferred).
+- Logs follow the firmware rule: no phone numbers, no message text.
+
+## What is emulated, and how faithfully
+
+- **Pixels**: identical to the device. `src/ui/lv_conf.h` is shared and uses `LV_COLOR_DEPTH 1`, like
+  LilyGO's own LVGL config for this panel, so text and images are thresholded exactly as on the device.
+- **Refresh timing**: the panel shows a new frame only when `src/epd/EpdRefreshPolicy` (shared with the future
+  device driver) decides to refresh. Partial refresh takes 700 ms and full refresh 1100 ms: these are the GxEPD2
+  `GDEQ031T10` wait budgets, *not measured* (docs/04). Full refreshes flash; partial refreshes fade.
+- **Ghosting**: pixels that go ink → paper through partial refreshes keep a faint grey until a full refresh.
+  This is a rough visual cue, not a model of the real waveform. The lock screen always asks for a full refresh,
+  so nothing of the previous screen stays visible under it (`docs/13` §10).
+- **Boot timing**: `FakeBoot.cpp` stage durations are guesses. Replace them with measurements from the bench.
+- **Fonts**: the built-in Montserrat has ASCII only. `text::foldForFont` turns "città" into "citta" and "·" into
+  "-" until a Latin-1 font is generated (TODO in `src/ui/Text.h`).
+- The window title counts partial and full refreshes, and the console logs each one (`[epd] …`).
+  Watch these numbers when designing: every refresh costs time and battery.
+
+## UI rules the code follows (e-paper)
+
+- No animation: the text cursor does not blink (`w::textarea`), scrolling has no momentum, the call timer shows
+  minutes, the clock changes once per minute.
+- A page is rebuilt from the Model whenever its data changes. That is cheap for the panel, because the refresh
+  policy works on the pixels that actually changed.
+- Navigation and rebuilds are deferred to the next `shell::tick()`, so a click handler never deletes its own button.
+
+## Layout
+
+```
+src/ui/            portable UI (LVGL + standard C++, no Arduino)
+  Model.h          everything the UI shows, as plain data
+  Backend.h        the interface the firmware (modem task, Reticulum core, GNSS, power) implements
+  Shell.*          home face (also the lock screen), PIN pad, app list, status bar, call screen, banners
+  App.*            App API from docs/15 §2 (lifecycle) + PagedApp helper
+  Widgets.*        rows, buttons, text areas, modal dialogs, keyboard focus groups
+  Text.*           untrusted-text sanitiser, font folding, SMS length, time formatting
+  apps/            Messages, Phone, Contacts, Mesh, GPS, Notes, Settings
+  BootScreen.*, Theme.*, lv_conf.h, assets/
+src/epd/           EpdRefreshPolicy: when/how to refresh; shared by simulator and device
+sim/               SDL2 host: main.cpp, EpdPanelSim (panel model), FakeBoot (boot sequence),
+                   FakeBackend (scripted services), tests/
+```
+
+The device side (GxEPD2 flush, `SharedSPILock`, busy callback) will reuse `src/ui` and `src/epd`
+unchanged; only the flush callback, the boot sequence and a `Backend` implementation are hardware specific.

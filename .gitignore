@@ -14,3 +14,8 @@ dist/
 __pycache__
 *.pyc
 .DS_Store
+
+# Bothy
+references/
+sim/build/
+images/LILYGO-*

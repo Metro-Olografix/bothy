@@ -1,0 +1,147 @@
+// Mesh: the Reticulum node — identity, interfaces, propagation node, announces heard on LoRa.
+#include <algorithm>
+#include <cstdio>
+
+#include "../Shell.h"
+#include "../Text.h"
+#include "../Theme.h"
+#include "../Widgets.h"
+#include "Apps.h"
+
+namespace bothy::ui::apps {
+
+namespace {
+
+using namespace bothy::model;
+
+enum PageKind { kOverview, kHeard, kNode };
+
+class Mesh final : public PagedApp {
+public:
+    const char* id() const override { return "mesh"; }
+    const char* name() const override { return "Mesh"; }
+    const char* icon() const override { return LV_SYMBOL_SHUFFLE; }
+    char shortcut() const override { return 'r'; }  // Reticulum
+
+    void onChange(const Change& c) override {
+        if (isOpen() && (c.what == Change::Mesh || c.what == Change::Status || c.what == Change::Settings))
+            invalidate();
+    }
+    bool onAction() override {
+        shell::backend().announce();
+        return true;
+    }
+
+protected:
+    void build(lv_obj_t* root, const Page& p) override {
+        lv_obj_t* pg = w::page(root);
+        switch (p.kind) {
+            case kOverview: buildOverview(pg); break;
+            case kHeard: buildHeard(pg); break;
+            case kNode: buildNode(pg); break;
+        }
+    }
+
+private:
+    void buildOverview(lv_obj_t* pg) {
+        Model& m = shell::model();
+        const int64_t now = shell::now();
+        w::header(pg, "Mesh", "Announce", [] {
+            shell::backend().announce();
+            shell::toast("Announce sent", "Your node announced itself on LoRa");
+        });
+        body_ = w::scrollBody(pg);
+
+        w::section(body_, "This node");
+        w::row(body_, m.settings.display_name, "LXMF " + m.mesh.identity_hash, "", {});
+        w::row(body_, "Last announce", "", text::ago(m.mesh.last_announce, now), {});
+
+        w::section(body_, "Interfaces");
+        const char* lora = !m.status.lora_ok ? "down" : m.settings.lora_tx ? "RX/TX" : "RX only";
+        w::row(body_, "LoRa", m.mesh.lora_summary, lora, {});
+        std::string tcp = m.mesh.tcp_up ? "up" : m.settings.reticulum_over_lte ? "when data is on" : "off";
+        w::row(body_, "TCP over LTE / Wi-Fi", "proposed (M6)", tcp, {});
+
+        w::section(body_, "Propagation node");
+        w::row(body_, m.mesh.propagation_node.empty() ? "none selected" : m.mesh.propagation_node,
+               "last sync " + text::ago(m.mesh.last_sync, now), "Sync", [] {
+                   shell::backend().syncPropagation();
+                   shell::toast("Propagation node", "Asking for stored messages");
+               });
+
+        w::section(body_, "Network");
+        w::row(body_, "Heard nodes", "", std::to_string(m.mesh.announces.size()), [this] { push(kHeard); });
+        w::row(body_, "Known paths", "", std::to_string(m.mesh.paths), {});
+    }
+
+    void buildHeard(lv_obj_t* pg) {
+        Model& m = shell::model();
+        const int64_t now = shell::now();
+        w::header(pg, "Heard nodes");
+        body_ = w::scrollBody(pg);
+        std::vector<const Announce*> list;
+        for (const auto& a : m.mesh.announces) list.push_back(&a);
+        std::sort(list.begin(), list.end(), [](const Announce* a, const Announce* b) { return a->heard > b->heard; });
+        for (const Announce* a : list) {
+            char sub[80];
+            std::snprintf(sub, sizeof sub, "%u hop%s · %d dBm · SNR %.1f", unsigned(a->hops), a->hops == 1 ? "" : "s",
+                          int(a->rssi), double(a->snr));
+            const std::string hash = a->hash;
+            lv_obj_t* r = w::row(body_, a->name.empty() ? text::shortHash(a->hash) : a->name, sub,
+                                 text::ago(a->heard, now), [this, hash] {
+                                     selected_ = hash;
+                                     push(kNode);
+                                 });
+            if (a->propagation_node) lv_obj_move_to_index(w::tag(lv_obj_get_child(r, 0), "PN"), 0);
+        }
+        if (list.empty()) w::label(body_, "Nothing heard yet. LoRa RX is continuous; announces arrive over time.",
+                                   theme::kFontSmall);
+    }
+
+    void buildNode(lv_obj_t* pg) {
+        const Announce* a = nullptr;
+        for (const auto& x : shell::model().mesh.announces)
+            if (x.hash == selected_) a = &x;
+        w::header(pg, a ? (a->name.empty() ? text::shortHash(a->hash) : a->name) : "Node");
+        body_ = w::scrollBody(pg);
+        if (!a) return;
+        const Announce an = *a;
+        w::section(body_, an.propagation_node ? "Propagation node" : "LXMF destination");
+        w::label(body_, an.hash, theme::kFontSmall);
+        char info[96];
+        std::snprintf(info, sizeof info, "%u hops · %d dBm · SNR %.1f dB · heard %s ago", unsigned(an.hops),
+                      int(an.rssi), double(an.snr), text::ago(an.heard, shell::now()).c_str());
+        w::label(body_, info, theme::kFontSmall);
+        lv_obj_t* r = w::buttonRow(body_);
+        const std::string title = an.name.empty() ? text::shortHash(an.hash) : an.name;
+        if (!an.propagation_node) {
+            w::button(r, LV_SYMBOL_ENVELOPE " Message", [an, title] { shell::compose(Kind::Lxmf, an.hash, title); },
+                      true);
+            w::button(r, "Add contact", [an, title] {
+                Model& m = shell::model();
+                for (const auto& c : m.contacts)
+                    if (c.lxmf == an.hash) {
+                        shell::toast("Already in contacts", c.name);
+                        return;
+                    }
+                Contact c;
+                uint32_t max_id = 0;
+                for (const auto& x : m.contacts) max_id = std::max(max_id, x.id);
+                c.id = max_id + 1;
+                c.name = title;
+                c.lxmf = an.hash;
+                m.contacts.push_back(c);
+                shell::backend().saveContact(c);
+                shell::toast("Contact added", title);
+            });
+        }
+    }
+
+    std::string selected_;
+};
+
+}  // namespace
+
+App* makeMesh() { return new Mesh(); }
+
+}  // namespace bothy::ui::apps

@@ -1,0 +1,64 @@
+# 04 — Display, input, audio, haptics, GNSS
+
+## E-paper: GDEQ031T10 (UC8253 controller), 3.1", 320×240 (used as 240×320 portrait)
+
+- LilyGO instantiates: `GxEPD2_BW<GxEPD2_310_GDEQ031T10, GxEPD2_310_GDEQ031T10::HEIGHT> display(GxEPD2_310_GDEQ031T10(BOARD_EPD_CS, BOARD_EPD_DC, BOARD_EPD_RST, BOARD_EPD_BUSY));`
+  (comment in factory code: "GDEQ031T10 240x320, UC8253, (no inking, backside mark KEGMO 3100)").
+- GxEPD2 driver constants (`lib/GxEPD2/src/gdeq/GxEPD2_310_GDEQ031T10.h`): `hasPartialUpdate = true`,
+  `hasFastPartialUpdate = true`, `power_on_time = 50 ms`, `power_off_time = 50 ms`,
+  **`full_refresh_time = 1100 ms`, `partial_refresh_time = 700 ms`** (these are wait budgets; actual times may be shorter).
+- LVGL: LilyGO repo ships **lvgl 8.3.11** and an `Elink_paper/test_lvgl` example (1-bit images via `LV_COLOR_DEPTH 1/8`);
+  ratspeak-handheld also uses **lvgl 8.3.11** → same major/minor. Use a 1-bit (or 8-bit grey → threshold) flush to the
+  GxEPD2 framebuffer and a refresh policy (partial for small areas, periodic full refresh for ghosting).
+- Front light: PWM on **GPIO41** (`BOARD_EPD_BL`).
+- Other e-paper libs mentioned around T-Deck Pro: `bb_epaper` (listed in LilyGO T-Deck-Pro README as "frustration-free
+  e-paper library"). LovyanGFX (used by ratspeak for ST7789) does not target UC8253 as far as known — plan on GxEPD2.
+
+### Shared SPI bus (verified)
+
+E-paper, microSD and SX1262 share SCK 36 / MOSI 33 (MISO 47 for SD and LoRa).
+GxEPD2 wraps each write in `beginTransaction()/endTransaction()` and waits on BUSY **outside** the transaction
+(`_waitWhileBusy` polls the BUSY pin with `delay(1)`/`yield()`, and supports a `_busy_callback` hook). So the bus is
+free during the long refresh; LoRa uses its own DIO1 IRQ line.
+Implementation rule: one mutex for the bus (ratspeak already has `src/core/hal/SharedSPIBus.{h,cpp}` with
+`SharedSPILock` RAII + wait/hold stats). Arduino-ESP32 `SPIClass` also locks internally unless HAL locks are disabled.
+Use the GxEPD2 busy callback to yield to other tasks.
+
+## Touch: CST328 / CST3530 (I2C 0x1A, INT GPIO12, RST XL9555 P07)
+
+See `01`: chip may be either; LilyGO `HynTouch` library and `touch_hyn_core` example. Meck describes the Max as
+"CST328 capacitive touch + 3 capacitive buttons" (the three touch keys under the screen: heart / circle / send icons in
+LilyGO renders).
+
+## Keyboard: TCA8418 (I2C 0x34, INT GPIO15, RST XL9555 P11, backlight PWM GPIO42)
+
+BlackBerry-style QWERTY with alt/sym/shift layers (key legends visible in LilyGO renders: numbers on QWERTY row via alt,
+symbols via sym). Libraries: Adafruit TCA8418 (in LilyGO lib), Meck has `variants/lilygo_tdeck_max/TCA8418Keyboard.h`
+with a keymap — reuse it. *Different from T-Deck Plus* (ESP32-C3 keyboard over I2C 0x55 + trackball) → ratspeak's
+`boards/tdeck/hal/Keyboard.*` and `Trackball.*` cannot be reused as-is. The Max has **no trackball**: navigation =
+touch + keys.
+
+## Audio
+
+Two independent audio paths share one loudspeaker:
+
+| Path | Mic | Output | Selection |
+|---|---|---|---|
+| Modem (calls) | Dedicated MEMS mic → A7682E MICP/MICN | A7682E SPK1P/N → RS2257 → NS4150B amp → speaker | XL9555 P12 **HIGH**, P06 HIGH |
+| ESP32 (ES8311 codec: notifications, voice messages) | MIC-4103 analog mic → ES8311 MIC1P/N | ES8311 OUTP/N → RS2257 → amp → speaker | XL9555 P12 **LOW**, P06 HIGH |
+
+Notes:
+- A headphone connector (U23, "耳机") is on the OUTP/OUTN net after the switch (schematic p.8).
+- LilyGO README: "The sound is too weak → set XL9555 IO06 HIGH to enable the power amplifier."
+- LilyGO libs: `esp_codec_dev` and `ESP8266Audio` (WAV playback from SD example `ES8311/playFormSD`).
+- ratspeak-handheld voice messages (≤15 s, compact codec; Opus clips not playable on handhelds) currently use an
+  ES7210 path on T-Deck Plus → port to ES8311.
+- I2S pin naming caveat (ASDOUT/DSDIN) in `01`.
+
+## Haptics: DRV2605 (I2C 0x5A, enable XL9555 P05). Adafruit_DRV2605 lib in LilyGO repo; Meck has `DRV2605Haptic.h`.
+
+## GNSS: u-blox MIA-M10Q (UART: MCU RX GPIO2, MCU TX GPIO16, PPS GPIO1, power XL9555 P02)
+
+TinyGPSPlus used by LilyGO. ratspeak has `GPSManager`/`NMEAParser`. Meck uses GPS time as clock (no RTC on Pro/Max).
+
+## IMU: BHI260AP (I2C 0x28, INT GPIO21, 1.8 V rail XL9555 P03). SensorLib (lewisxhe) in LilyGO repo.

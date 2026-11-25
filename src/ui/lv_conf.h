@@ -1,0 +1,67 @@
+/**
+ * lv_conf.h — LVGL 8.3.11 configuration shared by the Bothy firmware and the desktop simulator (sim/).
+ *
+ * Only overrides are listed; everything else takes LVGL's defaults from lv_conf_internal.h.
+ *
+ * Display: GDEQ031T10 (UC8253) e-paper, 240x320 portrait, 1 bit per pixel.
+ * LV_COLOR_DEPTH 1 mirrors LilyGO's own LVGL config for this panel
+ * (references/T-Deck-MAX/config/lv_conf.h and examples/Elink_paper/test_lvgl), see docs/04-display-input-audio.md.
+ * At depth 1 LVGL thresholds anti-aliasing at 50 %, so what the simulator shows is what the panel gets.
+ */
+#ifndef LV_CONF_H
+#define LV_CONF_H
+
+#include <stdint.h>
+
+/*-------- Colour --------*/
+#define LV_COLOR_DEPTH 1
+#define LV_COLOR_CHROMA_KEY lv_color_hex(0x00ff00)
+
+/*-------- Memory --------*/
+/* TODO(device): on the T-Deck Max move the LVGL heap to PSRAM (LV_MEM_CUSTOM + heap_caps_malloc(MALLOC_CAP_SPIRAM))
+ * like ratspeak's LvMemory.cpp does; the built-in pool is fine for the simulator and early bring-up. */
+#define LV_MEM_CUSTOM 0
+#define LV_MEM_SIZE (128U * 1024U)
+
+/*-------- HAL --------*/
+/* LVGL renders at most every LV_DISP_DEF_REFR_PERIOD ms. The e-paper refresh policy (src/epd/) batches the
+ * resulting frames into panel refreshes, so a short period here only costs CPU, not panel refreshes. */
+#define LV_DISP_DEF_REFR_PERIOD 100
+#define LV_INDEV_DEF_READ_PERIOD 30
+/* 3.1" diagonal, 240x320 → ~129 px/inch (LilyGO uses 130). */
+#define LV_DPI_DEF 130
+
+#if defined(ARDUINO)
+#define LV_TICK_CUSTOM 1
+#define LV_TICK_CUSTOM_INCLUDE "Arduino.h"
+#define LV_TICK_CUSTOM_SYS_TIME_EXPR (millis())
+#else
+#define LV_TICK_CUSTOM 0 /* the simulator calls lv_tick_inc() from its main loop */
+#endif
+
+/*-------- Logging --------*/
+#define LV_USE_LOG 1
+#define LV_LOG_LEVEL LV_LOG_LEVEL_WARN
+#define LV_LOG_PRINTF 1
+
+/*-------- Fonts --------*/
+#define LV_FONT_MONTSERRAT_12 1
+#define LV_FONT_MONTSERRAT_14 1
+#define LV_FONT_MONTSERRAT_20 1
+#define LV_FONT_MONTSERRAT_48 1
+#define LV_FONT_UNSCII_8 1
+#define LV_FONT_UNSCII_16 1
+#define LV_FONT_DEFAULT &lv_font_montserrat_14
+
+/*-------- Themes --------*/
+/* Default theme colours do not survive 1-bit thresholding; Bothy uses the mono theme plus its own styles. */
+#define LV_USE_THEME_DEFAULT 0
+#define LV_USE_THEME_BASIC 0
+#define LV_USE_THEME_MONO 1
+
+/*-------- Features not needed on e-paper --------*/
+#define LV_USE_PERF_MONITOR 0
+#define LV_USE_MEM_MONITOR 0
+#define LV_USE_GPU_SDL 0
+
+#endif /* LV_CONF_H */

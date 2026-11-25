@@ -1,0 +1,108 @@
+# CLAUDE.md — Bothy firmware
+
+You are working on **Bothy**, a custom firmware for the **LilyGO T-Deck Max (H807)**: ESP32-S3 handheld with 3.1"
+e-paper touch display, QWERTY keyboard, SX1262 LoRa, SIMCom A7682E LTE Cat-1 modem, GNSS, ES8311 audio, haptics.
+
+Bothy has two jobs:
+1. **Reticulum/LXMF node over LoRa** that joins the owner's Reticulum mesh network (LoRa only for now — no Reticulum over LTE yet).
+2. **Phone substitute** when out: SMS and voice calls through the A7682E.
+
+**Deferred by the owner on 2026-11-25** (`docs/16-decision-log.md`, D1): LTE data (`docs/14-lte-data.md`) and apps /
+messenger gateway (`docs/15-apps-and-messengers.md`). Do not build them; keep their UI behind feature flags that are off.
+If they come back: never route user data through the modem's own TLS/HTTP stacks.
+
+Owner decisions are in `docs/16-decision-log.md` (D1–D17); the plan is `docs/10-roadmap.md` (Phase A without hardware,
+then M0–M5, then phase C). Add a row to `16` for every new owner decision.
+
+Everything researched before this repo existed lives in `docs/`. Read `docs/00-project-brief.md` first, then the doc
+for the area you are touching. Upstream code and datasheets are fetched with `scripts/fetch-references.sh` into
+`references/` (git-ignored).
+
+## Ground rules
+
+- **Never type a pin, I2C address, TCXO voltage or AT command from memory.** Take it from `docs/01-hardware-tdeck-max.md`
+  / `docs/02-modem-a7682e.md`, and when in doubt from `references/T-Deck-MAX/lib/TDeckMaxBoard/src/TDeckMaxBoard.h`,
+  the schematic PDF, or the SIMCom AT manual text in `references/_txt/`. Cite the source in a code comment.
+- Facts marked *inferred*, *estimate* or listed in `docs/09-bringup-and-test-plan.md` → "Open questions" are **not**
+  verified. Do not build hard assumptions on them; add a TODO and a runtime check instead.
+- Keep `docs/` current: when hardware testing confirms or refutes something, update the relevant doc in the same change.
+- Do not commit SIMCom/LilyGO PDFs or other third-party binaries into this repo (licensing). Reference them.
+- Respect upstream licenses (see `docs/12-sources.md`). If Bothy is a fork of ratspeak-handheld, the **Reticulum License**
+  applies to that code (MIT + no-harm + no-AI-training-dataset clauses) — keep its notices.
+- Ask the owner before: changing the LoRa frequency plan/TX power defaults, writing modem NV settings
+  (`AT*PROD`, IMS XML updates, `AT+IPREX`, `AT+CNMP` saved modes), or any destructive flash/erase operation.
+
+## Hardware facts that bite (summary — details in docs)
+
+- **PSRAM is QSPI**: `board_build.arduino.memory_type = qio_qspi`. ratspeak's T-Deck Plus env uses `qio_opi` → wrong here.
+  GPIO33–37 are used by peripherals, which is only possible with QSPI PSRAM.
+- **XL9555 (I2C 0x20) gates power and routing**: LoRa power P01, LoRa antenna P04 (HIGH = internal), modem rail P00,
+  modem PWRKEY P10, audio route P12 (HIGH = modem, LOW = ES8311), amp P06, touch reset P07, keyboard reset P11,
+  GPS P02, IMU 1.8 V P03, haptics P05. Initialise the expander **before** touching LoRa, touch, keyboard or modem.
+  Its INT pin is not connected.
+- **Shared SPI** (SCK 36, MOSI 33, MISO 47): e-paper (CS 34), microSD (CS 48), SX1262 (CS 3). Every SPI access goes
+  through one mutex (ratspeak `SharedSPILock`). GxEPD2 waits on BUSY outside the transaction — use its busy callback to yield.
+- **SX1262**: CS 3, RST 4, DIO1/IRQ 5, BUSY 6; **TCXO on DIO3 at 2.4 V**; DIO2 as RF switch; current limit 140 mA.
+  (ratspeak T-Deck Plus uses 1.8 V TCXO — do not copy.) Region EU868. Reticulum nodes need continuous RX.
+- **Modem UART**: `Serial1`, `begin(115200, SERIAL_8N1, rx=11, tx=10)`; RI = GPIO7, DTR = GPIO8 (through a 1.8 V level
+  shifter). Power-up: P10 LOW, P00 HIGH, wait 1.5 s, try `AT`; if silent pulse PWRKEY (P10 HIGH 1.1 s). Off: `AT+CPOF`.
+- **Modem sleep**: `AT+CSCLK=1` + DTR HIGH → ~2 mA LTE sleep, still receives calls/SMS; RI pulses LOW (SMS 120 ms; call 5.9 s
+  repeating). Pull DTR LOW before talking to it. CSCLK/CFGRI are not saved — set them after every modem boot
+  (`AT+CFGRI=1`, so every URC pulses RI).
+- **Calls are speakerphone only** (no earpiece): `AT+CSDVC=3`; set P12 HIGH + P06 HIGH during calls, restore afterwards.
+  Calls have their own MEMS mic wired to the modem; the ESP32 does not process call audio.
+- **Modem policy during testing** (D14, D15, D17): no SIM PIN; never write `AT+CNMP` (automatic mode stays); store each
+  SMS on SD, then delete it from the SIM; clock from network time, replaced by GNSS time when there is a fix.
+- **E-paper** GDEQ031T10 (UC8253) via GxEPD2: ~700 ms partial / ~1100 ms full refresh budgets. Batch updates; never
+  refresh per keystroke. Front light PWM GPIO41, keyboard backlight PWM GPIO42.
+- Touch may be **CST328 or CST3530** (I2C 0x1A, INT 12); charger may be **SY6970 (0x6A) or BQ25896 (0x6B)**. Detect at runtime.
+- Wake GPIOs (all RTC-capable): LoRa DIO1 5, modem RI 7, keyboard INT 15, touch INT 12, IMU INT 21, BOOT 0.
+- SIM (nano, inferred) shares a tray with the microSD → handle SD removal gracefully.
+
+## Architecture direction (agreed)
+
+- Base: fork **ratspeak-handheld** (Rust `rsReticulumLite`/`rsLXMFLite` core, SMALL profile, LVGL 8.3.11) and add
+  `src/boards/tdeckmax/` (see porting plan in `docs/05-reticulum-stacks.md`). The Rust core is **rebuilt from source
+  without rsLXST** (licence; D3): no voice memos. Alternative if that fails: microReticulum (Apache-2.0; no ratchets, no LXMF).
+- Toolchain (D2): **pioarduino 55.03.x, `framework = arduino, espidf`** (Arduino 3.3 / ESP-IDF 5.5), not ratspeak's
+  espressif32@6.7.0. Proven by roadmap step A2 before other firmware code.
+- **Never burn eFuses** (D7): no Secure Boot, flash encryption or eFuse key blocks; `espefuse` only read-only. **Strong
+  encryption is deferred until everything else is tested (D13):** no boot passphrase, no encrypted stores and no lock
+  with real effect yet; phone and mesh both start at boot. Keep the entropy fix (`bootloader_random_enable` window for
+  key generation). `docs/13-security.md` is the design for that later phase C.
+- LoRa defaults (D9): 868.000 MHz, BW 125 kHz, SF 8, CR 4/5, +22 dBm (owner's choice, above the EU sub-band limit).
+- Bothy uses **its own** NVS namespaces and SD paths (`bothy_*`, `/bothy/...`); never reuse `ratdeck_*`.
+- New **telephony module** = one FreeRTOS task owning UART1, RI and DTR; state machine
+  off → booting → registering → idle(sleep) → incoming/outgoing/active; SMS store on SD; events to UI via queue.
+  Reference implementations: Meck `examples/companion_radio/ui-new/ModemManager.cpp` (MIT) and LilyGO
+  `examples/factory/factory.ino`. Name things `modem_*`, not `a7682e_*` (an A7670G board variant exists).
+- Power manager: automatic light sleep with GPIO wake; peripherals off unless used (see `docs/03-power-and-sleep.md`).
+- LTE data (deferred, D1): if it comes back, the modem task owns CMUX; DLC for AT keeps calls/SMS working, DLC for PPP
+  feeds lwIP through `esp_modem`.
+
+## Build and flash
+
+- PlatformIO. Env name `tdeckmax`. Typical: `pio run -e tdeckmax`, `pio run -e tdeckmax -t upload`, `pio device monitor -b 115200`.
+- If upload fails: download mode = hold BOOT, tap RST (back of the device), release BOOT.
+- Do **not** use ratspeak's prebuilt `libratspeak_protocol.a`: it contains rsLXST code (verified 2026-11-25). Build the
+  core with `protocol/build-xtensa.sh` (pinned esp-rs Xtensa toolchain) without LXST, record our hashes in `PROVENANCE.txt`.
+- Keep small single-purpose PlatformIO test envs (`test_xl9555`, `test_epd`, `test_lora`, `test_modem`, …) for bring-up
+  and regression on hardware; host-side unit tests where the code allows.
+- **UI without hardware**: desktop simulator in `sim/` (SDL2 + LVGL 8.3.11, emulated 1-bit e-paper with refresh
+  timing). `cmake -S sim -B sim/build && cmake --build sim/build -j && ./sim/build/bothy_sim`. UI code in `src/ui/` and the
+  refresh policy in `src/epd/` must stay LVGL/standard-C++ only (no Arduino) so the simulator and firmware share them.
+  To check a screen without a window: `--headless --run-ms N --snap-dir DIR` (one BMP per panel refresh). See `sim/README.md`.
+  The whole UI (shell + built-in apps in `src/ui/apps/`) talks to services only through `src/ui/Backend.h`; the firmware
+  implements it, the simulator uses the scripted `sim/FakeBackend`. Script screens with `--event MS:NAME` (taps, keys, SMS,
+  calls…) and `--no-lock`; the default PIN is 1234.
+
+## How to work in this repo
+
+- Before coding a peripheral, open the matching LilyGO example in `references/T-Deck-MAX/examples/` and the Meck
+  variant files; mirror their init order.
+- Prefer small, verifiable steps that the owner can flash and test; after each step, state exactly what to observe
+  on the device (serial log lines, screen content, current draw).
+- Log with tags (`[modem]`, `[lora]`, `[epd]`, `[pwr]`) and keep verbose AT tracing behind a flag (AT traffic can contain
+  phone numbers and SMS text — never log it by default).
+- When something on hardware contradicts the docs, trust the hardware, fix the docs, and note the date.
+- Follow `docs/10-roadmap.md` milestones unless the owner says otherwise; acceptance tests are in `docs/09`.

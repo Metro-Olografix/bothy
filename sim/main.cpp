@@ -1,0 +1,551 @@
+// Bothy desktop simulator: runs the real UI code (src/ui) on LVGL 8.3.11 with an emulated 240x320 1-bit e-paper
+// panel, so screens can be designed before the T-Deck Max hardware is available. See sim/README.md.
+#include <SDL.h>
+
+#include <algorithm>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <deque>
+#include <string>
+#include <vector>
+
+#include <memory>
+
+#include "EpdPanelSim.h"
+#include "FakeBackend.h"
+#include "FakeBoot.h"
+#include "Shell.h"
+#include "Theme.h"
+#include "lvgl.h"
+
+#ifndef BOTHY_VERSION
+#define BOTHY_VERSION "0.1.0-dev"
+#endif
+
+namespace {
+
+constexpr int kW = 240;
+constexpr int kH = 320;
+constexpr int kBezel = 14;        // px (unscaled) of dark frame around the panel
+constexpr int kKeysH = 40;        // extra bezel below the panel for the three capacitive touch keys
+constexpr uint32_t kStepMs = 5;
+
+using bothy::ui::shell::TouchKey;
+
+struct TimedEvent {
+    uint32_t at;
+    std::string name;
+    std::string arg;
+};
+
+struct Options {
+    int scale = 2;
+    bool headless = false;
+    uint32_t run_ms = 0;  // 0 = until the window closes
+    std::string snap_dir;
+    bool instant = false;
+    bool no_lock = false;
+    bool fresh = false;
+    std::string pin = "1234";
+    std::vector<std::pair<std::string, std::string>> failures;
+    std::vector<TimedEvent> events;  // times are relative to the shell start
+};
+
+struct Sim {
+    Options opt;
+    EpdPanelSim* panel = nullptr;
+    std::vector<uint8_t> frame = std::vector<uint8_t>(size_t(kW) * kH, 0);
+    uint32_t now = 0;
+    std::deque<uint32_t> keys;  // pending LVGL key codes
+    bool mouse_down = false;
+    int mouse_x = 0, mouse_y = 0;
+    uint32_t release_at = 0;  // scripted tap: when to lift the finger
+    bool overlay = false;
+    int snap_index = 0;
+    std::unique_ptr<FakeBackend> backend;
+    uint32_t shell_start = 0;
+    size_t next_event = 0;
+} g;
+
+void usage() {
+    std::printf(
+        "Usage: bothy_sim [options]\n"
+        "  --scale N            window scale factor (default 2)\n"
+        "  --instant            no e-paper refresh delay (layout work)\n"
+        "  --fail STAGE[=text]  make a boot stage fail; stages: %s\n"
+        "  --headless           no window; virtual time runs as fast as possible\n"
+        "  --run-ms N           exit after N ms of simulated time\n"
+        "  --snap-dir DIR       save a BMP of the panel after every refresh\n"
+        "  --no-lock            start unlocked and never auto-lock\n"
+        "  --pin DIGITS         lock-screen PIN (default 1234)\n"
+        "  --fresh              first-boot state: no conversations, contacts, notes or gateway\n"
+        "  --event MS:NAME[=ARG]  run an event MS ms after the shell starts (repeatable). NAME is one of\n"
+        "                       %s,\n"
+        "                       tap=X,Y  type=TEXT  key=enter|esc|tab|up|down|left|right|bksp\n"
+        "                       touch=left|center|right  lock  open=APP\n"
+        "  --demo               a message, an SMS, a bridged message and a call over the first minute\n"
+        "Keys: F1/F2/F3 touch keys heart / circle / send (back / face<->apps / main action), F5 reboot,\n"
+        "      F6 refresh-area overlay,\n"
+        "      F7 full refresh, F8 screenshot, F9 lock, Ctrl+Q quit.\n"
+        "      Ctrl+1 SMS in, Ctrl+2 call in, Ctrl+3 LXMF in, Ctrl+4 bridged in, Ctrl+5 remote hang-up,\n"
+        "      Ctrl+6 announce heard, Ctrl+7 battery 8%%, Ctrl+8 pull/insert SIM+SD tray, Ctrl+9 GNSS fix.\n"
+        "      Up/Down and Tab move the keyboard focus; Esc goes back; typed text goes to the focused field.\n",
+        FakeBoot::stageKeys().c_str(), FakeBackend::injectHelp());
+}
+
+bool parseArgs(int argc, char** argv, Options& o) {
+    for (int i = 1; i < argc; ++i) {
+        const std::string a = argv[i];
+        auto next = [&](const char* name) -> const char* {
+            if (i + 1 >= argc) {
+                std::fprintf(stderr, "%s needs a value\n", name);
+                std::exit(2);
+            }
+            return argv[++i];
+        };
+        if (a == "--scale") o.scale = std::max(1, std::atoi(next("--scale")));
+        else if (a == "--instant") o.instant = true;
+        else if (a == "--headless") o.headless = true;
+        else if (a == "--run-ms") o.run_ms = uint32_t(std::strtoul(next("--run-ms"), nullptr, 10));
+        else if (a == "--snap-dir") o.snap_dir = next("--snap-dir");
+        else if (a == "--no-lock") o.no_lock = true;
+        else if (a == "--fresh") o.fresh = true;
+        else if (a == "--pin") o.pin = next("--pin");
+        else if (a == "--demo") {
+            for (const char* e : {"15000:lxmf", "30000:sms", "45000:bridged", "60000:call"}) {
+                const std::string v = e;
+                const auto c = v.find(':');
+                o.events.push_back({uint32_t(std::stoul(v.substr(0, c))), v.substr(c + 1), ""});
+            }
+        } else if (a == "--event") {
+            const std::string v = next("--event");
+            const auto c = v.find(':');
+            if (c == std::string::npos) {
+                std::fprintf(stderr, "--event needs MS:NAME[=ARG]\n");
+                return false;
+            }
+            const std::string rest = v.substr(c + 1);
+            const auto eq = rest.find('=');
+            o.events.push_back({uint32_t(std::strtoul(v.substr(0, c).c_str(), nullptr, 10)), rest.substr(0, eq),
+                                eq == std::string::npos ? "" : rest.substr(eq + 1)});
+        }
+        else if (a == "--fail") {
+            std::string v = next("--fail");
+            const auto eq = v.find('=');
+            o.failures.emplace_back(v.substr(0, eq), eq == std::string::npos ? "" : v.substr(eq + 1));
+        } else if (a == "--help" || a == "-h") {
+            usage();
+            std::exit(0);
+        } else {
+            std::fprintf(stderr, "unknown option %s\n", a.c_str());
+            usage();
+            return false;
+        }
+    }
+    return true;
+}
+
+// ---- LVGL display + input drivers ----
+
+void flushCb(lv_disp_drv_t* drv, const lv_area_t* area, lv_color_t* color_p) {
+    // full_refresh = 1 (like LilyGO's test_lvgl): `color_p` is always the whole screen.
+    const int w = lv_area_get_width(area);
+    for (int y = area->y1; y <= area->y2; ++y) {
+        for (int x = area->x1; x <= area->x2; ++x) {
+            const lv_color_t c = color_p[(y - area->y1) * w + (x - area->x1)];
+            g.frame[size_t(y) * kW + x] = c.full ? 0 : 1;  // depth 1: full == 1 is white (paper)
+        }
+    }
+    if (lv_disp_flush_is_last(drv)) g.panel->setFrame(g.frame, g.now);
+    lv_disp_flush_ready(drv);
+}
+
+// Keyboard key: the shell sees it first (back, shortcuts, PIN, send), then LVGL.
+void sendKey(uint32_t k) {
+    if (bothy::ui::shell::running() && bothy::ui::shell::key(k)) return;
+    g.keys.push_back(k);
+}
+
+void pointerRead(lv_indev_drv_t*, lv_indev_data_t* data) {
+    data->point.x = lv_coord_t(std::clamp(g.mouse_x, 0, kW - 1));
+    data->point.y = lv_coord_t(std::clamp(g.mouse_y, 0, kH - 1));
+    data->state = g.mouse_down ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
+}
+
+void keypadRead(lv_indev_drv_t*, lv_indev_data_t* data) {
+    static uint32_t last = 0;
+    static bool release_pending = false;
+    if (release_pending) {
+        data->key = last;
+        data->state = LV_INDEV_STATE_RELEASED;
+        release_pending = false;
+    } else if (!g.keys.empty()) {
+        last = g.keys.front();
+        g.keys.pop_front();
+        data->key = last;
+        data->state = LV_INDEV_STATE_PRESSED;
+        release_pending = true;
+    } else {
+        data->key = last;
+        data->state = LV_INDEV_STATE_RELEASED;
+    }
+    data->continue_reading = !g.keys.empty() || release_pending;
+}
+
+uint32_t sdlKeyToLv(SDL_Keycode k) {
+    switch (k) {
+        // The T-Deck Max has no arrows or trackball; in the simulator Up/Down move the focus like Shift+Tab/Tab.
+        case SDLK_UP: return LV_KEY_PREV;
+        case SDLK_DOWN: return LV_KEY_NEXT;
+        case SDLK_LEFT: return LV_KEY_LEFT;
+        case SDLK_RIGHT: return LV_KEY_RIGHT;
+        case SDLK_RETURN: case SDLK_KP_ENTER: return LV_KEY_ENTER;
+        case SDLK_ESCAPE: return LV_KEY_ESC;
+        case SDLK_BACKSPACE: return LV_KEY_BACKSPACE;
+        case SDLK_DELETE: return LV_KEY_DEL;
+        case SDLK_TAB: return LV_KEY_NEXT;
+        case SDLK_HOME: return LV_KEY_HOME;
+        case SDLK_END: return LV_KEY_END;
+        default: return 0;
+    }
+}
+
+// ---- touch keys and scripted events ----
+
+SDL_Rect touchKeyRect(int i, int s) {
+    // Three keys centred under the panel, like the capacitive keys of the T-Deck Max.
+    const int w = 44, h = 22, gap = 30;
+    const int total = 3 * w + 2 * gap;
+    const int x0 = kBezel + (kW - total) / 2;
+    const int y0 = kBezel + kH + (kBezel + kKeysH - h) / 2;
+    return SDL_Rect{(x0 + i * (w + gap)) * s, y0 * s, w * s, h * s};
+}
+
+void drawTouchKeys(SDL_Renderer* ren, int s) {
+    SDL_SetRenderDrawColor(ren, 120, 120, 125, 255);
+    for (int i = 0; i < 3; ++i) {
+        const SDL_Rect r = touchKeyRect(i, s);
+        SDL_RenderDrawRect(ren, &r);
+        const int cx = r.x + r.w / 2, cy = r.y + r.h / 2, u = 3 * s;
+        auto poly = [&](const int (*pts)[2], int n) {
+            for (int k = 0; k + 1 < n; ++k)
+                SDL_RenderDrawLine(ren, cx + pts[k][0] * u / 2, cy + pts[k][1] * u / 2, cx + pts[k + 1][0] * u / 2,
+                                   cy + pts[k + 1][1] * u / 2);
+        };
+        if (i == 0) {  // heart (back)
+            static const int heart[][2] = {{0, 4}, {-4, 0}, {-4, -2}, {-3, -3}, {-1, -3}, {0, -2},
+                                           {1, -3}, {3, -3}, {4, -2}, {4, 0}, {0, 4}};
+            poly(heart, 11);
+        } else if (i == 1) {  // circle (face / app list)
+            const int pts[9][2] = {{2, 0}, {1, 1}, {0, 2}, {-1, 1}, {-2, 0}, {-1, -1}, {0, -2}, {1, -1}, {2, 0}};
+            for (int k = 0; k < 8; ++k)
+                SDL_RenderDrawLine(ren, cx + pts[k][0] * u, cy + pts[k][1] * u, cx + pts[k + 1][0] * u,
+                                   cy + pts[k + 1][1] * u);
+        } else {  // send (main action): the tilted arrowhead of the photo
+            static const int send[][2] = {{-4, 0}, {4, -4}, {0, 4}, {-1, 1}, {-4, 0}};
+            poly(send, 5);
+        }
+    }
+}
+
+uint32_t keyByName(const std::string& n) {
+    if (n == "enter") return LV_KEY_ENTER;
+    if (n == "esc") return LV_KEY_ESC;
+    if (n == "tab" || n == "down") return LV_KEY_NEXT;
+    if (n == "up") return LV_KEY_PREV;
+    if (n == "left") return LV_KEY_LEFT;
+    if (n == "right") return LV_KEY_RIGHT;
+    if (n == "bksp") return LV_KEY_BACKSPACE;
+    return n.size() == 1 ? uint32_t(n[0]) : 0;
+}
+
+void runEvent(const TimedEvent& e) {
+    namespace shell = bothy::ui::shell;
+    std::printf("[sim] %u ms: event %s%s%s\n", unsigned(g.now), e.name.c_str(), e.arg.empty() ? "" : "=",
+                e.arg.c_str());
+    if (e.name == "tap") {
+        int x = 0, y = 0;
+        if (std::sscanf(e.arg.c_str(), "%d,%d", &x, &y) == 2) {
+            g.mouse_x = x;
+            g.mouse_y = y;
+            g.mouse_down = true;
+            g.release_at = g.now + 120;
+            shell::activity();
+        }
+    } else if (e.name == "type") {
+        for (char c : e.arg) sendKey(uint32_t(c));
+    } else if (e.name == "key") {
+        if (uint32_t k = keyByName(e.arg)) sendKey(k);
+    } else if (e.name == "touch") {
+        shell::touchKey(e.arg == "left" ? TouchKey::Left : e.arg == "center" ? TouchKey::Center : TouchKey::Right);
+    } else if (e.name == "lock") {
+        shell::lock();
+    } else if (e.name == "open") {
+        shell::openApp(e.arg.c_str());
+    } else if (!g.backend || !g.backend->inject(e.name, e.arg)) {
+        std::fprintf(stderr, "[sim] unknown event '%s'\n", e.name.c_str());
+    }
+}
+
+void requestFullRefresh() { g.panel->requestFull(g.now); }
+
+// ---- output ----
+
+const char* kindName(bothy::epd::RefreshKind k) {
+    return k == bothy::epd::RefreshKind::Full ? "full" : k == bothy::epd::RefreshKind::Partial ? "partial" : "none";
+}
+
+void saveBmp(const std::string& path) {
+    std::vector<uint32_t> px(size_t(kW) * kH);
+    g.panel->render(px.data(), g.now);
+    SDL_Surface* s = SDL_CreateRGBSurfaceWithFormatFrom(px.data(), kW, kH, 32, kW * 4, SDL_PIXELFORMAT_ARGB8888);
+    if (!s || SDL_SaveBMP(s, path.c_str()) != 0) std::fprintf(stderr, "[sim] cannot save %s: %s\n", path.c_str(), SDL_GetError());
+    if (s) SDL_FreeSurface(s);
+}
+
+void updateTitle(SDL_Window* win) {
+    if (!win) return;
+    char t[128];
+    std::snprintf(t, sizeof t, "Bothy sim  |  e-paper refreshes: %u partial, %u full%s",
+                  unsigned(g.panel->policy().partialCount()), unsigned(g.panel->policy().fullCount()),
+                  g.opt.instant ? "  |  instant" : "");
+    SDL_SetWindowTitle(win, t);
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+    if (!parseArgs(argc, argv, g.opt)) return 2;
+
+    FakeBoot boot;
+    for (const auto& [key, detail] : g.opt.failures) {
+        if (!boot.injectFailure(key, detail)) {
+            std::fprintf(stderr, "unknown stage '%s' (stages: %s)\n", key.c_str(), FakeBoot::stageKeys().c_str());
+            return 2;
+        }
+    }
+
+    if (SDL_Init(g.opt.headless ? 0 : SDL_INIT_VIDEO) != 0) {
+        std::fprintf(stderr, "SDL_Init: %s\n", SDL_GetError());
+        return 1;
+    }
+
+    EpdPanelSim::Timing timing;
+    if (g.opt.instant) timing = {0, 0};
+    EpdPanelSim panel(kW, kH, timing, bothy::epd::EpdRefreshPolicy::Config{});
+    g.panel = &panel;
+
+    SDL_Window* win = nullptr;
+    SDL_Renderer* ren = nullptr;
+    SDL_Texture* tex = nullptr;
+    const int s = g.opt.scale;
+    if (!g.opt.headless) {
+        SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "0");  // nearest neighbour: keep pixels square
+        win = SDL_CreateWindow("Bothy sim", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, (kW + 2 * kBezel) * s,
+                               (kH + 2 * kBezel + kKeysH) * s, 0);
+        ren = win ? SDL_CreateRenderer(win, -1, SDL_RENDERER_PRESENTVSYNC) : nullptr;
+        tex = ren ? SDL_CreateTexture(ren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, kW, kH) : nullptr;
+        if (!tex) {
+            std::fprintf(stderr, "SDL window: %s (try --headless)\n", SDL_GetError());
+            return 1;
+        }
+        SDL_StartTextInput();
+    }
+
+    panel.onRefreshDone([&](bothy::epd::RefreshKind kind, const bothy::epd::Rect& r, uint32_t now) {
+        std::printf("[epd] %6u ms: %-7s refresh %3dx%-3d at (%d,%d)  [total %u partial, %u full]\n", unsigned(now),
+                    kindName(kind), r.x2 - r.x1 + 1, r.y2 - r.y1 + 1, r.x1, r.y1,
+                    unsigned(panel.policy().partialCount()), unsigned(panel.policy().fullCount()));
+        if (!g.opt.snap_dir.empty()) {
+            char name[64];
+            std::snprintf(name, sizeof name, "/%03d_%06ums_%s.bmp", g.snap_index++, unsigned(now), kindName(kind));
+            saveBmp(g.opt.snap_dir + name);
+        }
+        updateTitle(win);
+    });
+
+    // LVGL
+    lv_init();
+    static lv_disp_draw_buf_t draw_buf;
+    static std::vector<lv_color_t> buf(size_t(kW) * kH);
+    lv_disp_draw_buf_init(&draw_buf, buf.data(), nullptr, kW * kH);
+    static lv_disp_drv_t disp_drv;
+    lv_disp_drv_init(&disp_drv);
+    disp_drv.hor_res = kW;
+    disp_drv.ver_res = kH;
+    disp_drv.flush_cb = flushCb;
+    disp_drv.draw_buf = &draw_buf;
+    disp_drv.full_refresh = 1;
+    lv_disp_t* disp = lv_disp_drv_register(&disp_drv);
+
+    static lv_indev_drv_t ptr_drv;
+    lv_indev_drv_init(&ptr_drv);
+    ptr_drv.type = LV_INDEV_TYPE_POINTER;
+    ptr_drv.read_cb = pointerRead;
+    lv_indev_drv_register(&ptr_drv);
+    static lv_indev_drv_t key_drv;
+    lv_indev_drv_init(&key_drv);
+    key_drv.type = LV_INDEV_TYPE_KEYPAD;
+    key_drv.read_cb = keypadRead;
+    lv_indev_t* keypad = lv_indev_drv_register(&key_drv);
+
+    bothy::ui::theme::init(disp);
+    std::stable_sort(g.opt.events.begin(), g.opt.events.end(),
+                     [](const TimedEvent& a, const TimedEvent& b) { return a.at < b.at; });
+
+    auto startShell = [&] {
+        FakeBackend::Config cfg;
+        cfg.pin = g.opt.pin;
+        cfg.seed = !g.opt.fresh;
+        FakeBackend::Boot b;
+        b.storage_ok = boot.stageOk("storage");
+        b.lora_ok = boot.stageOk("lora") && boot.stageOk("io");
+        b.modem_ok = boot.stageOk("modem") && boot.stageOk("io");
+        g.backend = std::make_unique<FakeBackend>(cfg, b);
+        bothy::ui::shell::Hooks hooks;
+        hooks.request_full_refresh = requestFullRefresh;
+        bothy::ui::shell::Options so;
+        so.start_locked = !g.opt.no_lock;
+        so.auto_lock = !g.opt.no_lock;
+        so.version = "bothyOS " BOTHY_VERSION;
+        bothy::ui::shell::start(*g.backend, keypad, hooks, so);
+        g.shell_start = g.now;
+        g.next_event = 0;
+        if (!g.opt.no_lock) std::printf("[sim] lock screen: PIN is %s (--pin to change, --no-lock to skip)\n", g.opt.pin.c_str());
+    };
+
+    // A fresh panel holds unknown content: the first refresh is always full (same on the device).
+    panel.requestFull(g.now);
+    boot.start(g.now, "bothyOS " BOTHY_VERSION);
+
+    std::vector<uint32_t> px(size_t(kW) * kH);
+    uint32_t last_real = SDL_GetTicks();
+    bool quit = false;
+    while (!quit) {
+        // Advance time: real time with a window, fixed virtual steps when headless.
+        uint32_t dt = kStepMs;
+        if (!g.opt.headless) {
+            const uint32_t real = SDL_GetTicks();
+            dt = real - last_real;
+            last_real = real;
+        }
+        g.now += dt;
+        lv_tick_inc(dt);
+
+        if (!g.opt.headless) {
+            SDL_Event e;
+            while (SDL_PollEvent(&e)) {
+                switch (e.type) {
+                    case SDL_QUIT: quit = true; break;
+                    case SDL_MOUSEBUTTONDOWN:
+                    case SDL_MOUSEBUTTONUP: {
+                        if (e.button.button != SDL_BUTTON_LEFT) break;
+                        const int px = e.button.x / s - kBezel, py = e.button.y / s - kBezel;
+                        const bool inside = px >= 0 && px < kW && py >= 0 && py < kH;
+                        if (e.type == SDL_MOUSEBUTTONDOWN && !inside) {
+                            const SDL_Point p{e.button.x, e.button.y};
+                            for (int i = 0; i < 3; ++i) {
+                                const SDL_Rect r = touchKeyRect(i, s);
+                                if (SDL_PointInRect(&p, &r))
+                                    bothy::ui::shell::touchKey(i == 0 ? TouchKey::Left : i == 1 ? TouchKey::Center
+                                                                                                 : TouchKey::Right);
+                            }
+                            break;
+                        }
+                        g.mouse_down = e.type == SDL_MOUSEBUTTONDOWN && inside;
+                        if (g.mouse_down) bothy::ui::shell::activity();
+                        g.mouse_x = px;
+                        g.mouse_y = py;
+                        break;
+                    }
+                    case SDL_MOUSEMOTION:
+                        g.mouse_x = e.motion.x / s - kBezel;
+                        g.mouse_y = e.motion.y / s - kBezel;
+                        break;
+                    case SDL_TEXTINPUT:
+                        for (const char* c = e.text.text; *c; ++c) {
+                            if (static_cast<unsigned char>(*c) < 0x80) sendKey(uint32_t(*c));
+                        }
+                        break;
+                    case SDL_KEYDOWN: {
+                        const SDL_Keycode k = e.key.keysym.sym;
+                        const bool ctrl = e.key.keysym.mod & KMOD_CTRL;
+                        if (k == SDLK_q && ctrl) quit = true;
+                        else if (ctrl && k >= SDLK_1 && k <= SDLK_9) {
+                            static const char* const kEv[] = {"sms",  "call",    "lxmf", "bridged", "hangup",
+                                                              "announce", "battery", "tray", "gnss"};
+                            runEvent({g.now, kEv[k - SDLK_1], k == SDLK_7 ? "8" : ""});
+                        } else if (k == SDLK_F1) bothy::ui::shell::touchKey(TouchKey::Left);
+                        else if (k == SDLK_F2) bothy::ui::shell::touchKey(TouchKey::Center);
+                        else if (k == SDLK_F3) bothy::ui::shell::touchKey(TouchKey::Right);
+                        else if (k == SDLK_F9) bothy::ui::shell::lock();
+                        else if (k == SDLK_F5) {
+                            bothy::ui::shell::stop();
+                            g.backend.reset();
+                            panel.requestFull(g.now);
+                            boot.start(g.now, "bothyOS " BOTHY_VERSION);
+                        } else if (k == SDLK_TAB && (e.key.keysym.mod & KMOD_SHIFT)) sendKey(LV_KEY_PREV);
+                        else if (k == SDLK_F6) g.overlay = !g.overlay;
+                        else if (k == SDLK_F7) panel.requestFull(g.now);
+                        else if (k == SDLK_F8) {
+                            char name[64];
+                            std::snprintf(name, sizeof name, "bothy_sim_%06u.bmp", unsigned(g.now));
+                            saveBmp(name);
+                            std::printf("[sim] saved %s\n", name);
+                        } else if (uint32_t lk = sdlKeyToLv(k)) sendKey(lk);
+                        break;
+                    }
+                    default: break;
+                }
+            }
+        }
+
+        boot.tick(g.now);
+        if (boot.takeFinished()) startShell();
+        if (bothy::ui::shell::running()) {
+            while (g.next_event < g.opt.events.size() &&
+                   g.now - g.shell_start >= g.opt.events[g.next_event].at) {
+                runEvent(g.opt.events[g.next_event++]);
+            }
+            bothy::ui::shell::tick(g.now);
+        }
+        if (g.release_at && g.now >= g.release_at) {
+            g.mouse_down = false;
+            g.release_at = 0;
+        }
+        lv_timer_handler();
+        panel.tick(g.now);
+
+        if (g.opt.run_ms && g.now >= g.opt.run_ms) quit = true;
+
+        if (!g.opt.headless) {
+            panel.render(px.data(), g.now);
+            SDL_UpdateTexture(tex, nullptr, px.data(), kW * 4);
+            SDL_SetRenderDrawColor(ren, 38, 38, 40, 255);
+            SDL_RenderClear(ren);
+            const SDL_Rect dst{kBezel * s, kBezel * s, kW * s, kH * s};
+            SDL_RenderCopy(ren, tex, nullptr, &dst);
+            drawTouchKeys(ren, s);
+            if (g.overlay && panel.lastKind() != bothy::epd::RefreshKind::None && g.now - panel.lastEndMs() < 1500) {
+                const auto& r = panel.lastArea();
+                const SDL_Rect box{(kBezel + r.x1) * s, (kBezel + r.y1) * s, (r.x2 - r.x1 + 1) * s,
+                                   (r.y2 - r.y1 + 1) * s};
+                if (panel.lastKind() == bothy::epd::RefreshKind::Full) SDL_SetRenderDrawColor(ren, 40, 90, 230, 255);
+                else SDL_SetRenderDrawColor(ren, 230, 40, 40, 255);
+                SDL_RenderDrawRect(ren, &box);
+            }
+            SDL_RenderPresent(ren);
+            SDL_Delay(4);  // in case vsync is unavailable
+        }
+    }
+
+    std::printf("[sim] %u ms simulated: %u partial + %u full e-paper refreshes\n", unsigned(g.now),
+                unsigned(panel.policy().partialCount()), unsigned(panel.policy().fullCount()));
+    bothy::ui::shell::stop();
+    if (tex) SDL_DestroyTexture(tex);
+    if (ren) SDL_DestroyRenderer(ren);
+    if (win) SDL_DestroyWindow(win);
+    SDL_Quit();
+    return 0;
+}

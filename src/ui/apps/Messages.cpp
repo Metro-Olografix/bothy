@@ -1,0 +1,422 @@
+// Messages: one list for LXMF peers, SMS threads and chats bridged by the owner's gateway (docs/15 §4: "each
+// external chat looks like one more conversation in the message list").
+#include <algorithm>
+#include <map>
+
+#include "../Shell.h"
+#include "../Text.h"
+#include "../Theme.h"
+#include "../Widgets.h"
+#include "Apps.h"
+
+namespace bothy::ui::apps {
+
+namespace {
+
+using namespace bothy::model;
+
+enum PageKind { kList, kThread, kNew, kInfo };
+
+constexpr lv_coord_t kBubbleTextW = 172;
+
+const char* deliveryText(Delivery d) {
+    switch (d) {
+        case Delivery::Queued: return "queued";
+        case Delivery::Sending: return "sending";
+        case Delivery::Sent: return LV_SYMBOL_OK;
+        case Delivery::Delivered: return LV_SYMBOL_OK LV_SYMBOL_OK;
+        case Delivery::Failed: return LV_SYMBOL_WARNING " failed";
+        case Delivery::Received: return "";
+    }
+    return "";
+}
+
+const char* viaText(Via v) {
+    switch (v) {
+        case Via::LoRa: return "LoRa";
+        case Via::Lte: return "LTE";
+        case Via::Wifi: return "Wi-Fi";
+        case Via::Cellular: return "SMS";
+        case Via::Propagation: return "PN";
+    }
+    return "";
+}
+
+int64_t lastTime(const Conversation& c) { return c.messages.empty() ? 0 : c.messages.back().time; }
+
+// How this conversation reaches the other side right now, in a few words.
+std::string linkLine(const Conversation& c, const Model& m) {
+    const bool ip = m.status.data == DataState::Up || m.status.wifi_connected;
+    switch (c.kind) {
+        case Kind::Lxmf:
+            return "LXMF " + text::shortHash(c.address) + " · " +
+                   (!m.settings.lora_tx ? "LoRa RX only: sends wait" : ip && m.mesh.tcp_up ? "LoRa / TCP" : "LoRa");
+        case Kind::Sms:
+            return "SMS " + c.address + (m.status.modem == ModemState::Idle ? "" : " · modem " + modemText(m.status));
+        case Kind::Bridged:
+            return std::string(serviceName(c.service)) + " via gateway · " +
+                   (c.favourite ? "LoRa, text only" : ip ? "LTE" : "next LTE sync");
+    }
+    return "";
+}
+
+class Messages final : public PagedApp {
+public:
+    const char* id() const override { return "messages"; }
+    const char* name() const override { return "Messages"; }
+    const char* icon() const override { return LV_SYMBOL_ENVELOPE; }
+    char shortcut() const override { return 'm'; }
+    uint32_t badge() const override { return shell::model().unreadTotal(); }
+
+    void openItem(uint32_t conv) override {
+        reset(kList);
+        push(kThread, conv);
+    }
+
+    void onChange(const Change& c) override {
+        if (!isOpen()) return;
+        const int page = top().kind;
+        if (page == kList && (c.what == Change::Conversations || c.what == Change::Message)) invalidate();
+        if (page == kThread && c.what == Change::Message && c.conv == top().arg) {
+            if (c.incoming) shell::backend().markRead(c.conv);
+            refreshThread();
+        }
+        if (page == kInfo && c.what == Change::Conversations) invalidate();
+    }
+
+    bool onKey(uint32_t k) override {
+        if (top().kind != kThread || !compose_) return false;
+        if (k == LV_KEY_ENTER && w::focused() == compose_) {
+            send();
+            return true;
+        }
+        // Typing anywhere on the thread page goes to the compose box.
+        if (k >= 0x20 && k < 0x7F && w::focused() != compose_) lv_group_focus_obj(compose_);
+        return false;
+    }
+
+    bool onAction() override {
+        if (top().kind == kThread) {
+            send();
+            return true;
+        }
+        if (top().kind == kList) {
+            push(kNew);
+            return true;
+        }
+        return false;
+    }
+
+protected:
+    void build(lv_obj_t* root, const Page& p) override {
+        compose_ = nullptr;
+        thread_ = nullptr;
+        counter_ = nullptr;
+        lv_obj_t* pg = w::page(root);
+        switch (p.kind) {
+            case kList: buildList(pg); break;
+            case kThread: buildThread(pg, p.arg); break;
+            case kNew: buildNew(pg); break;
+            case kInfo: buildInfo(pg, p.arg); break;
+        }
+    }
+
+    void leaving(const Page& p) override {
+        if (p.kind == kThread && compose_) drafts_[p.arg] = lv_textarea_get_text(compose_);
+    }
+
+private:
+    // ------------------------------------------------------------ list
+    void buildList(lv_obj_t* pg) {
+        w::header(pg, "Messages", "+ New", [this] { push(kNew); });
+        body_ = w::scrollBody(pg);
+        Model& m = shell::model();
+        std::vector<const Conversation*> convs;
+        for (const auto& c : m.conversations) convs.push_back(&c);
+        std::stable_sort(convs.begin(), convs.end(),
+                         [](const Conversation* a, const Conversation* b) { return lastTime(*a) > lastTime(*b); });
+        const int64_t now = shell::now();
+        for (const Conversation* c : convs) {
+            std::string preview;
+            if (!c->messages.empty()) {
+                const Message& last = c->messages.back();
+                preview = (last.outgoing ? "You: " : "") + last.text;
+                for (auto& ch : preview)
+                    if (ch == '\n') ch = ' ';
+            }
+            const uint32_t id = c->id;
+            lv_obj_t* r = w::row(body_, c->title, preview, text::shortTime(lastTime(*c), now),
+                                 [this, id] { push(kThread, id); });
+            lv_obj_t* top_line = lv_obj_get_child(r, 0);
+            lv_obj_t* t = w::tag(top_line, kindTag(*c));
+            lv_obj_move_to_index(t, 0);
+            if (c->kind == Kind::Bridged && c->favourite) lv_obj_move_to_index(w::tag(top_line, "LoRa"), 1);
+            if (c->unread) {
+                lv_obj_t* u = w::tag(top_line, (std::to_string(c->unread) + " new").c_str());
+                lv_obj_move_to_index(u, lv_obj_get_child_cnt(top_line) - 2);
+            }
+        }
+        if (convs.empty()) w::label(body_, "No conversations yet. Tap + New.", theme::kFontSmall);
+        if (m.settings.gateway_accepted)
+            w::row(body_, LV_SYMBOL_REFRESH "  Sync bridged chats", "Fetches what waits on your gateway", "",
+                   [] { shell::sync(); });
+    }
+
+    // ------------------------------------------------------------ thread
+    void buildThread(lv_obj_t* pg, uint32_t conv_id) {
+        Model& m = shell::model();
+        Conversation* c = m.conversation(conv_id);
+        if (!c) {
+            w::header(pg, "Messages");
+            w::label(pg, "Conversation not found.");
+            return;
+        }
+        if (c->unread) shell::backend().markRead(c->id);
+        w::header(pg, c->title, "Info", [this, conv_id] { push(kInfo, conv_id); });
+        lv_obj_t* link = w::label(pg, linkLine(*c, m), theme::kFontSmall, false);
+        lv_obj_set_style_border_width(link, 1, 0);
+        lv_obj_set_style_border_side(link, LV_BORDER_SIDE_BOTTOM, 0);
+        lv_obj_set_style_border_color(link, theme::ink(), 0);
+
+        thread_ = w::scrollBody(pg);
+        lv_obj_set_style_pad_all(thread_, 4, 0);
+        lv_obj_set_style_pad_row(thread_, 6, 0);
+        thread_conv_ = conv_id;
+        fillThread();
+
+        // Compose: text area + send; SMS shows the segment counter.
+        lv_obj_t* bar = lv_obj_create(pg);
+        lv_obj_remove_style_all(bar);
+        lv_obj_set_size(bar, LV_PCT(100), LV_SIZE_CONTENT);
+        lv_obj_set_style_border_width(bar, 2, 0);
+        lv_obj_set_style_border_side(bar, LV_BORDER_SIDE_TOP, 0);
+        lv_obj_set_style_border_color(bar, theme::ink(), 0);
+        lv_obj_set_style_pad_all(bar, 3, 0);
+        lv_obj_set_style_pad_column(bar, 3, 0);
+        lv_obj_set_flex_flow(bar, LV_FLEX_FLOW_ROW);
+        lv_obj_set_flex_align(bar, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_END);
+        lv_obj_clear_flag(bar, LV_OBJ_FLAG_SCROLLABLE);
+
+        compose_ = w::textarea(bar, c->kind == Kind::Sms ? "SMS" : "Message", false);
+        lv_obj_set_flex_grow(compose_, 1);
+        lv_obj_set_width(compose_, 10);  // flex grow decides
+        lv_obj_set_height(compose_, LV_SIZE_CONTENT);
+        lv_obj_set_style_max_height(compose_, 52, 0);
+        lv_textarea_set_text(compose_, drafts_[conv_id].c_str());
+        w::button(bar, LV_SYMBOL_RIGHT, [this] { send(); }, true);
+
+        if (c->kind == Kind::Sms) {
+            counter_ = w::label(pg, "", theme::kFontSmall, false);
+            lv_obj_set_style_text_align(counter_, LV_TEXT_ALIGN_RIGHT, 0);
+            updateCounter();
+            w::on(compose_, LV_EVENT_VALUE_CHANGED, [this] { updateCounter(); });
+        }
+        lv_group_focus_obj(compose_);
+    }
+
+    void fillThread() {
+        if (!thread_) return;
+        lv_obj_clean(thread_);
+        Conversation* c = shell::model().conversation(thread_conv_);
+        if (!c) return;
+        const int64_t now = shell::now();
+        // Show the last 30 messages: older ones stay in the store (the device keeps RAM for the radio stacks).
+        const size_t first = c->messages.size() > 30 ? c->messages.size() - 30 : 0;
+        lv_obj_t* last = nullptr;
+        for (size_t i = first; i < c->messages.size(); ++i) last = bubble(thread_, c->messages[i], now);
+        if (c->messages.empty()) w::label(thread_, "No messages yet.", theme::kFontSmall);
+        if (last) {
+            lv_obj_update_layout(thread_);
+            lv_obj_scroll_to_view(last, LV_ANIM_OFF);
+        }
+    }
+
+    void refreshThread() {
+        fillThread();
+    }
+
+    lv_obj_t* bubble(lv_obj_t* parent, const Message& msg, int64_t now) {
+        lv_obj_t* line = lv_obj_create(parent);
+        lv_obj_remove_style_all(line);
+        lv_obj_set_size(line, LV_PCT(100), LV_SIZE_CONTENT);
+        lv_obj_set_flex_flow(line, LV_FLEX_FLOW_ROW);
+        lv_obj_set_flex_align(line, msg.outgoing ? LV_FLEX_ALIGN_END : LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START,
+                              LV_FLEX_ALIGN_START);
+        lv_obj_clear_flag(line, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
+
+        lv_obj_t* b = lv_obj_create(line);
+        lv_obj_remove_style_all(b);
+        lv_obj_set_style_border_color(b, theme::ink(), 0);
+        lv_obj_set_style_border_width(b, msg.outgoing ? 2 : 1, 0);
+        lv_obj_set_style_radius(b, 6, 0);
+        lv_obj_set_style_pad_all(b, 4, 0);
+        lv_obj_set_style_pad_row(b, 1, 0);
+        lv_obj_set_flex_flow(b, LV_FLEX_FLOW_COLUMN);
+        lv_obj_set_size(b, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+        lv_obj_clear_flag(b, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
+
+        const std::string body = text::foldForFont(msg.text);
+        std::string meta = text::shortTime(msg.time, now) + " - " + viaText(msg.via);
+        if (msg.outgoing) meta += std::string(" ") + deliveryText(msg.state);
+
+        lv_point_t sz;
+        lv_txt_get_size(&sz, body.c_str(), theme::kFontBody, 0, 0, kBubbleTextW, LV_TEXT_FLAG_NONE);
+        lv_point_t msz;
+        lv_txt_get_size(&msz, meta.c_str(), theme::kFontSmall, 0, 0, kBubbleTextW, LV_TEXT_FLAG_NONE);
+        const lv_coord_t width = std::max(sz.x, msz.x) + 2;
+
+        lv_obj_t* t = lv_label_create(b);
+        lv_obj_remove_style_all(t);
+        lv_label_set_long_mode(t, LV_LABEL_LONG_WRAP);
+        lv_obj_set_width(t, width);
+        lv_label_set_text(t, body.c_str());
+
+        lv_obj_t* mt = lv_label_create(b);
+        lv_obj_remove_style_all(mt);
+        lv_obj_set_style_text_font(mt, theme::kFontSmall, 0);
+        lv_obj_set_width(mt, width);
+        lv_obj_set_style_text_align(mt, msg.outgoing ? LV_TEXT_ALIGN_RIGHT : LV_TEXT_ALIGN_LEFT, 0);
+        lv_label_set_text(mt, meta.c_str());
+        return line;
+    }
+
+    void updateCounter() {
+        if (!counter_ || !compose_) return;
+        const auto len = text::smsLength(lv_textarea_get_text(compose_));
+        if (len.segments <= 1) lv_label_set_text_fmt(counter_, "%d/%d%s", len.units, len.per_segment, len.gsm7 ? "" : " UCS-2");
+        else lv_label_set_text_fmt(counter_, "%d SMS - %d left%s", len.segments, len.left, len.gsm7 ? "" : " - UCS-2");
+    }
+
+    void send() {
+        if (top().kind != kThread || !compose_) return;
+        std::string txt = lv_textarea_get_text(compose_);
+        while (!txt.empty() && (txt.back() == '\n' || txt.back() == ' ')) txt.pop_back();
+        if (txt.empty()) return;
+        const uint32_t conv = top().arg;
+        Conversation* c = shell::model().conversation(conv);
+        if (!c) return;
+        auto doSend = [this, conv, txt] {
+            shell::backend().sendMessage(conv, txt);
+            drafts_.erase(conv);
+            if (compose_) lv_textarea_set_text(compose_, "");
+            updateCounter();
+        };
+        // Several SMS segments cost money: ask before sending three or more.
+        const auto len = text::smsLength(txt);
+        if (c->kind == Kind::Sms && len.segments >= 3) {
+            w::confirm("Send " + std::to_string(len.segments) + " SMS?",
+                       "This message is long and goes out as " + std::to_string(len.segments) + " SMS.", "Send",
+                       doSend);
+            return;
+        }
+        doSend();
+    }
+
+    // ------------------------------------------------------------ new conversation
+    void buildNew(lv_obj_t* pg) {
+        w::header(pg, "New message");
+        body_ = w::scrollBody(pg);
+        w::section(body_, "SMS to a number");
+        lv_obj_t* r = lv_obj_create(body_);
+        lv_obj_remove_style_all(r);
+        lv_obj_set_size(r, LV_PCT(100), LV_SIZE_CONTENT);
+        lv_obj_set_flex_flow(r, LV_FLEX_FLOW_ROW);
+        lv_obj_set_style_pad_hor(r, 4, 0);
+        lv_obj_set_style_pad_column(r, 4, 0);
+        lv_obj_clear_flag(r, LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_t* num = w::textarea(r, "+39 ...", true);
+        lv_textarea_set_accepted_chars(num, "+0123456789 ");
+        lv_obj_set_flex_grow(num, 1);
+        lv_obj_set_width(num, 10);
+        w::button(r, "SMS", [num] {
+            std::string n = lv_textarea_get_text(num);
+            if (n.size() < 3) return;
+            shell::compose(Kind::Sms, n, n);
+        });
+        lv_group_focus_obj(num);
+
+        Model& m = shell::model();
+        w::section(body_, "Contacts");
+        for (const auto& ct : m.contacts) {
+            const Contact c = ct;
+            std::string sub;
+            if (!c.lxmf.empty()) sub += "LXMF";
+            if (!c.phone.empty()) sub += std::string(sub.empty() ? "" : " · ") + "SMS " + c.phone;
+            w::row(body_, c.name, sub, "", [c] {
+                if (!c.lxmf.empty() && !c.phone.empty()) {
+                    w::choose(c.name, {{"LXMF over the mesh", [c] { shell::compose(Kind::Lxmf, c.lxmf, c.name); }},
+                                       {"SMS " + c.phone, [c] { shell::compose(Kind::Sms, c.phone, c.name); }}});
+                } else if (!c.lxmf.empty()) {
+                    shell::compose(Kind::Lxmf, c.lxmf, c.name);
+                } else {
+                    shell::compose(Kind::Sms, c.phone, c.name);
+                }
+            });
+        }
+        w::section(body_, "Heard on the mesh");
+        int n = 0;
+        for (const auto& a : m.mesh.announces) {
+            if (a.propagation_node) continue;
+            const Announce an = a;
+            w::row(body_, an.name.empty() ? text::shortHash(an.hash) : an.name,
+                   text::shortHash(an.hash) + " · " + std::to_string(an.hops) + " hops", "",
+                   [an] { shell::compose(Kind::Lxmf, an.hash, an.name.empty() ? text::shortHash(an.hash) : an.name); });
+            ++n;
+        }
+        if (!n) w::label(body_, "No announces heard yet.", theme::kFontSmall);
+    }
+
+    // ------------------------------------------------------------ conversation info
+    void buildInfo(lv_obj_t* pg, uint32_t conv_id) {
+        Model& m = shell::model();
+        Conversation* c = m.conversation(conv_id);
+        w::header(pg, c ? c->title : "Info");
+        body_ = w::scrollBody(pg);
+        if (!c) return;
+        switch (c->kind) {
+            case Kind::Lxmf:
+                w::section(body_, "LXMF destination");
+                w::label(body_, c->address, theme::kFontSmall);
+                w::label(body_,
+                         "End-to-end encrypted by Reticulum. Sent over LoRa; a propagation node keeps messages "
+                         "while the other side is away.",
+                         theme::kFontSmall);
+                break;
+            case Kind::Sms:
+                w::section(body_, "Phone number");
+                w::label(body_, c->address);
+                w::label(body_, "SMS is not encrypted: the operator can read it.", theme::kFontSmall);
+                w::button(w::buttonRow(body_), LV_SYMBOL_CALL " Call", [n = c->address] { shell::dial(n); });
+                break;
+            case Kind::Bridged: {
+                w::section(body_, std::string(serviceName(c->service)) + " through your gateway");
+                const bool fav = c->favourite;
+                w::valueRow(body_, "Relay over LoRa", fav ? "On" : "Off",
+                            [conv_id, fav] { shell::backend().setFavourite(conv_id, !fav); });
+                w::label(body_,
+                         "On: new messages reach you over the mesh as text (media becomes a placeholder). Off: they "
+                         "wait on the gateway until the next LTE sync.",
+                         theme::kFontSmall);
+                w::label(body_,
+                         "End-to-end encryption ends at your gateway: it decrypts and re-encrypts for LXMF. Your "
+                         "contacts are not told.",
+                         theme::kFontSmall);
+                w::section(body_, "Gateway puppet");
+                w::label(body_, c->address, theme::kFontSmall);
+                break;
+            }
+        }
+    }
+
+    std::map<uint32_t, std::string> drafts_;
+    lv_obj_t* compose_ = nullptr;
+    lv_obj_t* thread_ = nullptr;
+    lv_obj_t* counter_ = nullptr;
+    uint32_t thread_conv_ = 0;
+};
+
+}  // namespace
+
+App* makeMessages() { return new Messages(); }
+
+}  // namespace bothy::ui::apps

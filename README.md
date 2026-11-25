@@ -1,188 +1,44 @@
-<div align="center">
+# Bothy
 
-# [Ratspeak Handheld](https://ratspeak.org/)
+Firmware for the **LilyGO T-Deck Max (H807)**: a Reticulum/LXMF node over LoRa that also works as a phone (SMS and
+voice calls through the SIMCom A7682E modem). The name comes from the Scottish *bothy*, an always-open mountain
+shelter with no electricity, free for anyone passing by.
 
-**Standalone messaging and RNode firmware for Reticulum handhelds.**
+Status: **Phase A** of `docs/10-roadmap.md` (work without hardware). Nothing in this tree runs on a T-Deck Max yet.
 
-[![Status](https://img.shields.io/badge/status-beta-yellow.svg)](#devices)
-[![License](https://img.shields.io/badge/license-Reticulum%20License-blue.svg)](LICENSE)
+## Where things are
 
-[Ratspeak](https://github.com/ratspeak/Ratspeak) |
-[Docs](https://docs.ratspeak.org/docs/hardware/handheld-guide) |
-[Downloads](https://github.com/ratspeak/ratspeak-handheld/releases)
+| Path | What |
+|---|---|
+| `CLAUDE.md` | Working rules for the repo (hardware facts, ground rules, build commands) |
+| `docs/` | Research, decisions and plan. Start with `docs/00-project-brief.md`; decisions in `docs/16-decision-log.md`; plan in `docs/10-roadmap.md` |
+| `src/ui/`, `src/epd/` | Bothy UI and e-paper refresh policy (LVGL/standard C++ only, shared by firmware and simulator) |
+| `sim/` | Desktop simulator (SDL2 + LVGL 8.3.11). See `sim/README.md` |
+| `src/core/`, `src/boards/`, `protocol/`, `launcher/`, `vendor/`, `tools/*.py` | Inherited from ratspeak-handheld (see below) |
+| `scripts/fetch-references.sh` | Clones the upstream repos and datasheets analysed in `docs/` into `references/` (git-ignored) |
 
-</div>
-
----
-
-Send encrypted LXMF messages over LoRa or WiFi, directly from your handheld.
-No account or phone required. Keep contacts, discover peers, and carry your
-conversations with you. LoRa messaging works without an internet connection.
-
-This is the shared home for our handheld firmware, bringing rsDeck, rsPager
-and rsCardputer into one codebase. The protocol core uses rsReticulumLite and
-rsLXMFLite, with device support built around the same messaging services.
-
-## Devices
-
-| Device | Support |
-| --- | --- |
-| LilyGO T-Deck Plus | Standalone and RNode |
-| LilyGO T-Pager (SX1262) | Standalone and RNode |
-| M5Stack Cardputer Adv | Standalone and RNode; Cap LoRa-1262 required for LoRa |
-| Elecrow ThinkNode M9 | Standalone only |
-
-An SD card is optional for normal messaging. Downloads are available for all
-four devices.
-
-The current release is **v2.3.5 beta**. If something isn't working, open an issue
-with your device, firmware version, and the steps to reproduce it.
-
-## Install
-
-Download the `.bin` for your device from [v2.3.5](https://github.com/ratspeak/ratspeak-handheld/releases/tag/v2.3.5):
-
-- **Full** — Standalone and RNode, with a launcher to choose between them at startup.
-- **Standalone** — the on-device messenger, using LoRa or WiFi.
-- **RNode** — use the handheld as a radio for Ratspeak, Sideband, or another
-  Reticulum client over USB or BLE.
-
-Full and RNode images are available for T-Deck, T-Pager and Cardputer. M9 has a
-Standalone image only.
-
-Before a factory install, back up your identity and messages. Follow the
-[installation guide](https://docs.ratspeak.org/docs/hardware/flashing-firmware)
-for backups, matching-layout updates, and the erase steps needed when changing
-firmware layouts.
-
-Files are named by device and mode, such as `tdeck-full.bin`,
-`pager-standalone.bin` and `cardputer-rnode.bin`. Each is a complete image.
-T-Deck, T-Pager and Cardputer also have a `-standalone-launcher.bin` for
-bmorcelli's Launcher.
-
-- **Web flasher:** open the [Ratspeak web flasher](https://ratspeak.org/download.html),
-  select your device, and choose **Flash in browser**. To install a downloaded
-  `.bin`, choose **Flash** under **Build your own** and upload it. Compatible
-  updates keep identity, messages and settings.
-- **esptool:** follow the installation guide to write a complete factory `.bin`
-  at offset `0x0`. Bare app images use a different procedure.
-- **bmorcelli's Launcher:** install the `-standalone-launcher.bin` from the SD
-  card or Launcher's web interface. For RNode, install the `-rnode.bin`.
-
-See the [handheld guide](https://docs.ratspeak.org/docs/hardware/handheld-guide)
-for controls and setup. The installation guide also covers Launcher storage.
-
-## Message history
-
-Internal storage keeps the newest messages. When it runs low, the oldest
-messages are removed across all conversations; messages still being sent and
-drafts are kept. To keep the full history, use an SD card for messages: turn on
-**Settings → Storage → SD Message Store**; Cardputer uses an inserted card
-automatically. **Settings → Storage** shows internal usage and whether history
-is complete on the card or rolling.
-
-## Voice messages
-
-T-Deck, T-Pager, and Cardputer Adv can record and play voice messages up to
-15 seconds long. Open **Voice message** in a conversation, record your clip,
-then preview and send it. Sending returns to the conversation with inline
-playback and delivery status. ThinkNode M9 has no supported audio hardware.
-
-On Pager, move the wheel down from the composer to reach Voice and Send, then
-click to select. Cardputer also opens the recorder with **Ctrl+V**.
-
-Unsent clips are removed when you close the conversation. **Settings → Voice Messages**
-controls playback volume and **Max voice messages** (1–50, default 2) for
-internal storage. Oldest audio is removed first; the message stays in chat.
-SD-card audio is limited by available storage instead of the clip count.
-
-Announce from the handheld before recording to it in the Ratspeak app so the
-app can choose a compatible compact recording. Existing Opus clips cannot be
-played on these handhelds. Live handheld calls and Hub/channel access are not
-available in this release.
-
-## Standalone radio defaults
-
-New or reset radio settings use **Medium Fast**: bandwidth **250 kHz**
-(`250000` Hz), spreading factor **9**, coding rate **4/5** (`5` in RNode
-configuration), TX power **17 dBm**, and preamble **18 symbols**. Existing saved
-settings are retained.
-
-The region selection sets the center frequency separately from the link preset:
-
-| Region | Default center frequency | Frequency in Hz |
-|---|---|---|
-| Americas | 915.000 MHz | `915000000` |
-| Europe (EU868) | **868.000 MHz** | `868000000` |
-| Australia | 915.000 MHz | `915000000` |
-| Asia | 923.000 MHz | `923000000` |
-
-For example, an RNode communicating with a handheld on **Europe + Medium Fast**
-needs `frequency = 868000000`, `bandwidth = 250000`, `spreadingfactor = 9`,
-and `codingrate = 5`. Match any custom settings saved on the handheld instead
-of assuming the defaults. Choosing a region again restores its default frequency;
-changing the link preset does not change frequency. TX power need not match.
-In **RNode mode**, the connected host client controls the radio settings.
-
-Follow your local radio regulations for frequency, transmit power and duty
-cycle. Region and link presets do not limit power or airtime for your region.
-
-## Propagation
-
-In **Settings → Propagation**, turn propagation ON to use an LXMF propagation
-node for store-and-forward messaging. It is OFF by default.
-
-- **Node mode AUTO** selects a usable discovered node, preferring WiFi/TCP when
-  available. The device keeps up to five candidates for each connection family.
-- **Node mode MANUAL** offers address entry or a discovered-node list. The chosen
-  address stays pinned while offline and survives AUTO, OFF and restarts. Use
-  **Choose / replace node** or **Clear manual node** to change it.
-- **Delivery AUTO** tries direct delivery first and falls back after a network
-  failure. **ALWAYS** sends through the selected node on every connection. If
-  that node is unreachable, the message reports **PROP UNAVAILABLE**.
-- **Sync now** retrieves your inbox. Automatic checks run about every five
-  minutes on WiFi/TCP or thirty minutes on LoRa, with a small random delay.
-
-**PROPAGATED** means the relay accepted the transfer; it does not mean the
-recipient has received the message. Messages created with ALWAYS retain that
-policy even if settings change. Turning propagation OFF pauses pending relay
-work. Downloaded messages are saved locally before the node is asked to delete
-them.
-
-Handheld memory and work limits apply. Stamp costs above 20 are refused, and a
-stamp job stops after 30 seconds. An inbox reply that exceeds the supported
-Resource size or uses compression reports **REPLY UNSUPPORTED** and leaves
-messages on the node.
-
-## Build From Source
-
-To build v2.3.5 on Linux or macOS, install Git, Make, Python 3.12 and Arduino CLI
-1.4.1, then:
+## Simulator
 
 ```bash
-git clone --branch v2.3.5 https://github.com/ratspeak/ratspeak-handheld
-cd ratspeak-handheld
-python3 -m venv .venv
-. .venv/bin/activate
-python3 -m pip install -r requirements-build.txt
-make setup DEVICE=tdeck
-make doctor DEVICE=tdeck
-make package DEVICE=tdeck
+cmake -S sim -B sim/build && cmake --build sim/build -j
+./sim/build/bothy_sim            # default PIN 1234
+ctest --test-dir sim/build
 ```
 
-Use `DEVICE=tpager`, `DEVICE=cardputer` or `DEVICE=m9` for the other devices. Packages
-are written to `dist/`. Normal builds use the included Rust libraries; a Rust
-toolchain is not required.
+## Origin and licence
 
-M9 builds Standalone only and does not require Arduino CLI.
+Bothy is a fork of [ratspeak-handheld](https://github.com/ratspeak/ratspeak-handheld) at commit `2e91b8ed`
+(2026-11-21); the upstream history is kept and the remote is called `upstream`. Ratspeak's original README is in
+`README.ratspeak.md`.
 
-## License
+The forked code is under the **Reticulum License** in `LICENSE` (MIT terms plus two conditions: no use in systems
+designed to harm humans, no use in AI/ML training datasets). Keep `LICENSE`, `NOTICE` and
+`THIRD_PARTY_NOTICES.md` in every copy. `NOTICE` explains that rsLXST (voice memos) is non-commercial with no
+derivatives: Bothy rebuilds the Rust protocol core without it and does not use the prebuilt
+`libratspeak_protocol.a` (decision D3 in `docs/16-decision-log.md`).
 
-The standalone firmware, launcher, and tools are licensed under the
-[Reticulum License](LICENSE), Copyright (c) 2026 Ratspeak LLC. The protocol
-core in `protocol/` bundles rsReticulumLite and rsLXMFLite, ports of Mark
-Qvist's Reticulum and LXMF reference implementations that carry his copyright
-under the same license, and voice memos use rsLXST under his separate
-non-commercial LXST license; see [NOTICE](NOTICE). Bundled RNode firmware is a
-separate program and retains its [GPLv3 license](vendor/rnode_firmware/LICENSE).
-See [Third-party notices](THIRD_PARTY_NOTICES.md).
+Bothy is developed with an AI assistant; the human design decisions are recorded in `docs/16-decision-log.md`.
+Bothy is for the owner's private use (D4).
+
+Third-party datasheets, SIMCom manuals and LilyGO product photos are not committed; fetch them with
+`scripts/fetch-references.sh`.
