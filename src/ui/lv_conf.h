@@ -18,10 +18,19 @@
 #define LV_COLOR_CHROMA_KEY lv_color_hex(0x00ff00)
 
 /*-------- Memory --------*/
-/* TODO(device): on the T-Deck Max move the LVGL heap to PSRAM (LV_MEM_CUSTOM + heap_caps_malloc(MALLOC_CAP_SPIRAM))
- * like ratspeak's LvMemory.cpp does; the built-in pool is fine for the simulator and early bring-up. */
+#if defined(ARDUINO)
+/* T-Deck Max: LVGL heap in PSRAM (8 MB QSPI), keeping internal RAM for task stacks and the protocol core.
+ * ratspeak's LvMemory.cpp adds a budget on top; TODO(M2): add one once real screen loads are measured. */
+#define LV_MEM_CUSTOM 1
+#define LV_MEM_CUSTOM_INCLUDE <esp_heap_caps.h>
+#define LV_MEM_CUSTOM_ALLOC(size) heap_caps_malloc(size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT)
+#define LV_MEM_CUSTOM_FREE heap_caps_free
+#define LV_MEM_CUSTOM_REALLOC(p, size) heap_caps_realloc(p, size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT)
+#else
+/* Simulator: LVGL's built-in pool. */
 #define LV_MEM_CUSTOM 0
 #define LV_MEM_SIZE (128U * 1024U)
+#endif
 
 /*-------- HAL --------*/
 /* LVGL renders at most every LV_DISP_DEF_REFR_PERIOD ms. The e-paper refresh policy (src/epd/) batches the

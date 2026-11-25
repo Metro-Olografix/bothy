@@ -18,6 +18,12 @@ if(BOTHY_TARGET STREQUAL "tdeckmax")
   file(GLOB_RECURSE bothy_sources
        ${src}/boards/tdeckmax/*.cpp
        ${src}/core/*.cpp ${src}/core/*.c)
+  # Bothy UI and e-paper policy, shared with the simulator: same (non-recursive) globs as sim/CMakeLists.txt, so
+  # ratspeak's own src/ui/lvgl and src/ui/canvas stay out.
+  file(GLOB bothy_ui_sources
+       ${src}/ui/*.cpp ${src}/ui/apps/*.cpp ${src}/ui/assets/*.c
+       ${src}/epd/*.cpp)
+  list(APPEND bothy_sources ${bothy_ui_sources})
   # Left out of the Bothy build:
   #  - core/voice: voice memos need rsLXST, which is not built (D3); the C header still declares its functions.
   #  - core/runtime/LvglApplication.cpp and core/input/HotkeyManager.cpp: ratspeak's own UI glue and its Ctrl-key
@@ -29,7 +35,7 @@ if(BOTHY_TARGET STREQUAL "tdeckmax")
   list(FILTER bothy_sources EXCLUDE REGEX "/core/compat/")
   list(FILTER bothy_sources EXCLUDE REGEX "/core/input/HotkeyManager\\.cpp$")
   list(FILTER bothy_sources EXCLUDE REGEX "/core/runtime/LvglApplication\\.cpp$")
-  set(bothy_includes "${src}/boards/tdeckmax" "${src}/core" "${src}/.." "${src}")
+  set(bothy_includes "${src}/boards/tdeckmax" "${src}/core" "${src}/.." "${src}" "${src}/ui" "${src}/epd")
 else()
   message(FATAL_ERROR "Unknown BOTHY_TARGET '${BOTHY_TARGET}'")
 endif()
