@@ -57,6 +57,15 @@
   https://www.tim.it/assistenza/info-consumatori/news/2021/dismissione-rete-3g
 - Iliad M2M VoLTE report: https://forums.quectel.com/t/eg915u-eu-voice-calls-failing-with-iliad-italy-m2m-sim-works-only-with-standard-pdp-fails-with-quectel-stack/55341
 
+## Cell broadcast / public warnings (consulted 2026-11-25, for D19)
+
+- 3GPP TS 23.041 V18.2.0 (ETSI TS 123 041 V18.2.0, 2023-10), §9.4.1.2 page format, §9.4.1.2.2 Message Identifier
+  table: https://etsi.org/deliver/etsi_TS/123000_123099/123041/18.02.00_60/ts_123041v180200p.pdf
+- ETSI TS 102 900 V1.3.1 (2019-02), EU-ALERT using the Cell Broadcast Service, §5.1 languages, §5.2.1 Table 1:
+  https://www.etsi.org/deliver/etsi_ts/102900_102999/102900/01.03.01_60/ts_102900v010301p.pdf
+- IT-alert, how it works: https://www.it-alert.it/en/how-it-works/ (no message identifiers published there)
+Local copies only under `.pio/etsi/` (not committed).
+
 ## Licenses to respect
 
 | Code | License |
