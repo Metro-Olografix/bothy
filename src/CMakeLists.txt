@@ -21,5 +21,10 @@ else()
 endif()
 
 idf_component_register(SRCS ${bothy_sources}
-                       INCLUDE_DIRS "."
+                       INCLUDE_DIRS "." "${CMAKE_CURRENT_LIST_DIR}/../protocol/include"
                        PRIV_REQUIRES framework-arduinoespressif32)
+
+# Rust protocol core built by protocol/build-xtensa-bothy.sh without rsLXST (roadmap A3, D3).
+# Never link ratspeak's own prebuilt archives: they contain LXST code.
+target_link_libraries(${COMPONENT_LIB} PRIVATE
+    "${CMAKE_CURRENT_LIST_DIR}/../protocol/prebuilt/bothy-xtensa-esp32s3/small/libratspeak_protocol.a")

@@ -90,8 +90,12 @@ for the area you are touching. Upstream code and datasheets are fetched with `sc
   components are trimmed with `custom_component_remove`; `dependencies.lock` is committed.
 - Env name `tdeckmax`. Typical: `pio run -e tdeckmax`, `pio run -e tdeckmax -t upload`, `pio device monitor -b 115200`.
 - If upload fails: download mode = hold BOOT, tap RST (back of the device), release BOOT.
-- Do **not** use ratspeak's prebuilt `libratspeak_protocol.a`: it contains rsLXST code (verified 2026-11-25). Build the
-  core with `protocol/build-xtensa.sh` (pinned esp-rs Xtensa toolchain) without LXST, record our hashes in `PROVENANCE.txt`.
+- Do **not** use ratspeak's prebuilt `libratspeak_protocol.a`: it contains rsLXST code (verified 2026-11-25; removed from
+  the tree). Bothy's core: `scripts/fetch-core-sources.sh` (sources into `third_party/`, pinned, no rsLXST), then
+  `protocol/build-xtensa-bothy.sh` (esp toolchain 1.95.0.0 from espup, SMALL profile, reproducible) →
+  `protocol/prebuilt/bothy-xtensa-esp32s3/`, hashes in its `PROVENANCE.txt`. `src/CMakeLists.txt` links it.
+  Host tests of the core: `cd protocol && cargo +system test` (rustup is installed with Fedora's Rust linked as
+  `system`; the crate's `rust-toolchain.toml` asks for 1.87.0, which is not installed).
 - Keep small single-purpose PlatformIO test envs (`test_xl9555`, `test_epd`, `test_lora`, `test_modem`, …) for bring-up
   and regression on hardware; host-side unit tests where the code allows.
 - **UI without hardware**: desktop simulator in `sim/` (SDL2 + LVGL 8.3.11, emulated 1-bit e-paper with refresh
