@@ -16,7 +16,6 @@
 #include "FakeBackend.h"
 #include "FakeBoot.h"
 #include "Shell.h"
-#include "Features.h"
 #include "Theme.h"
 #include "lvgl.h"
 
@@ -82,7 +81,7 @@ void usage() {
         "  --locked             start on the lock screen (the device starts unlocked, D13)\n"
         "  --no-lock            never auto-lock\n"
         "  --pin DIGITS         lock-screen PIN (default 1234)\n"
-        "  --fresh              first-boot state: no conversations, contacts, notes or gateway\n"
+        "  --fresh              first-boot state: no conversations, contacts or call log\n"
         "  --event MS:NAME[=ARG]  run an event MS ms after the shell starts (repeatable). NAME is one of\n"
         "                       %s,\n"
         "                       tap=X,Y  type=TEXT  key=enter|esc|tab|up|down|left|right|bksp|mic\n"
@@ -91,8 +90,8 @@ void usage() {
         "Keys: F1/F2/F3 touch keys heart / circle / send (back / face<->apps / main action), F5 reboot,\n"
         "      F6 refresh-area overlay,\n"
         "      F7 full refresh, F8 screenshot, F9 lock, Ctrl+Q quit.\n"
-        "      Ctrl+1 SMS in, Ctrl+2 call in, Ctrl+3 LXMF in, Ctrl+4 bridged in, Ctrl+5 remote hang-up,\n"
-        "      Ctrl+6 announce heard, Ctrl+7 battery 8%%, Ctrl+8 pull/insert SIM+SD tray, Ctrl+9 GNSS fix.\n"
+        "      Ctrl+1 SMS in, Ctrl+2 call in, Ctrl+3 LXMF in, Ctrl+4 voice note in, Ctrl+5 remote hang-up,\n"
+        "      Ctrl+6 announce heard, Ctrl+7 battery 8%%, Ctrl+8 pull/insert SIM+SD tray, Ctrl+9 public warning.\n"
         "      Up/Down and Tab move the keyboard focus; Esc goes back; typed text goes to the focused field.\n",
         FakeBoot::stageKeys().c_str(), FakeBackend::injectHelp());
 }
@@ -478,8 +477,8 @@ int main(int argc, char** argv) {
                         const bool ctrl = e.key.keysym.mod & KMOD_CTRL;
                         if (k == SDLK_q && ctrl) quit = true;
                         else if (ctrl && k >= SDLK_1 && k <= SDLK_9) {
-                            static const char* const kEv[] = {"sms",  "call",    "lxmf", "bridged", "hangup",
-                                                              "announce", "battery", "tray", "gnss"};
+                            static const char* const kEv[] = {"sms",  "call",    "lxmf", "memo", "hangup",
+                                                              "announce", "battery", "tray", "alert"};
                             runEvent({g.now, kEv[k - SDLK_1], k == SDLK_7 ? "8" : ""});
                         } else if (k == SDLK_F4) sendKey(bothy::ui::shell::kKeyMic);  // keyboard mic key (D21)
                         else if (k == SDLK_F1) bothy::ui::shell::touchKey(TouchKey::Left);

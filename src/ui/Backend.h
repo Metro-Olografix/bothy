@@ -1,6 +1,6 @@
 // Backend — the boundary between the portable UI and the services that do the work.
 //
-// The firmware implements it on top of the modem task, the Reticulum/LXMF core, GNSS and the power manager; the
+// The firmware implements it on top of the modem task, the Reticulum/LXMF core and the power manager; the
 // simulator implements it with FakeBackend (sim/FakeBackend.*). Standard C++ only.
 //
 // Contract: every method is called from the UI task. The backend may change the Model only inside these calls
@@ -24,7 +24,7 @@ struct Change {
         Message,      // a message was added or changed its state
         Call,         // model.call
         CallLog,
-        Settings,     // the backend adjusted settings (e.g. modem kill switch forced data off)
+        Settings,     // the backend adjusted settings
         Warning,      // a public warning arrived (model.warnings, D19)
         Memo,         // model.memo changed (recording / playback of a voice note, D21)
     };
@@ -44,7 +44,7 @@ public:
     virtual void load(model::Model& m) = 0;
     // Apply pending results from the service tasks to `m`; append what changed.
     virtual void poll(model::Model& m, uint32_t now_ms, std::vector<Change>& out) = 0;
-    // Wall clock in unix seconds, 0 if unknown. Source: GNSS, then network; never NITZ alone (docs/13 §10).
+    // Wall clock in unix seconds, 0 if unknown. Source: network time (D17), later GNSS when it has a fix.
     virtual int64_t now() = 0;
 
     // ---- security (docs/13 §6, §10)
@@ -57,7 +57,6 @@ public:
     virtual uint32_t openConversation(model::Kind kind, const std::string& address, const std::string& title) = 0;
     virtual void sendMessage(uint32_t conv, const std::string& text) = 0;  // SMS: the tap on Send is the confirmation
     virtual void markRead(uint32_t conv) = 0;
-    virtual void setFavourite(uint32_t conv, bool fav) = 0;
 
     // ---- calls (speakerphone only, docs/00)
     virtual void dial(const std::string& number) = 0;
@@ -76,16 +75,13 @@ public:
     // ---- public warnings (cell broadcast, D19)
     virtual void acknowledgeWarning(uint32_t id) = 0;
 
-    // ---- data and mesh
-    virtual void syncNow() = 0;  // LTE/Wi-Fi sync: gateway full sync, propagation node over TCP (proposed, M6/M7)
+    // ---- mesh
     virtual void announce() = 0;
     virtual void syncPropagation() = 0;  // over whatever link Reticulum has (LoRa first)
 
     // ---- persistence
-    virtual void saveSettings(const model::Settings& s) = 0;  // applies them too (power rails, modem, data)
+    virtual void saveSettings(const model::Settings& s) = 0;  // applies them too (power rails, modem)
     virtual void saveContact(const model::Contact& c) = 0;
-    virtual void saveNote(const model::Note& n) = 0;
-    virtual void deleteNote(uint32_t id) = 0;
 
     // ---- feedback
     virtual void alert(Alert a) = 0;  // haptics/beep; ringing is the modem task's job

@@ -1,12 +1,12 @@
-// FakeBackend — stands in for the modem task, the Reticulum/LXMF core, GNSS, the gateway and the power manager, so
-// every screen in src/ui can be exercised on the desktop.
+// FakeBackend — stands in for the modem task, the Reticulum/LXMF core, the voice-note pipeline and the power manager,
+// so every screen in src/ui can be exercised on the desktop. It simulates only features that are implemented below
+// the UI (docs/10); deferred scope (LTE data, Wi-Fi, gateway) and features with nothing behind them (notes, GNSS) are
+// not simulated.
 //
 // Behaviour is scripted and deterministic (no randomness), with timings that only aim to feel plausible. Nothing
 // here is a measurement; see docs/09 for what still has to be verified on hardware.
 //  - "Base camp" is an echo bot: every LXMF message sent to it is answered after a few seconds.
 //  - A message whose text contains "fail" fails.
-//  - Mobile data follows docs/14 §3: off → attaching → up → (suspended during a call) → off.
-//  - Bridged chats that are not LoRa favourites wait on the "gateway" until an LTE/Wi-Fi sync (docs/15 §5).
 #pragma once
 
 #include <cstdint>
@@ -25,7 +25,7 @@ public:
     };
     struct Config {
         std::string pin = "1234";
-        bool seed = true;  // false = first-boot state: no conversations, contacts, notes or gateway
+        bool seed = true;  // false = first-boot state: no conversations, contacts or call log
     };
 
     FakeBackend(const Config& cfg, const Boot& boot) : cfg_(cfg), boot_(boot) {}
@@ -43,7 +43,6 @@ public:
     uint32_t openConversation(bothy::model::Kind kind, const std::string& address, const std::string& title) override;
     void sendMessage(uint32_t conv, const std::string& text) override;
     void markRead(uint32_t conv) override;
-    void setFavourite(uint32_t conv, bool fav) override;
     void dial(const std::string& number) override;
     void answer() override;
     void hangUp() override;
@@ -55,13 +54,10 @@ public:
     void startMemo(uint32_t conv) override;
     void stopMemo(bool send) override;
     void playMemo(uint32_t conv, uint32_t msg) override;
-    void syncNow() override;
     void announce() override;
     void syncPropagation() override;
     void saveSettings(const bothy::model::Settings& s) override;
     void saveContact(const bothy::model::Contact& c) override;
-    void saveNote(const bothy::model::Note& n) override;
-    void deleteNote(uint32_t id) override;
     void alert(bothy::ui::Alert a) override;
     void setFrontlight(uint8_t level) override;
 
@@ -82,10 +78,6 @@ private:
     std::string nameForNumber(const std::string& number) const;
     void endCall(bool missed);
     void modemOn();
-    void dataUp(std::function<void()> then);
-    void dataDown();
-    void gatewaySync();
-    bool ipUp() const;
 
     Config cfg_;
     Boot boot_;
@@ -101,11 +93,8 @@ private:
     bool call_answered_ = false;
     int64_t call_started_ = 0;
     bothy::model::CallDir call_dir_ = bothy::model::CallDir::Outgoing;
-    bool data_busy_ = false;
-    std::vector<std::pair<uint32_t, std::string>> gateway_held_;  // bridged messages waiting for a sync
     uint32_t last_drain_ms_ = 0;
     uint32_t last_announce_ms_ = 0;
-    uint32_t last_auto_sync_ms_ = 0;
     int rot_ = 0;  // rotates injected texts
     bool tray_out_ = false;
     bool pn_delivered_ = false;

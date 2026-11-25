@@ -1,7 +1,5 @@
 #include "Shell.h"
 
-#include "Features.h"
-
 #include <cctype>
 #include <cstdio>
 #include <ctime>
@@ -182,16 +180,8 @@ void updateBar() {
     lv_label_set_text(s.bar_time, clockText().c_str());
 
     std::string r;
-    if (st.gnss != GnssState::Off) r += LV_SYMBOL_GPS " ";
-    if (st.wifi_connected) r += LV_SYMBOL_WIFI " ";
     if (!st.lora_ok) r += "no LoRa ";
     else if (!set.lora_tx) r += "LoRa RX ";
-    switch (st.data) {
-        case DataState::Off: break;
-        case DataState::Attaching: r += "data.. "; break;
-        case DataState::Up: r += "data "; break;
-        case DataState::Suspended: r += "data|| "; break;
-    }
     bool show_sig = false;
     switch (st.modem) {
         case ModemState::Off: r += "cell off"; break;
@@ -276,37 +266,16 @@ void showToast(const std::string& title, const std::string& body, uint32_t conv)
     s.toast_until = s.now_ms + kToastMs;
 }
 
-// ---------------------------------------------------------------- sync (menu, Settings, Messages)
+// ---------------------------------------------------------------- sync (menu, Messages)
 
+// A sync asks the propagation node for waiting messages over LoRa (there is no IP link, D1).
 void syncRequest() {
-    Model& m = s.m;
-#if !BOTHY_FEATURE_LTE_DATA
-    // LTE data is deferred (D1): a sync asks the propagation node for waiting messages over LoRa.
-    if (!m.status.lora_ok) {
+    if (!s.m.status.lora_ok) {
         showToast(LV_SYMBOL_REFRESH " Cannot sync", "The mesh radio is not running", 0);
         return;
     }
     s.be->syncPropagation();
     showToast(LV_SYMBOL_REFRESH " Syncing", "Propagation node over LoRa", 0);
-    return;
-#endif
-    if (!m.status.wifi_connected && m.status.modem != ModemState::Idle) {
-        showToast(LV_SYMBOL_REFRESH " Cannot sync", "No mobile network and no Wi-Fi", 0);
-        return;
-    }
-    if (m.settings.data_mode == DataMode::Off && !m.status.wifi_connected) {
-        w::confirm("Mobile data is off",
-                   "A sync needs the internet link. Turn mobile data on for syncs you ask for? It stays off the rest "
-                   "of the time.",
-                   "Turn on", [] {
-                       s.m.settings.data_mode = DataMode::OnDemand;
-                       settingsChanged();
-                       s.be->syncNow();
-                   });
-        return;
-    }
-    s.be->syncNow();
-    showToast(LV_SYMBOL_REFRESH " Syncing", m.status.wifi_connected ? "Over Wi-Fi" : "Mobile data on for this sync", 0);
 }
 
 // ---------------------------------------------------------------- face (home screen)
@@ -380,10 +349,6 @@ void buildStatusRow(lv_obj_t* parent) {
     }
     if (!st.lora_ok) indicator(left, LV_SYMBOL_SHUFFLE " off");
     else indicator(left, m.settings.lora_tx ? LV_SYMBOL_SHUFFLE : LV_SYMBOL_SHUFFLE " RX");
-    if (st.data == DataState::Up || st.data == DataState::Suspended) indicator(left, "data");
-    else if (st.data == DataState::Attaching) indicator(left, "data..");
-    if (st.wifi_connected) indicator(left, LV_SYMBOL_WIFI);
-    if (st.gnss != GnssState::Off) indicator(left, LV_SYMBOL_GPS);
     if (!st.storage_ok) indicator(left, LV_SYMBOL_SD_CARD "!");  // messages are not being saved
 
     const int p = st.battery_pct;
@@ -582,7 +547,6 @@ void buildCall() {
     std::string audio = LV_SYMBOL_VOLUME_MAX " Speakerphone · vol " + std::to_string(call.volume);
     if (call.muted) audio += " · muted";
     center(c, audio, theme::kFontSmall);
-    if (s.m.status.data == DataState::Suspended) center(c, "Mobile data paused during the call", theme::kFontSmall);
 
     if (call.state == CallState::Incoming) {
         center(c, " ", theme::kFontBody);

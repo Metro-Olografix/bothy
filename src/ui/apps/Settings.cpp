@@ -1,6 +1,5 @@
-// Settings. LTE data, Wi-Fi and the messenger gateway (docs/14, docs/15) were deferred by the owner (D1): their pages
-// only exist with BOTHY_FEATURE_LTE_DATA / BOTHY_FEATURE_GATEWAY (Features.h), and are marked "proposed" there.
-#include "../Features.h"
+// Settings: mobile network (calls, SMS), mesh radio, privacy, security, display. LTE data, Wi-Fi and the messenger
+// gateway were deferred (D1) and are not part of the UI.
 #include "../Shell.h"
 #include "../Text.h"
 #include "../Theme.h"
@@ -13,18 +12,9 @@ namespace {
 
 using namespace bothy::model;
 
-enum PageKind { kRoot, kNetwork, kApn, kWifi, kRadio, kName, kGateway, kPrivacy, kSecurity, kDisplay, kAbout };
+enum PageKind { kRoot, kNetwork, kRadio, kName, kPrivacy, kSecurity, kDisplay, kAbout };
 
 const char* onOff(bool b) { return b ? "On" : "Off"; }
-
-const char* dataModeText(DataMode d) {
-    switch (d) {
-        case DataMode::Off: return "Off";
-        case DataMode::OnDemand: return "On demand";
-        case DataMode::StayOnline: return "Stay online";
-    }
-    return "";
-}
 
 const char* previewText(LockPreview p) {
     switch (p) {
@@ -55,7 +45,7 @@ public:
     void onChange(const Change& c) override {
         if (!isOpen()) return;
         const int k = top().kind;
-        if (k == kApn || k == kName) return;  // do not rebuild under the text field being edited
+        if (k == kName) return;  // do not rebuild under the text field being edited
         if (c.what == Change::Settings || c.what == Change::Status || c.what == Change::Conversations) invalidate();
     }
 
@@ -66,15 +56,10 @@ protected:
         switch (p.kind) {
             case kRoot: buildRoot(pg); break;
             case kNetwork: buildNetwork(pg); break;
-            case kApn: buildText(pg, "APN", cfg().apn, "e.g. from your operator", [](const std::string& v) {
-                cfg().apn = v;
-            }); break;
-            case kWifi: buildWifi(pg); break;
             case kRadio: buildRadio(pg); break;
             case kName: buildText(pg, "Display name", cfg().display_name, "Shown in your announces",
                                   [](const std::string& v) { cfg().display_name = v.empty() ? "Bothy" : v; });
                 break;
-            case kGateway: buildGateway(pg); break;
             case kPrivacy: buildPrivacy(pg); break;
             case kSecurity: buildSecurity(pg); break;
             case kDisplay: buildDisplay(pg); break;
@@ -114,16 +99,8 @@ private:
             int page;
         };
         const Item items[] = {
-#if BOTHY_FEATURE_LTE_DATA
-            {"Mobile network", modemText(m.status) + " · data " + dataModeText(cfg().data_mode), kNetwork},
-            {"Wi-Fi", std::string("proposed · ") + onOff(cfg().wifi), kWifi},
-#else
             {"Mobile network", modemText(m.status), kNetwork},
-#endif
             {"Mesh radio", std::string("LoRa ") + (cfg().lora_tx ? "RX/TX" : "RX only") + " · " + cfg().display_name, kRadio},
-#if BOTHY_FEATURE_GATEWAY
-            {"Messenger gateway", std::string("proposed · ") + (cfg().gateway_accepted ? "set up" : "not set up"), kGateway},
-#endif
             {"Privacy", "radios, mic, home screen", kPrivacy},
             {"Security", "auto-lock " + autoLockText(cfg().auto_lock_s), kSecurity},
             {"Display", "light, message banners", kDisplay},
@@ -142,42 +119,7 @@ private:
         const Status& st = shell::model().status;
         info(body_, "Operator", modemText(st));
         option(body_, "Modem", cfg().modem_power ? "On" : "Off", [] { toggleModem(); });
-#if !BOTHY_FEATURE_LTE_DATA
-        note(body_, "Calls and SMS. Mobile data is not part of Bothy for now.");
-        return;
-#endif
-
-        w::section(body_, "Mobile data (proposed, M6)");
-        option(body_, "Mobile data", dataModeText(cfg().data_mode), [] {
-            w::choose("Mobile data",
-                      {{"Off", [] { cfg().data_mode = DataMode::Off; changed(); }},
-                       {"On demand", [] { cfg().data_mode = DataMode::OnDemand; changed(); }},
-                       {"Stay online", [] {
-                            w::confirm("Stay online?",
-                                       "An open data link keeps the modem awake. The battery lasts much less, often "
-                                       "hours instead of days. Messages still reach you over LoRa and SMS without it.",
-                                       "Stay online", [] {
-                                           cfg().data_mode = DataMode::StayOnline;
-                                           changed();
-                                       });
-                        }}});
-        });
-        const uint16_t every = cfg().sync_every_min;
-        option(body_, "Sync every", every ? std::to_string(every) + " min" : "Manual", [] {
-            w::choose("Sync every", {{"Manual", [] { cfg().sync_every_min = 0; changed(); }},
-                                     {"15 min", [] { cfg().sync_every_min = 15; changed(); }},
-                                     {"30 min", [] { cfg().sync_every_min = 30; changed(); }},
-                                     {"60 min", [] { cfg().sync_every_min = 60; changed(); }}});
-        });
-        option(body_, "APN", cfg().apn.empty() ? "not set" : cfg().apn, [this] { push(kApn); });
-        option(body_, "Reticulum over LTE", onOff(cfg().reticulum_over_lte), [] {
-            cfg().reticulum_over_lte = !cfg().reticulum_over_lte;
-            changed();
-        });
-        note(body_,
-             "Data stays off unless you sync, or choose Stay online. The status bar shows \"data\" while the link is "
-             "up. Traffic is encrypted on Bothy itself, never by the modem.");
-        w::button(w::buttonRow(body_), LV_SYMBOL_REFRESH " Sync now", [] { shell::sync(); }, true);
+        note(body_, "Calls and SMS. Bothy has no mobile data (D1).");
     }
 
     static void toggleModem() {
@@ -193,7 +135,7 @@ private:
         }
     }
 
-    // ------------------------------------------------------------ text field page (APN, display name)
+    // ------------------------------------------------------------ text field page (display name)
     using Setter = void (*)(const std::string&);
     void buildText(lv_obj_t* pg, const char* title, const std::string& value, const char* hint, Setter set) {
         setter_ = set;
@@ -212,20 +154,6 @@ private:
         field_ = nullptr;
         changed();
         onBack();
-    }
-
-    // ------------------------------------------------------------ Wi-Fi
-    void buildWifi(lv_obj_t* pg) {
-        w::header(pg, "Wi-Fi");
-        body_ = w::scrollBody(pg);
-        option(body_, "Wi-Fi", onOff(cfg().wifi), [] {
-            cfg().wifi = !cfg().wifi;
-            changed();
-        });
-        info(body_, "Status", shell::model().status.wifi_connected ? "connected" : cfg().wifi ? "searching" : "off");
-        note(body_,
-             "Proposed: Wi-Fi is a cheaper link than LTE for syncs at home. Whether it is built into the firmware at "
-             "all is still an open decision.");
     }
 
     // ------------------------------------------------------------ mesh radio
@@ -255,78 +183,14 @@ private:
              "on the mesh. They are not changed from here.");
     }
 
-    // ------------------------------------------------------------ gateway
-    void buildGateway(lv_obj_t* pg) {
-        w::header(pg, "Messenger gateway");
-        body_ = w::scrollBody(pg);
-        if (!cfg().gateway_accepted) {
-            note(body_,
-                 "Proposed. Telegram, Signal and WhatsApp cannot run on Bothy. A gateway you run at home logs into "
-                 "them and relays your chats to Bothy over LXMF: over LoRa for chats you pick, over LTE for the rest.");
-            w::button(w::buttonRow(body_), "What it costs", [] {
-                w::confirm("Before you set it up",
-                           "End-to-end encryption ends at your gateway: it holds the keys of every bridged account. "
-                           "WhatsApp may ban accounts that use unofficial clients. Signal and WhatsApp still need your "
-                           "phone as the primary device.",
-                           "I accept", [] {
-                               cfg().gateway_accepted = true;
-                               changed();
-                           });
-            }, true);
-            return;
-        }
-        w::section(body_, "Services");
-        option(body_, "Telegram", onOff(cfg().bridge_telegram), [] {
-            cfg().bridge_telegram = !cfg().bridge_telegram;
-            changed();
-        });
-        option(body_, "Signal", onOff(cfg().bridge_signal), [] {
-            cfg().bridge_signal = !cfg().bridge_signal;
-            changed();
-        });
-        option(body_, "WhatsApp", onOff(cfg().bridge_whatsapp), [] {
-            if (cfg().bridge_whatsapp) {
-                cfg().bridge_whatsapp = false;
-                changed();
-                return;
-            }
-            w::confirm("Bridge WhatsApp?",
-                       "WhatsApp treats unofficial clients as a terms-of-service violation; the account can be logged "
-                       "out or banned.",
-                       "Bridge it", [] {
-                           cfg().bridge_whatsapp = true;
-                           changed();
-                       });
-        });
-
-        w::section(body_, "Relay over LoRa (favourites)");
-        int n = 0;
-        for (const auto& c : shell::model().conversations) {
-            if (c.kind != Kind::Bridged) continue;
-            const uint32_t id = c.id;
-            const bool fav = c.favourite;
-            option(body_, std::string(serviceTag(c.service)) + " · " + c.title, fav ? "LoRa" : "LTE only",
-                   [id, fav] { shell::backend().setFavourite(id, !fav); });
-            ++n;
-        }
-        if (!n) note(body_, "No bridged chats yet: they appear after the first sync.");
-        note(body_,
-             "LoRa airtime is shared with the whole mesh: only favourites come over LoRa, as text. Media and other "
-             "chats wait for an LTE sync.");
-    }
-
     // ------------------------------------------------------------ privacy
     void buildPrivacy(lv_obj_t* pg) {
         w::header(pg, "Privacy");
         body_ = w::scrollBody(pg);
         w::section(body_, "Radios");
-        option(body_, "Modem (calls, SMS, data)", cfg().modem_power ? "On" : "Off", [] { toggleModem(); });
+        option(body_, "Modem (calls, SMS)", cfg().modem_power ? "On" : "Off", [] { toggleModem(); });
         option(body_, "LoRa transmit", cfg().lora_tx ? "On" : "RX only", [] {
             cfg().lora_tx = !cfg().lora_tx;
-            changed();
-        });
-        option(body_, "GNSS", onOff(cfg().gnss_power), [] {
-            cfg().gnss_power = !cfg().gnss_power;
             changed();
         });
         option(body_, "Microphone", onOff(cfg().mic), [] {

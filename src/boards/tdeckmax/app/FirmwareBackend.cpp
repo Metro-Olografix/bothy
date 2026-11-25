@@ -23,7 +23,6 @@ void FirmwareBackend::load(model::Model& m) {
     m.status.storage_ok = false;          // microSD not mounted yet (M0)
     m.status.lora_ok = false;             // SX1262 not started yet (M1)
     m.status.modem = model::ModemState::Off;  // modem task comes in M3
-    m.status.gnss = model::GnssState::Off;
     m.status.battery_pct = -1;            // BQ27220 not read yet (M0)
     // LoRa parameters of BoardConfig.h (owner decisions D9/D16).
     char summary[64];
@@ -51,7 +50,6 @@ uint32_t FirmwareBackend::openConversation(model::Kind, const std::string&, cons
 }
 void FirmwareBackend::sendMessage(uint32_t, const std::string&) { stub("lxmf", "sendMessage"); }
 void FirmwareBackend::markRead(uint32_t) { stub("lxmf", "markRead"); }
-void FirmwareBackend::setFavourite(uint32_t, bool) { stub("lxmf", "setFavourite"); }
 
 void FirmwareBackend::dial(const std::string&) { stub("modem", "dial"); }
 void FirmwareBackend::answer() { stub("modem", "answer"); }
@@ -66,14 +64,11 @@ void FirmwareBackend::startMemo(uint32_t) { stub("memo", "startMemo"); }
 void FirmwareBackend::stopMemo(bool) { stub("memo", "stopMemo"); }
 void FirmwareBackend::playMemo(uint32_t, uint32_t) { stub("memo", "playMemo"); }
 
-void FirmwareBackend::syncNow() { stub("net", "syncNow (LTE data deferred, D1)"); }
 void FirmwareBackend::announce() { stub("rns", "announce"); }
 void FirmwareBackend::syncPropagation() { stub("rns", "syncPropagation"); }
 
 void FirmwareBackend::saveSettings(const model::Settings&) { stub("cfg", "saveSettings"); }
 void FirmwareBackend::saveContact(const model::Contact&) { stub("cfg", "saveContact"); }
-void FirmwareBackend::saveNote(const model::Note&) { stub("cfg", "saveNote"); }
-void FirmwareBackend::deleteNote(uint32_t) { stub("cfg", "deleteNote"); }
 
 void FirmwareBackend::alert(ui::Alert) { stub("pwr", "alert (haptics)"); }
 // Front light PWM on GPIO41 (BoardConfig.h EPD_FRONTLIGHT_PWM). Levels 0..3 from Settings > Display; the duty

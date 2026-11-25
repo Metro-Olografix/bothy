@@ -1,6 +1,4 @@
-// Messages: one list for LXMF peers, SMS threads and chats bridged by the owner's gateway (docs/15 §4: "each
-// external chat looks like one more conversation in the message list").
-#include "../Features.h"
+// Messages: one list for LXMF peers and SMS threads; LXMF threads also carry voice notes (D21).
 #include <algorithm>
 #include <cstdio>
 #include <map>
@@ -36,8 +34,6 @@ const char* deliveryText(Delivery d) {
 const char* viaText(Via v) {
     switch (v) {
         case Via::LoRa: return "LoRa";
-        case Via::Lte: return "LTE";
-        case Via::Wifi: return "Wi-Fi";
         case Via::Cellular: return "SMS";
         case Via::Propagation: return "PN";
     }
@@ -48,16 +44,11 @@ int64_t lastTime(const Conversation& c) { return c.messages.empty() ? 0 : c.mess
 
 // How this conversation reaches the other side right now, in a few words.
 std::string linkLine(const Conversation& c, const Model& m) {
-    const bool ip = m.status.data == DataState::Up || m.status.wifi_connected;
     switch (c.kind) {
         case Kind::Lxmf:
-            return "LXMF " + text::shortHash(c.address) + " · " +
-                   (!m.settings.lora_tx ? "LoRa RX only: sends wait" : ip && m.mesh.tcp_up ? "LoRa / TCP" : "LoRa");
+            return "LXMF " + text::shortHash(c.address) + " · " + (!m.settings.lora_tx ? "LoRa RX only: sends wait" : "LoRa");
         case Kind::Sms:
             return "SMS " + c.address + (m.status.modem == ModemState::Idle ? "" : " · modem " + modemText(m.status));
-        case Kind::Bridged:
-            return std::string(serviceName(c.service)) + " via gateway · " +
-                   (c.favourite ? "LoRa, text only" : ip ? "LTE" : "next LTE sync");
     }
     return "";
 }
@@ -200,18 +191,12 @@ private:
             lv_obj_t* top_line = lv_obj_get_child(r, 0);
             lv_obj_t* t = w::tag(top_line, kindTag(*c));
             lv_obj_move_to_index(t, 0);
-            if (c->kind == Kind::Bridged && c->favourite) lv_obj_move_to_index(w::tag(top_line, "LoRa"), 1);
             if (c->unread) {
                 lv_obj_t* u = w::tag(top_line, (std::to_string(c->unread) + " new").c_str());
                 lv_obj_move_to_index(u, lv_obj_get_child_cnt(top_line) - 2);
             }
         }
         if (convs.empty()) w::label(body_, "No conversations yet. Tap + New.", theme::kFontSmall);
-#if BOTHY_FEATURE_GATEWAY
-        if (m.settings.gateway_accepted)
-            w::row(body_, LV_SYMBOL_REFRESH "  Sync bridged chats", "Fetches what waits on your gateway", "",
-                   [] { shell::sync(); });
-#endif
     }
 
     // ------------------------------------------------------------ thread
@@ -459,23 +444,6 @@ private:
                 w::label(body_, "SMS is not encrypted: the operator can read it.", theme::kFontSmall);
                 w::button(w::buttonRow(body_), LV_SYMBOL_CALL " Call", [n = c->address] { shell::dial(n); });
                 break;
-            case Kind::Bridged: {
-                w::section(body_, std::string(serviceName(c->service)) + " through your gateway");
-                const bool fav = c->favourite;
-                w::valueRow(body_, "Relay over LoRa", fav ? "On" : "Off",
-                            [conv_id, fav] { shell::backend().setFavourite(conv_id, !fav); });
-                w::label(body_,
-                         "On: new messages reach you over the mesh as text (media becomes a placeholder). Off: they "
-                         "wait on the gateway until the next LTE sync.",
-                         theme::kFontSmall);
-                w::label(body_,
-                         "End-to-end encryption ends at your gateway: it decrypts and re-encrypts for LXMF. Your "
-                         "contacts are not told.",
-                         theme::kFontSmall);
-                w::section(body_, "Gateway puppet");
-                w::label(body_, c->address, theme::kFontSmall);
-                break;
-            }
         }
     }
 

@@ -1,6 +1,5 @@
 #include "FakeBackend.h"
 
-#include "Features.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -38,8 +37,6 @@ void FakeBackend::emit(Change::What what, uint32_t conv, uint32_t msg, bool inco
     pending_.push_back(Change{what, conv, msg, incoming});
 }
 
-bool FakeBackend::ipUp() const { return m_->status.data == DataState::Up || m_->status.wifi_connected; }
-
 // ---------------------------------------------------------------- load
 
 void FakeBackend::load(Model& m) {
@@ -57,11 +54,6 @@ void FakeBackend::load(Model& m) {
     m.mesh.paths = 5;
 
     if (cfg_.seed) {
-#if BOTHY_FEATURE_GATEWAY
-        m.settings.gateway_accepted = true;
-        m.settings.bridge_telegram = true;
-        m.settings.bridge_signal = true;
-#endif
         m.mesh.propagation_node = "Valley PN";
         m.mesh.last_sync = t - 3 * 3600;
 
@@ -72,14 +64,12 @@ void FakeBackend::load(Model& m) {
             {4, "Giulia", "+39 000 000 0003", kGiulia},
         };
 
-        auto conv = [&](uint32_t id, Kind k, Service s, const char* title, const char* addr, bool fav) {
+        auto conv = [&](uint32_t id, Kind k, const char* title, const char* addr) {
             Conversation c;
             c.id = id;
             c.kind = k;
-            c.service = s;
             c.title = title;
             c.address = addr;
-            c.favourite = fav;
             return c;
         };
         auto msg = [&](bool out, const char* text, int64_t ago, Via via) {
@@ -92,28 +82,17 @@ void FakeBackend::load(Model& m) {
             x.via = via;
             return x;
         };
-        Conversation base = conv(1, Kind::Lxmf, Service::None, "Base camp", kBase, false);
+        Conversation base = conv(1, Kind::Lxmf, "Base camp", kBase);
         base.messages.push_back(msg(false, "Welcome to the mesh. I echo whatever you send me (simulator bot).", 7200, Via::LoRa));
-        Conversation marco = conv(2, Kind::Sms, Service::None, "Marco", "+39 000 000 0002", false);
+        Conversation marco = conv(2, Kind::Sms, "Marco", "+39 000 000 0002");
         marco.messages.push_back(msg(false, "Are you coming up on Saturday?", 90000, Via::Cellular));
         marco.messages.push_back(msg(true, "Yes, if the weather holds", 89000, Via::Cellular));
         marco.messages.back().state = Delivery::Sent;
-        Conversation anna = conv(3, Kind::Lxmf, Service::None, "Anna", kAnna, false);
+        Conversation anna = conv(3, Kind::Lxmf, "Anna", kAnna);
         anna.messages.push_back(msg(true, "Where are you now?", 1500, Via::LoRa));
         anna.messages.push_back(msg(false, "Reached the hut, signal is good here. Città, perché: accents fold to ASCII.", 1200, Via::LoRa));
         anna.unread = 1;
-        Conversation luca = conv(4, Kind::Bridged, Service::Telegram, "Luca", "11aa22bb33cc44dd55ee66ff77889900", true);
-        luca.messages.push_back(msg(false, "Train is late, see you at 10", 10800, Via::LoRa));
-        Conversation fam = conv(5, Kind::Bridged, Service::Signal, "Family", "0099887766554433221100ffeeddccbb", false);
-        fam.messages.push_back(msg(false, "[photo 1.2 MB]", 80000, Via::Lte));
-        fam.messages.push_back(msg(false, "Dinner on Sunday?", 79000, Via::Lte));
-#if BOTHY_FEATURE_GATEWAY
-        m.conversations = {base, marco, anna, luca, fam};
-#else
-        (void)luca;
-        (void)fam;
-        m.conversations = {base, marco, anna};  // no bridged chats: the gateway is deferred (D1)
-#endif
+        m.conversations = {base, marco, anna};
 
         CallLogEntry missed;
         missed.number = "+39 000 000 0002";
@@ -127,13 +106,6 @@ void FakeBackend::load(Model& m) {
         out.time = t - 3 * 86400;
         out.duration_s = 252;
         m.call_log = {missed, out};
-
-        Note n;
-        n.id = 1;
-        n.title = "Packing list";
-        n.body = "headlamp\nspare batteries\npaper map\nwater filter";
-        n.modified = t - 86400;
-        m.notes = {n};
 
         auto ann = [&](const char* name, const char* hash, uint8_t hops, int64_t ago, int16_t rssi, float snr, bool pn) {
             Announce a;
@@ -155,7 +127,6 @@ void FakeBackend::load(Model& m) {
         };
     }
     applied_ = m.settings;
-    m.mesh.tcp_up = false;
 
     if (boot_.modem_ok) {
         after(5000, [this] {
@@ -177,7 +148,7 @@ void FakeBackend::poll(Model&, uint32_t now_ms, std::vector<Change>& out) {
         // load() ran before the clock was known: make its timers relative to the first poll.
         started_ = true;
         for (auto& t : timers_) t.at += now_ms;
-        last_drain_ms_ = last_announce_ms_ = last_auto_sync_ms_ = now_ms;
+        last_drain_ms_ = last_announce_ms_ = now_ms;
     }
     now_ms_ = now_ms;
     // Run due timers in creation order; timers may add timers.
@@ -203,12 +174,6 @@ void FakeBackend::poll(Model&, uint32_t now_ms, std::vector<Change>& out) {
         Announce& a = m_->mesh.announces[size_t(rot_++) % m_->mesh.announces.size()];
         a.heard = now();
         emit(Change::Mesh);
-    }
-    const uint16_t every = m_->settings.sync_every_min;
-    if (every && m_->settings.data_mode != DataMode::Off && now_ms - last_auto_sync_ms_ >= every * 60000u) {
-        last_auto_sync_ms_ = now_ms;
-        std::printf("[data] %u ms: timed sync\n", unsigned(now_ms));
-        syncNow();
     }
 
     out.insert(out.end(), pending_.begin(), pending_.end());
@@ -304,27 +269,15 @@ void FakeBackend::deliverOutgoing(uint32_t conv, uint32_t id) {
             }
             after(1500, [this, conv, id, fail] { setState(conv, id, fail ? Delivery::Failed : Delivery::Sent, Via::Cellular); });
             return;
-        case Kind::Lxmf:
-        case Kind::Bridged: {
-            const bool over_lora = c->kind == Kind::Lxmf || c->favourite;
-            Via via = Via::LoRa;
-            if (!over_lora || (ipUp() && m_->mesh.tcp_up && c->kind == Kind::Lxmf)) {
-                if (!ipUp()) {
-                    // Bridged chat that is not a LoRa favourite: waits for the next LTE/Wi-Fi sync.
-                    setState(conv, id, Delivery::Queued, Via::Lte);
-                    if (s.data_mode != DataMode::Off) syncNow();
-                    return;
-                }
-                via = m_->status.wifi_connected ? Via::Wifi : Via::Lte;
-            } else {
-                if (!m_->status.lora_ok) {
-                    setState(conv, id, Delivery::Failed, Via::LoRa);
-                    return;
-                }
-                if (!s.lora_tx) {
-                    setState(conv, id, Delivery::Queued, Via::LoRa);  // sent when LoRa TX is back on
-                    return;
-                }
+        case Kind::Lxmf: {
+            const Via via = Via::LoRa;
+            if (!m_->status.lora_ok) {
+                setState(conv, id, Delivery::Failed, Via::LoRa);
+                return;
+            }
+            if (!s.lora_tx) {
+                setState(conv, id, Delivery::Queued, Via::LoRa);  // sent when LoRa TX is back on
+                return;
             }
             setState(conv, id, Delivery::Sending, via);
             after(1200, [this, conv, id, via, fail] {
@@ -348,14 +301,6 @@ void FakeBackend::markRead(uint32_t conv) {
     }
 }
 
-void FakeBackend::setFavourite(uint32_t conv, bool fav) {
-    if (Conversation* c = m_->conversation(conv)) {
-        c->favourite = fav;
-        std::printf("[gw] %u ms: conversation %u relayed over LoRa: %s\n", unsigned(now_ms_), unsigned(conv), fav ? "yes" : "no");
-        emit(Change::Conversations);
-    }
-}
-
 // ---------------------------------------------------------------- calls
 
 std::string FakeBackend::nameForNumber(const std::string& number) const {
@@ -375,11 +320,6 @@ void FakeBackend::dial(const std::string& number) {
     call_answered_ = false;
     const uint32_t gen = ++call_gen_;
     std::printf("[modem] %u ms: ATD (number hidden)\n[audio] route: modem -> speaker, amp on\n", unsigned(now_ms_));
-    if (m_->status.data == DataState::Up) {
-        // CSFB: whether the PDP context survives a 2G voice call is unverified (docs/09 Q18).
-        m_->status.data = DataState::Suspended;
-        emit(Change::Status);
-    }
     emit(Change::Call);
     after(1500, [this, gen] {
         if (gen != call_gen_ || m_->call.state != CallState::Dialing) return;
@@ -419,10 +359,6 @@ void FakeBackend::endCall(bool missed) {
     ++call_gen_;
     std::printf("[modem] %u ms: call ended%s\n[audio] route restored: ES8311, amp off\n", unsigned(now_ms_),
                 missed ? " (missed)" : "");
-    if (m_->status.data == DataState::Suspended) {
-        m_->status.data = DataState::Up;
-        emit(Change::Status);
-    }
     emit(Change::Call);
     emit(Change::CallLog);
 }
@@ -531,77 +467,7 @@ void FakeBackend::acknowledgeWarning(uint32_t id) {
     emit(Change::Warning);
 }
 
-// ---------------------------------------------------------------- data, gateway, mesh
-
-void FakeBackend::dataUp(std::function<void()> then) {
-    Status& st = m_->status;
-    if (st.data == DataState::Up) {
-        then();
-        return;
-    }
-    if (data_busy_) return;
-    data_busy_ = true;
-    st.data = DataState::Attaching;
-    std::printf("[data] %u ms: attaching (PPP over CMUX, simulated)\n", unsigned(now_ms_));
-    emit(Change::Status);
-    after(2500, [this, then] {
-        data_busy_ = false;
-        if (m_->status.modem != ModemState::Idle) {
-            m_->status.data = DataState::Off;
-            emit(Change::Status);
-            return;
-        }
-        m_->status.data = DataState::Up;
-        m_->mesh.tcp_up = m_->settings.reticulum_over_lte;
-        std::printf("[data] %u ms: ppp up\n", unsigned(now_ms_));
-        emit(Change::Status);
-        emit(Change::Mesh);
-        then();
-    });
-}
-
-void FakeBackend::dataDown() {
-    if (m_->status.data == DataState::Off) return;
-    m_->status.data = DataState::Off;
-    m_->mesh.tcp_up = m_->status.wifi_connected && m_->settings.reticulum_over_lte;
-    std::printf("[data] %u ms: ppp closed, modem may sleep again\n", unsigned(now_ms_));
-    emit(Change::Status);
-    emit(Change::Mesh);
-}
-
-void FakeBackend::gatewaySync() {
-    // Held bridged messages arrive; queued outgoing bridged messages leave.
-    for (auto& [conv, text] : gateway_held_) receive(conv, text, ipUp() && m_->status.wifi_connected ? Via::Wifi : Via::Lte);
-    gateway_held_.clear();
-    for (auto& c : m_->conversations)
-        for (auto& x : c.messages)
-            if (x.outgoing && x.state == Delivery::Queued && c.kind == Kind::Bridged) deliverOutgoing(c.id, x.id);
-    if (m_->settings.reticulum_over_lte) {
-        m_->mesh.last_sync = now();
-        emit(Change::Mesh);
-    }
-    std::printf("[gw] %u ms: sync done\n", unsigned(now_ms_));
-}
-
-void FakeBackend::syncNow() {
-    if (m_->status.wifi_connected) {
-        after(1500, [this] { gatewaySync(); });
-        return;
-    }
-    if (m_->status.modem != ModemState::Idle || m_->settings.data_mode == DataMode::Off) {
-        std::printf("[data] %u ms: sync skipped (modem not ready or data off)\n", unsigned(now_ms_));
-        return;
-    }
-    dataUp([this] {
-        after(2000, [this] {
-            gatewaySync();
-            if (m_->settings.data_mode == DataMode::OnDemand && m_->call.state == CallState::Idle)
-                after(2000, [this] {
-                    if (m_->settings.data_mode != DataMode::StayOnline) dataDown();
-                });
-        });
-    });
-}
+// ---------------------------------------------------------------- mesh
 
 void FakeBackend::announce() {
     m_->mesh.last_announce = now();
@@ -639,7 +505,6 @@ void FakeBackend::modemOn() {
         m_->status.rat = "4G";
         m_->status.signal_bars = 3;
         emit(Change::Status);
-        if (m_->settings.data_mode == DataMode::StayOnline) dataUp([] {});
     });
 }
 
@@ -652,63 +517,12 @@ void FakeBackend::saveSettings(const Settings& s) {
     if (old.modem_power != s.modem_power) {
         if (!s.modem_power) {
             if (m_->call.state != CallState::Idle) endCall(false);
-            dataDown();
             st.modem = ModemState::Off;
             st.signal_bars = -1;
             std::printf("[modem] %u ms: AT+CPOF, rail off (kill switch)\n", unsigned(now_ms_));
         } else if (boot_.modem_ok) {
             modemOn();
         }
-    }
-    if (old.gnss_power != s.gnss_power) {
-        if (s.gnss_power) {
-            st.gnss = GnssState::Searching;
-            st.sats_seen = 3;
-            st.sats_used = 0;
-            after(3000, [this] {
-                if (m_->status.gnss != GnssState::Searching) return;
-                m_->status.sats_seen = 8;
-                m_->status.sats_used = 3;
-                emit(Change::Status);
-            });
-            after(9000, [this] {
-                if (m_->status.gnss != GnssState::Searching) return;
-                Status& g = m_->status;
-                g.gnss = GnssState::Fix;
-                g.sats_seen = 11;
-                g.sats_used = 9;
-                g.lat = 46.06850;  // fake position (Dolomites), not anybody's location
-                g.lon = 11.12110;
-                g.alt_m = 1820;
-                g.hacc_m = 5;
-                emit(Change::Status);
-            });
-        } else {
-            st.gnss = GnssState::Off;
-        }
-    }
-    if (old.data_mode != s.data_mode) {
-        if (s.data_mode == DataMode::StayOnline && st.modem == ModemState::Idle) dataUp([] {});
-        else if (s.data_mode == DataMode::Off) dataDown();
-        else if (s.data_mode == DataMode::OnDemand && old.data_mode == DataMode::StayOnline) dataDown();
-    }
-    if (old.wifi != s.wifi) {
-        if (s.wifi) {
-            after(2000, [this] {
-                if (!m_->settings.wifi) return;
-                m_->status.wifi_connected = true;
-                m_->mesh.tcp_up = m_->settings.reticulum_over_lte;
-                emit(Change::Status);
-                emit(Change::Mesh);
-            });
-        } else {
-            st.wifi_connected = false;
-            m_->mesh.tcp_up = st.data == DataState::Up && s.reticulum_over_lte;
-        }
-    }
-    if (old.reticulum_over_lte != s.reticulum_over_lte) {
-        m_->mesh.tcp_up = s.reticulum_over_lte && ipUp();
-        emit(Change::Mesh);
     }
     if (!old.lora_tx && s.lora_tx) {
         for (auto& c : m_->conversations)
@@ -723,16 +537,9 @@ void FakeBackend::saveContact(const Contact& c) {
     std::printf("[store] %u ms: contact %u saved (/bothy/contacts, encrypted on the device)\n", unsigned(now_ms_), unsigned(c.id));
 }
 
-void FakeBackend::saveNote(const Note& n) {
-    std::printf("[store] %u ms: note %u saved (/bothy/apps/notes/)\n", unsigned(now_ms_), unsigned(n.id));
-}
-
-void FakeBackend::deleteNote(uint32_t id) {
-    std::printf("[store] %u ms: note %u deleted\n", unsigned(now_ms_), unsigned(id));
-}
-
 void FakeBackend::alert(Alert a) {
-    const char* what = a == Alert::Message ? "message" : a == Alert::MissedCall ? "missed call" : "low battery";
+    const char* what = a == Alert::Message ? "message" : a == Alert::MissedCall ? "missed call"
+                     : a == Alert::PublicWarning ? "public warning" : "low battery";
     std::printf("[haptic] %u ms: buzz (%s)\n", unsigned(now_ms_), what);
 }
 
@@ -743,7 +550,7 @@ void FakeBackend::setFrontlight(uint8_t level) {
 // ---------------------------------------------------------------- the outside world
 
 const char* FakeBackend::injectHelp() {
-    return "sms, call, lxmf, bridged, memo, alert, hangup, announce, battery=N, charge, tray, gnss";
+    return "sms, call, lxmf, memo, alert, hangup, announce, battery=N, charge, tray";
 }
 
 bool FakeBackend::inject(const std::string& name, const std::string& arg) {
@@ -763,30 +570,6 @@ bool FakeBackend::inject(const std::string& name, const std::string& arg) {
     } else if (name == "lxmf") {
         const uint32_t conv = openConversation(Kind::Lxmf, kAnna, "Anna");
         receive(conv, kLx[r % 3], Via::LoRa);
-    } else if (name == "bridged" && !BOTHY_FEATURE_GATEWAY) {
-        std::printf("[gw] bridged event ignored: the messenger gateway is deferred (D1, BOTHY_FEATURE_GATEWAY=0)\n");
-    } else if (name == "bridged") {
-        uint32_t conv = 0;
-        for (const auto& c : m_->conversations)
-            if (c.kind == Kind::Bridged) conv = conv ? conv : c.id;
-        if (!conv) conv = openConversation(Kind::Bridged, "11aa22bb33cc44dd55ee66ff77889900", "Luca");
-        Conversation* c = m_->conversation(conv);
-        if (c->service == Service::None) c->service = Service::Telegram;
-        const std::string text = r % 2 ? "[voice note 0:12] (not relayed)" : "Bridged message from the gateway";
-        // Rotate through bridged chats so both favourites and LTE-only chats get traffic.
-        std::vector<uint32_t> bridged;
-        for (const auto& x : m_->conversations)
-            if (x.kind == Kind::Bridged) bridged.push_back(x.id);
-        conv = bridged[size_t(r) % bridged.size()];
-        c = m_->conversation(conv);
-        if (c->favourite) {
-            receive(conv, text, Via::LoRa);
-        } else if (ipUp()) {
-            receive(conv, text, st.wifi_connected ? Via::Wifi : Via::Lte);
-        } else {
-            gateway_held_.push_back({conv, text});
-            std::printf("[gw] message held on the gateway until the next LTE/Wi-Fi sync\n");
-        }
     } else if (name == "call") {
         if (m_->call.state != CallState::Idle || st.modem != ModemState::Idle) {
             std::printf("[sim] call ignored: busy or modem not registered\n");
@@ -802,10 +585,6 @@ bool FakeBackend::inject(const std::string& name, const std::string& arg) {
         const uint32_t gen = ++call_gen_;
         std::printf("[modem] %u ms: RING / +CLIP (number hidden), RI pulse wakes the host\n[audio] ringtone + haptics\n",
                     unsigned(now_ms_));
-        if (st.data == DataState::Up) {
-            st.data = DataState::Suspended;
-            emit(Change::Status);
-        }
         emit(Change::Call);
         after(kRingTimeoutMs, [this, gen] {
             if (gen == call_gen_ && m_->call.state == CallState::Incoming) endCall(true);
@@ -864,7 +643,6 @@ bool FakeBackend::inject(const std::string& name, const std::string& arg) {
         tray_out_ = !tray_out_;
         if (tray_out_) {
             if (m_->call.state != CallState::Idle) endCall(false);
-            dataDown();
             st.storage_ok = false;
             if (m_->settings.modem_power) st.modem = ModemState::NoSim;
             st.signal_bars = -1;
@@ -873,21 +651,6 @@ bool FakeBackend::inject(const std::string& name, const std::string& arg) {
             st.storage_ok = boot_.storage_ok;
             std::printf("[sd] tray inserted\n");
             if (m_->settings.modem_power && boot_.modem_ok) modemOn();
-        }
-        emit(Change::Status);
-    } else if (name == "gnss") {
-        if (st.gnss == GnssState::Off) {
-            std::printf("[sim] gnss: turn it on in Settings > Privacy or the GPS app first\n");
-            return true;
-        }
-        st.gnss = st.gnss == GnssState::Fix ? GnssState::Searching : GnssState::Fix;
-        if (st.gnss == GnssState::Fix) {
-            st.sats_used = 9;
-            st.sats_seen = 11;
-            st.lat = 46.06850;
-            st.lon = 11.12110;
-            st.alt_m = 1820;
-            st.hacc_m = 5;
         }
         emit(Change::Status);
     } else {

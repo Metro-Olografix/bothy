@@ -21,7 +21,6 @@ public:
     uint32_t openConversation(model::Kind kind, const std::string& address, const std::string& title) override;
     void sendMessage(uint32_t conv, const std::string& text) override;
     void markRead(uint32_t conv) override;
-    void setFavourite(uint32_t conv, bool fav) override;
 
     void dial(const std::string& number) override;
     void answer() override;
@@ -35,14 +34,11 @@ public:
     void stopMemo(bool send) override;
     void playMemo(uint32_t conv, uint32_t msg) override;
 
-    void syncNow() override;
     void announce() override;
     void syncPropagation() override;
 
     void saveSettings(const model::Settings& s) override;
     void saveContact(const model::Contact& c) override;
-    void saveNote(const model::Note& n) override;
-    void deleteNote(uint32_t id) override;
 
     void alert(ui::Alert a) override;
     void setFrontlight(uint8_t level) override;

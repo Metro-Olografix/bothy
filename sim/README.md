@@ -8,28 +8,29 @@ Runs the real Bothy UI code (`src/ui/`) on LVGL 8.3.11 inside an SDL2 window, wi
 (Regenerate with `tools/make-demo-gif.sh`.)
 
 After the boot screen the simulator runs the whole UI, driven by a fake backend that plays the part of the modem,
-Reticulum/LXMF, GNSS and the power manager. It follows the owner decisions in `docs/16`: LTE data and the messenger
-gateway are deferred (D1), so their screens are compiled only with `-DBOTHY_FEATURE_LTE_DATA=1` /
-`-DBOTHY_FEATURE_GATEWAY=1` (see `src/ui/Features.h`) and are labelled "proposed" there. Like the device, the
-simulator starts unlocked (D13: no boot passphrase until encryption lands); the lock screen and PIN still exist as
-UI. The demo GIF above predates these decisions and still shows bridged chats.
+Reticulum/LXMF, the voice-note pipeline and the power manager. It shows only features implemented below the UI
+(`docs/10`): LXMF and SMS messages with voice notes, calls, public warnings (IT-alert), contacts, the mesh and
+settings. Deferred scope (LTE data, Wi-Fi, messenger gateway, D1) and features with nothing behind them yet (notes,
+GNSS) are not in the UI. Like the device, the simulator starts unlocked (D13: no boot passphrase until encryption
+lands); the lock screen and PIN still exist as UI. The demo GIF above predates these changes.
 
 The UI aims for as little friction and distraction as possible:
 
 - **Home is a quiet face**: the house logo, the time and the day. A thin line on top shows the phone network
-  (bars + "4G", or "no SIM"), the mesh (LoRa) and the battery; data link, Wi-Fi, GNSS and a missing SD card appear
-  there only while they are on or wrong. The bottom line shows what waits for you: new messages and missed calls,
+  (bars + "4G", or "no SIM"), the mesh (LoRa) and the battery; a missing SD card appears there only while it is
+  missing. The bottom line shows what waits for you: new messages and missed calls,
   as counts. No status bar. The same face is the
   lock screen; the PIN pad appears only when you touch the screen or press a key (a digit counts as the first
   PIN digit) and goes away again after 20 s.
-- **Circle** goes from the face to the app list (Messages, Phone, Contacts, Mesh, GPS, Notes, Settings, Lock),
-  and back. From inside an app it goes to the app list, so switching apps takes two presses. Unlocking lands
-  on the app list too. On the face, a letter opens its app directly (M, P, C, R, G, N, S; L locks).
+- **Circle** goes from the face to the app list (Messages, Phone, Contacts, Mesh, Settings, Lock), and back. From
+  inside an app it goes to the app list, so switching apps takes two presses. Unlocking lands on the app list too.
+  On the face, a letter opens its app directly (M, P, C, R, S; L locks).
 - **New messages only buzz.** Their counts show on the face and in the app list. Banners over the open app are
   opt-in (Settings > Display). Settings > Privacy > Home screen chooses between no message icons, counts
-  (default) and counts plus the newest message's text. Calls and a low battery are the only things that interrupt.
-- The status bar (app list, apps, calls) shows time, signal and battery, plus only what is unusual or costs
-  battery: data link up, GNSS on, a missing radio.
+  (default) and counts plus the newest message's text. Calls, public warnings and a low battery are the only
+  things that interrupt.
+- The status bar (app list, apps, calls) shows time, signal and battery, plus only what is unusual: LoRa down or
+  RX only, a missing SD card.
 
 ## Build and run
 
@@ -57,8 +58,8 @@ Offline: after `scripts/fetch-references.sh`, add
 | `--locked` | start on the lock screen (the device starts unlocked, D13) |
 | `--no-lock` | never auto-lock |
 | `--pin DIGITS` | lock-screen PIN (default `1234`) |
-| `--fresh` | first-boot state: no conversations, contacts, notes, call log or gateway |
-| `--demo` | an LXMF message, an SMS, a bridged message and an incoming call during the first minute |
+| `--fresh` | first-boot state: no conversations, contacts or call log |
+| `--demo` | an LXMF message, an SMS and an incoming call during the first minute |
 | `--event MS:NAME[=ARG]` | run an event MS ms after the shell starts; repeatable (see below) |
 
 ### Keys and mouse
@@ -73,18 +74,18 @@ events the touch controller really reports for them is not verified yet (`docs/0
 | typed text, Enter, Backspace | the shell first (PIN, app letters, send in a thread, call on the keypad), then the focused field |
 | Esc | back (from the app list: the face) |
 | Tab / Shift+Tab, Up / Down | move the keyboard focus (the device has no arrows or trackball; this stands in for its key combos) |
-| letters on the face or app list | **M**essages, **P**hone, **C**ontacts, **R** Mesh, **G**PS, **N**otes, **S**ettings, **L**ock; s**Y**nc on the app list |
-| Ctrl+1 … Ctrl+9 | incoming SMS, incoming call, incoming LXMF, bridged message, remote hang-up, announce heard, battery 8 %, pull/insert the SIM+SD tray, toggle the GNSS fix |
+| letters on the face or app list | **M**essages, **P**hone, **C**ontacts, **R** Mesh, **S**ettings, **L**ock; s**Y**nc (propagation node) on the app list |
+| Ctrl+1 … Ctrl+9 | incoming SMS, incoming call, incoming LXMF, incoming voice note, remote hang-up, announce heard, battery 8 %, pull/insert the SIM+SD tray, public warning |
 | F4 | keyboard mic key: start / send a voice note in an LXMF conversation (D21) |
 | F5 / F6 / F7 / F8 / F9 | reboot / outline the last refreshed area (red partial, blue full) / full refresh / screenshot / lock |
 | Ctrl+Q | quit |
 
 ### Scripted events (`--event`)
 
-Times count from the moment the shell starts (after the boot screen). Names: `sms`, `call`, `lxmf`, `bridged`, `alert` (public warning, D19),
-`memo` (incoming voice note), `hangup`, `announce`, `battery=N`, `charge`, `tray`, `gnss`, plus input: `tap=X,Y`, `type=TEXT`,
+Times count from the moment the shell starts (after the boot screen). Names: `sms`, `call`, `lxmf`, `alert` (public warning, D19),
+`memo` (incoming voice note), `hangup`, `announce`, `battery=N`, `charge`, `tray`, plus input: `tap=X,Y`, `type=TEXT`,
 `key=enter|esc|tab|up|down|left|right|bksp`, `touch=left|center|right`, `lock`, `open=APP`
-(`messages`, `phone`, `contacts`, `mesh`, `gps`, `notes`, `settings`). Example: a headless tour that unlocks,
+(`messages`, `phone`, `contacts`, `mesh`, `settings`). Example: a headless tour that unlocks,
 opens Messages and receives a call, with one BMP per panel refresh:
 
 ```bash
@@ -101,10 +102,8 @@ Deterministic and scripted; timings only aim to feel plausible and are **not** m
 - "Base camp" is an echo bot: every LXMF message you send it comes back a few seconds later. LXMF messages go
   sending → sent → delivered (delivery proof).
 - LoRa TX off ("RX only") queues LXMF messages until TX is back on.
-- Mobile data follows `docs/14` §3: off → attaching → up → suspended during a call (CSFB, `docs/09` Q18) → off.
-  "On demand" closes the link after each sync; "Stay online" keeps it up.
-- Bridged chats that are LoRa favourites arrive at once; the others wait "on the gateway" until a sync over
-  LTE or Wi-Fi (`docs/15` §5).
+- Voice notes record until Send or the 15 s limit; a sent note goes through the LXMF delivery states, playback lasts
+  as long as the note.
 - Pulling the tray removes both SIM and SD card (`docs/08`, inferred).
 - Logs follow the firmware rule: no phone numbers, no message text.
 
@@ -137,12 +136,12 @@ Deterministic and scripted; timings only aim to feel plausible and are **not** m
 ```
 src/ui/            portable UI (LVGL + standard C++, no Arduino)
   Model.h          everything the UI shows, as plain data
-  Backend.h        the interface the firmware (modem task, Reticulum core, GNSS, power) implements
+  Backend.h        the interface the firmware (modem task, Reticulum core, audio, power) implements
   Shell.*          home face (also the lock screen), PIN pad, app list, status bar, call screen, banners
   App.*            App API from docs/15 §2 (lifecycle) + PagedApp helper
   Widgets.*        rows, buttons, text areas, modal dialogs, keyboard focus groups
   Text.*           untrusted-text sanitiser, font folding, SMS length, time formatting
-  apps/            Messages, Phone, Contacts, Mesh, GPS, Notes, Settings
+  apps/            Messages, Phone, Contacts, Mesh, Settings
   BootScreen.*, Theme.*, lv_conf.h, assets/
 src/epd/           EpdRefreshPolicy: when/how to refresh; shared by simulator and device
 sim/               SDL2 host: main.cpp, EpdPanelSim (panel model), FakeBoot (boot sequence),
