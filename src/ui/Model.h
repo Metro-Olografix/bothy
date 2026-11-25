@@ -166,6 +166,9 @@ struct Settings {
     // Mesh
     std::string display_name = "Bothy";
     bool lora_tx = true;  // false = RX only (privacy mode, docs/13 §10)
+    // Owner decision D9: +22 dBm by default (the SX1262 maximum, above the EU 868.0-868.6 MHz limit); the user can
+    // lower it here. Frequency, bandwidth, SF and CR are the network's and are not editable (D9/D16).
+    int8_t lora_tx_power_dbm = 22;
 
     // Mobile network
     bool modem_power = true;     // kill switch (docs/13 §9); also kills data

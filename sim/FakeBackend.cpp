@@ -1,5 +1,7 @@
 #include "FakeBackend.h"
 
+#include "Features.h"
+
 #include <algorithm>
 #include <cstdio>
 #include <ctime>
@@ -50,14 +52,16 @@ void FakeBackend::load(Model& m) {
     st.battery_pct = 87;
 
     m.mesh.identity_hash = kIdentity;
-    m.mesh.lora_summary = "EU868 · network profile (simulated values)";
+    m.mesh.lora_summary = "868.000 MHz, BW 125 kHz, SF 8, CR 4/5 (D9; simulated radio)";
     m.mesh.last_announce = t - 600;
     m.mesh.paths = 5;
 
     if (cfg_.seed) {
+#if BOTHY_FEATURE_GATEWAY
         m.settings.gateway_accepted = true;
         m.settings.bridge_telegram = true;
         m.settings.bridge_signal = true;
+#endif
         m.mesh.propagation_node = "Valley PN";
         m.mesh.last_sync = t - 3 * 3600;
 
@@ -103,7 +107,13 @@ void FakeBackend::load(Model& m) {
         Conversation fam = conv(5, Kind::Bridged, Service::Signal, "Family", "0099887766554433221100ffeeddccbb", false);
         fam.messages.push_back(msg(false, "[photo 1.2 MB]", 80000, Via::Lte));
         fam.messages.push_back(msg(false, "Dinner on Sunday?", 79000, Via::Lte));
+#if BOTHY_FEATURE_GATEWAY
         m.conversations = {base, marco, anna, luca, fam};
+#else
+        (void)luca;
+        (void)fam;
+        m.conversations = {base, marco, anna};  // no bridged chats: the gateway is deferred (D1)
+#endif
 
         CallLogEntry missed;
         missed.number = "+39 000 000 0002";
@@ -673,6 +683,8 @@ bool FakeBackend::inject(const std::string& name, const std::string& arg) {
     } else if (name == "lxmf") {
         const uint32_t conv = openConversation(Kind::Lxmf, kAnna, "Anna");
         receive(conv, kLx[r % 3], Via::LoRa);
+    } else if (name == "bridged" && !BOTHY_FEATURE_GATEWAY) {
+        std::printf("[gw] bridged event ignored: the messenger gateway is deferred (D1, BOTHY_FEATURE_GATEWAY=0)\n");
     } else if (name == "bridged") {
         uint32_t conv = 0;
         for (const auto& c : m_->conversations)

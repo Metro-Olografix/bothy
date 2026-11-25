@@ -1,5 +1,6 @@
 // Messages: one list for LXMF peers, SMS threads and chats bridged by the owner's gateway (docs/15 §4: "each
 // external chat looks like one more conversation in the message list").
+#include "../Features.h"
 #include <algorithm>
 #include <map>
 
@@ -157,9 +158,11 @@ private:
             }
         }
         if (convs.empty()) w::label(body_, "No conversations yet. Tap + New.", theme::kFontSmall);
+#if BOTHY_FEATURE_GATEWAY
         if (m.settings.gateway_accepted)
             w::row(body_, LV_SYMBOL_REFRESH "  Sync bridged chats", "Fetches what waits on your gateway", "",
                    [] { shell::sync(); });
+#endif
     }
 
     // ------------------------------------------------------------ thread

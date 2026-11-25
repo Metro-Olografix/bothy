@@ -16,6 +16,7 @@
 #include "FakeBackend.h"
 #include "FakeBoot.h"
 #include "Shell.h"
+#include "Features.h"
 #include "Theme.h"
 #include "lvgl.h"
 
@@ -46,6 +47,7 @@ struct Options {
     std::string snap_dir;
     bool instant = false;
     bool no_lock = false;
+    bool start_locked = false;  // D13: the device starts unlocked
     bool fresh = false;
     std::string pin = "1234";
     std::vector<std::pair<std::string, std::string>> failures;
@@ -77,14 +79,15 @@ void usage() {
         "  --headless           no window; virtual time runs as fast as possible\n"
         "  --run-ms N           exit after N ms of simulated time\n"
         "  --snap-dir DIR       save a BMP of the panel after every refresh\n"
-        "  --no-lock            start unlocked and never auto-lock\n"
+        "  --locked             start on the lock screen (the device starts unlocked, D13)\n"
+        "  --no-lock            never auto-lock\n"
         "  --pin DIGITS         lock-screen PIN (default 1234)\n"
         "  --fresh              first-boot state: no conversations, contacts, notes or gateway\n"
         "  --event MS:NAME[=ARG]  run an event MS ms after the shell starts (repeatable). NAME is one of\n"
         "                       %s,\n"
         "                       tap=X,Y  type=TEXT  key=enter|esc|tab|up|down|left|right|bksp\n"
         "                       touch=left|center|right  lock  open=APP\n"
-        "  --demo               a message, an SMS, a bridged message and a call over the first minute\n"
+        "  --demo               a message, an SMS and a call over the first minute\n"
         "Keys: F1/F2/F3 touch keys heart / circle / send (back / face<->apps / main action), F5 reboot,\n"
         "      F6 refresh-area overlay,\n"
         "      F7 full refresh, F8 screenshot, F9 lock, Ctrl+Q quit.\n"
@@ -110,10 +113,11 @@ bool parseArgs(int argc, char** argv, Options& o) {
         else if (a == "--run-ms") o.run_ms = uint32_t(std::strtoul(next("--run-ms"), nullptr, 10));
         else if (a == "--snap-dir") o.snap_dir = next("--snap-dir");
         else if (a == "--no-lock") o.no_lock = true;
+        else if (a == "--locked") o.start_locked = true;
         else if (a == "--fresh") o.fresh = true;
         else if (a == "--pin") o.pin = next("--pin");
         else if (a == "--demo") {
-            for (const char* e : {"15000:lxmf", "30000:sms", "45000:bridged", "60000:call"}) {
+            for (const char* e : {"15000:lxmf", "30000:sms", "60000:call"}) {
                 const std::string v = e;
                 const auto c = v.find(':');
                 o.events.push_back({uint32_t(std::stoul(v.substr(0, c))), v.substr(c + 1), ""});
@@ -406,13 +410,13 @@ int main(int argc, char** argv) {
         bothy::ui::shell::Hooks hooks;
         hooks.request_full_refresh = requestFullRefresh;
         bothy::ui::shell::Options so;
-        so.start_locked = !g.opt.no_lock;
+        so.start_locked = g.opt.start_locked && !g.opt.no_lock;
         so.auto_lock = !g.opt.no_lock;
         so.version = "bothyOS " BOTHY_VERSION;
         bothy::ui::shell::start(*g.backend, keypad, hooks, so);
         g.shell_start = g.now;
         g.next_event = 0;
-        if (!g.opt.no_lock) std::printf("[sim] lock screen: PIN is %s (--pin to change, --no-lock to skip)\n", g.opt.pin.c_str());
+        if (!g.opt.no_lock) std::printf("[sim] PIN is %s (--pin to change, --locked to start locked, --no-lock: never lock)\n", g.opt.pin.c_str());
     };
 
     // A fresh panel holds unknown content: the first refresh is always full (same on the device).

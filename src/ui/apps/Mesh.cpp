@@ -1,4 +1,5 @@
 // Mesh: the Reticulum node — identity, interfaces, propagation node, announces heard on LoRa.
+#include "../Features.h"
 #include <algorithm>
 #include <cstdio>
 
@@ -59,8 +60,10 @@ private:
         w::section(body_, "Interfaces");
         const char* lora = !m.status.lora_ok ? "down" : m.settings.lora_tx ? "RX/TX" : "RX only";
         w::row(body_, "LoRa", m.mesh.lora_summary, lora, {});
+#if BOTHY_FEATURE_LTE_DATA
         std::string tcp = m.mesh.tcp_up ? "up" : m.settings.reticulum_over_lte ? "when data is on" : "off";
         w::row(body_, "TCP over LTE / Wi-Fi", "proposed (M6)", tcp, {});
+#endif
 
         w::section(body_, "Propagation node");
         w::row(body_, m.mesh.propagation_node.empty() ? "none selected" : m.mesh.propagation_node,

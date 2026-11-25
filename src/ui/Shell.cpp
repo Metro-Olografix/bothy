@@ -1,5 +1,7 @@
 #include "Shell.h"
 
+#include "Features.h"
+
 #include <cctype>
 #include <cstdio>
 #include <ctime>
@@ -277,6 +279,16 @@ void showToast(const std::string& title, const std::string& body, uint32_t conv)
 
 void syncRequest() {
     Model& m = s.m;
+#if !BOTHY_FEATURE_LTE_DATA
+    // LTE data is deferred (D1): a sync asks the propagation node for waiting messages over LoRa.
+    if (!m.status.lora_ok) {
+        showToast(LV_SYMBOL_REFRESH " Cannot sync", "The mesh radio is not running", 0);
+        return;
+    }
+    s.be->syncPropagation();
+    showToast(LV_SYMBOL_REFRESH " Syncing", "Propagation node over LoRa", 0);
+    return;
+#endif
     if (!m.status.wifi_connected && m.status.modem != ModemState::Idle) {
         showToast(LV_SYMBOL_REFRESH " Cannot sync", "No mobile network and no Wi-Fi", 0);
         return;

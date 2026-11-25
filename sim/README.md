@@ -7,10 +7,12 @@ Runs the real Bothy UI code (`src/ui/`) on LVGL 8.3.11 inside an SDL2 window, wi
 
 (Regenerate with `tools/make-demo-gif.sh`.)
 
-After the boot screen the simulator runs the whole proposed UI, driven by a fake backend that plays the part of the
-modem, Reticulum/LXMF, GNSS, the messenger gateway and the power manager. It covers the agreed milestones M1–M5
-and the **proposed** M6 (LTE data, `docs/14`) and M7 (apps and bridged messengers, `docs/15`). Proposed items
-are labelled "proposed" on screen: they are there to look at and discuss, not because they are decided.
+After the boot screen the simulator runs the whole UI, driven by a fake backend that plays the part of the modem,
+Reticulum/LXMF, GNSS and the power manager. It follows the owner decisions in `docs/16`: LTE data and the messenger
+gateway are deferred (D1), so their screens are compiled only with `-DBOTHY_FEATURE_LTE_DATA=1` /
+`-DBOTHY_FEATURE_GATEWAY=1` (see `src/ui/Features.h`) and are labelled "proposed" there. Like the device, the
+simulator starts unlocked (D13: no boot passphrase until encryption lands); the lock screen and PIN still exist as
+UI. The demo GIF above predates these decisions and still shows bridged chats.
 
 The UI aims for as little friction and distraction as possible:
 
@@ -52,7 +54,8 @@ Offline: after `scripts/fetch-references.sh`, add
 | `--instant` | refreshes take 0 ms: handy for pure layout work |
 | `--fail STAGE[=text]` | make a boot stage fail (`io`, `storage`, `input`, `lora`, `reticulum`, `modem`); the shell then starts with that part missing |
 | `--headless --run-ms N --snap-dir DIR` | no window, virtual time; one BMP per panel refresh (CI, screenshots) |
-| `--no-lock` | start unlocked and never auto-lock |
+| `--locked` | start on the lock screen (the device starts unlocked, D13) |
+| `--no-lock` | never auto-lock |
 | `--pin DIGITS` | lock-screen PIN (default `1234`) |
 | `--fresh` | first-boot state: no conversations, contacts, notes, call log or gateway |
 | `--demo` | an LXMF message, an SMS, a bridged message and an incoming call during the first minute |

@@ -1,5 +1,6 @@
-// Settings. Items for proposed scope (LTE data, Wi-Fi, messenger gateway: docs/14, docs/15) are marked as such in
-// the UI, because the owner has not decided on them yet (docs/13 §13 items 7–8).
+// Settings. LTE data, Wi-Fi and the messenger gateway (docs/14, docs/15) were deferred by the owner (D1): their pages
+// only exist with BOTHY_FEATURE_LTE_DATA / BOTHY_FEATURE_GATEWAY (Features.h), and are marked "proposed" there.
+#include "../Features.h"
 #include "../Shell.h"
 #include "../Text.h"
 #include "../Theme.h"
@@ -113,10 +114,16 @@ private:
             int page;
         };
         const Item items[] = {
+#if BOTHY_FEATURE_LTE_DATA
             {"Mobile network", modemText(m.status) + " · data " + dataModeText(cfg().data_mode), kNetwork},
             {"Wi-Fi", std::string("proposed · ") + onOff(cfg().wifi), kWifi},
+#else
+            {"Mobile network", modemText(m.status), kNetwork},
+#endif
             {"Mesh radio", std::string("LoRa ") + (cfg().lora_tx ? "RX/TX" : "RX only") + " · " + cfg().display_name, kRadio},
+#if BOTHY_FEATURE_GATEWAY
             {"Messenger gateway", std::string("proposed · ") + (cfg().gateway_accepted ? "set up" : "not set up"), kGateway},
+#endif
             {"Privacy", "radios, mic, home screen", kPrivacy},
             {"Security", "auto-lock " + autoLockText(cfg().auto_lock_s), kSecurity},
             {"Display", "light, message banners", kDisplay},
@@ -135,6 +142,10 @@ private:
         const Status& st = shell::model().status;
         info(body_, "Operator", modemText(st));
         option(body_, "Modem", cfg().modem_power ? "On" : "Off", [] { toggleModem(); });
+#if !BOTHY_FEATURE_LTE_DATA
+        note(body_, "Calls and SMS. Mobile data is not part of Bothy for now.");
+        return;
+#endif
 
         w::section(body_, "Mobile data (proposed, M6)");
         option(body_, "Mobile data", dataModeText(cfg().data_mode), [] {
@@ -226,11 +237,21 @@ private:
             cfg().lora_tx = !cfg().lora_tx;
             changed();
         });
+        option(body_, "Transmit power", std::to_string(cfg().lora_tx_power_dbm) + " dBm", [] {
+            w::choose("Transmit power", {{"22 dBm (default)", [] { cfg().lora_tx_power_dbm = 22; changed(); }},
+                                         {"20 dBm", [] { cfg().lora_tx_power_dbm = 20; changed(); }},
+                                         {"17 dBm", [] { cfg().lora_tx_power_dbm = 17; changed(); }},
+                                         {"14 dBm", [] { cfg().lora_tx_power_dbm = 14; changed(); }},
+                                         {"10 dBm", [] { cfg().lora_tx_power_dbm = 10; changed(); }}});
+        });
+        note(body_,
+             "EU rules: 868.0-868.6 MHz allows 25 mW ERP (about 14 dBm) at 1% duty cycle, and the network's 868 MHz "
+             "channel also extends below that band. 22 dBm is above the limit; lower it if you need to comply.");
         info(body_, "Region", "EU868");
         w::section(body_, "Radio profile");
         note(body_, shell::model().mesh.lora_summary);
         note(body_,
-             "Frequency, bandwidth, spreading factor and power come from the network profile and must match every node "
+             "Frequency, bandwidth, spreading factor and coding rate come from the network and must match every node "
              "on the mesh. They are not changed from here.");
     }
 
@@ -344,9 +365,10 @@ private:
                                           {"Never", [] { cfg().auto_lock_s = 0; changed(); }}});
         });
         info(body_, "PIN", "set");
-        info(body_, "Storage encryption", "planned (S2)");
-        info(body_, "Duress PIN", "undecided");
-        note(body_, "Passphrase at boot, PIN length, wrong-PIN wipe and duress PIN are owner decisions still open.");
+        info(body_, "Storage encryption", "not yet");
+        note(body_,
+             "For now the lock only hides the screen. Messages, SMS and the mesh identity are stored unencrypted on "
+             "the device and the SD card. Encryption, a boot passphrase and a duress PIN come after testing.");
         w::button(w::buttonRow(body_), LV_SYMBOL_EYE_CLOSE " Lock now", [] { shell::lock(); }, true);
     }
 
