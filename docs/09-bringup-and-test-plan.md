@@ -31,6 +31,7 @@ in automatic mode and Bothy does not write `AT+CNMP` (D15).
 | Q20 | Can incoming TCP data wake the host (RI with `AT+CFGRI=1`, or via CMUX) while the modem sleeps? | Open a socket to a test server, let the modem sleep, send data, watch GPIO7 |
 | Q22 | Do SMS arrive and leave while the modem is registered on LTE only (SMS over IMS or over SGs on TIM)? | Needs LTE-only mode, which is an NV write: run it only when the owner approves the `AT+CNMP=38` write (D11, D15), then send and receive an SMS and switch back |
 | Q23 | State of the XL9555 pins between power-on and the first I2C write. The datasheet says all ports reset to inputs with a pull-up; the schematic shows no pull-down on `6609_EN` (10 kΩ in series to the SGM6609 EN pin, p.1), and a 10 kΩ base pull-down on the PWRKEY transistor (p.6), see `01` | Hold the ESP32 in download mode after a cold power-on and measure VDD4V2 and the modem PWRKEY pin |
+| Q24 | Min-entropy of the ESP32-S3 RNG inside the `bootloader_random_enable()` window. Bothy claims 1 bit per byte (an *estimate*, `src/entropy/HealthTests.h`) | Dump 1 M raw bytes from `EspEntropySource` over serial and run NIST SP 800-90B `ea_non_iid` on a PC; raise the claim only with that evidence |
 | Q21 | Which Matrix↔LXMF bridge works for the gateway (`matrix-lxmf`, LXMF-Tools `lxmf_bridge_matrix`, own); their licences | Laptop test, `15` §8 step 1 |
 
 ## Bring-up order (each step = a tiny PlatformIO test env)
@@ -52,6 +53,30 @@ in automatic mode and Bothy does not write `AT+CNMP` (D15).
 13. Whole-system power profile.
 
 Where the steps run (`10`): 1–8 in M0, 9 in M1, 10 in M3, 11 and 13 in M4, 12 in M5 (battery gauge already in M0).
+
+## Bring-up envs (roadmap A5, written 2026-11-25 before the hardware arrived)
+
+One small program per env in `src/bringup/<env>/`, shared helpers in `src/bringup/common/`. Flash with
+`pio run -e <env> -t upload && pio device monitor -b 115200`. All print tagged lines; `[test] <env>: done` closes each
+run. Nothing here burns eFuses (D7), writes modem NV settings (D15) or transmits unless you ask (test_lora).
+
+| Env | Step | What it does | Expected serial output | Closes |
+|---|---|---|---|---|
+| `test_boot` | 1 | Chip, flash, PSRAM, heap, reset reason; security eFuses read only | `flash 16 MB`, `PSRAM 8192 KB`; `secure boot enabled: 0, flash encryption enabled: 0`; every `[efuse]` bit `0` on a stock unit | Q12 (partly; also run `espefuse.py summary`) |
+| `test_i2c_scan` | 2 | I2C scan with no writes (power-up state) | `0x20 XL9555`, `0x34 TCA8418`, `0x55 BQ27220`, `0x6A SY6970` or `0x6B BQ25896`, `0x18 ES8311`, `0x1A touch`; `0x28`/`0x5A` may be missing (rails) | Q1 |
+| `test_xl9555` | 3 | Reads inputs/config before any write, applies the safe defaults (outputs first, then direction), rescans | `before init: ... config P0=0xFF P1=0xFF` (all inputs); `safe defaults: outputs P0=0x9E P1=0x02 config P0=0x00 P1=0xF8`; rescan adds `0x28` (IMU). Measure VDD4V2 ~0 V | Q23 (expander side), Q1 |
+| `test_kbd` | 4 | TCA8418 4 x 10 matrix (LilyGO keypad.ino), INT 15, backlight ramp on GPIO42 | `[kbd] down row R col C key 'x'` and `up` for every key; INT edges increase; backlight visibly ramps | — |
+| `test_epd` | 5 | GxEPD2 1.5.5 GDEQ031T10: one full, five partial, one full refresh with timings; front light ramp GPIO41 | `full refresh N ms (budget 1100)`, five `partial refresh N ms (budget 700)` lines with N at or below the budgets; image stays after `hibernated` | refresh budgets in `04` |
+| `test_touch` | 6 | XL9555 P07 reset pulse, raw CST3xx info and per-touch raw report dumps for both chip families | `chip answers at 0x1A`; on every touch and touch key: `cst3xx report` / `cst66xx report` hex dumps + INT count. The owner pastes the dumps: they decide the driver (CST328 vs CST3530) and the touch-key events | Q1 (touch chip), Q9 (keys) |
+| `test_sd` | 7 | Mount on shared SPI, write/read 512 KB under `/bothy/test`, delete it | `mounted, type T, card N MB`; `wrote 512 KB in N ms, read 512 KB in N ms, data OK` | — |
+| `test_lora` | 8 | SX1262 with TCXO 2.4 V, DIO2 RF switch, OCP 140 mA, D9 parameters, sync word 0x1424, continuous RX; `t` sends one 2 dBm test packet | `begin 868.000 MHz BW 125.0 kHz SF 8 CR 4/5: 0`; `DIO2 RF switch: 0, current limit 140 mA: 0, ...`; `[lora] rx N bytes, ... RSSI ... SNR ...` when a mesh node transmits | Q8 (radio, first part) |
+| `test_modem` | 10 | Safe defaults, then the docs/02 power sequence; read-only queries; `raw` = AT passthrough, `off` = AT+CPOF + rail off | `AT answered after N ms`; `ATI`/`AT+CGMR` firmware; `+CPIN: READY` (no SIM PIN, D14); `+CNMP: 2` (automatic, D15); `*IMSRCFG: "switch",...`; `AT+AUTOREGCFG?` disabled; `AT+CSHELL=?` -> `ERROR` expected. IMEI/IMSI/ICCID are masked | Q3, Q15 |
+
+Not yet covered by an env: ES8311, haptics, GNSS, fuel gauge (step 12) and the power profile (step 13); they come
+with M4/M5. Driver notes found while writing them:
+- LilyGO's `HynTouch` uses the legacy ESP-IDF I2C driver; on Arduino 3.3 (new I2C master driver) Bothy talks to the
+  touch chip through `Wire` with HynTouch's register protocol instead. TODO(M0): pick the driver from the dumps.
+- `AT+SIMCOMATI` (named in `02`) is not in the V1.09 manual; `test_modem` sends it and accepts `ERROR`.
 
 ## Acceptance tests (phase-1 "daily carry")
 
