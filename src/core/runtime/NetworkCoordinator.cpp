@@ -12,8 +12,15 @@
 
 namespace handheld {
 namespace {
-bool linkLocal(const IPv6Address& address) {
-    return address[0] == 0xfe && (address[1] & 0xc0) == 0x80;
+// Arduino 3.3: IPv6 addresses are IPAddress (type IPv6); operator[] returns the 16 raw bytes in order.
+bool linkLocal(const IPAddress& address) {
+    return address.type() == IPv6 && address[0] == 0xfe && (address[1] & 0xc0) == 0x80;
+}
+struct V6Bytes { uint8_t b[16]; };
+V6Bytes v6Bytes(const IPAddress& address) {
+    V6Bytes out{};
+    for (int i = 0; i < 16; ++i) out.b[i] = address[i];
+    return out;
 }
 uint32_t staScope() {
     auto* sta = esp_netif_get_handle_from_ifkey("WIFI_STA_DEF");
@@ -21,7 +28,7 @@ uint32_t staScope() {
 }
 }
 void NetworkCoordinator::deferAuto(uint32_t now) {
-    WiFi.enableIpV6();
+    WiFi.enableIPv6();
     _deferred = true; _deferredAt = _autoCheckedAt = now;
     _autoCheckMs = network_timing::AutoInitialMs;
     _autoRetryMs = network_timing::AutoRetryMs;
@@ -87,10 +94,11 @@ uint8_t NetworkCoordinator::poll(const UserSettings& settings, unsigned long rns
         deferAuto(now);
     if (_deferred && now - _autoCheckedAt >= _autoCheckMs) {
         _autoCheckedAt = now;
-        const IPv6Address address = WiFi.localIPv6();
+        const IPAddress address = WiFi.linkLocalIPv6();
         if (linkLocal(address)) {
+            const V6Bytes raw = v6Bytes(address);
             if (_auto.start(settings.autoIfaceGroupId.c_str(), settings.autoIfaceMaxPeers,
-                            (const uint8_t*)address, staScope())) {
+                            raw.b, staScope())) {
                 _deferred = false; _lastLinkCheck = now;
                 _pump.attachAuto(&_auto); events |= AutoStarted;
             } else {
@@ -107,8 +115,8 @@ uint8_t NetworkCoordinator::poll(const UserSettings& settings, unsigned long rns
     }
     if (_auto.isOnline() && _connected && now - _lastLinkCheck >= network_timing::AutoPollMs) {
         _lastLinkCheck = now;
-        const IPv6Address address = WiFi.localIPv6();
-        if (linkLocal(address)) _auto.notifyLinkChange((const uint8_t*)address, staScope());
+        const IPAddress address = WiFi.linkLocalIPv6();
+        if (linkLocal(address)) _auto.notifyLinkChange(v6Bytes(address).b, staScope());
         else {
             _pump.attachAuto(nullptr); _auto.stop(); deferAuto(now);
         }

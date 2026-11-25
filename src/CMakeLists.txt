@@ -13,15 +13,29 @@ if(NOT DEFINED BOTHY_TARGET)
   message(FATAL_ERROR "BOTHY_TARGET is not set: add -DBOTHY_TARGET=... to board_build.cmake_extra_args")
 endif()
 
+set(src ${CMAKE_CURRENT_LIST_DIR})
 if(BOTHY_TARGET STREQUAL "tdeckmax")
-  # Roadmap A2: toolchain proof only. A4 adds src/core and src/ui here.
-  file(GLOB_RECURSE bothy_sources ${CMAKE_CURRENT_LIST_DIR}/boards/tdeckmax/*.cpp)
+  file(GLOB_RECURSE bothy_sources
+       ${src}/boards/tdeckmax/*.cpp
+       ${src}/core/*.cpp ${src}/core/*.c)
+  # Left out of the Bothy build:
+  #  - core/voice: voice memos need rsLXST, which is not built (D3); the C header still declares its functions.
+  #  - core/runtime/LvglApplication.cpp and core/input/HotkeyManager.cpp: ratspeak's own UI glue and its Ctrl-key
+  #    shortcuts (used only by LvglApplication). Bothy's UI is src/ui behind src/ui/Backend.h.
+  #  - core/compat: ratspeak's patched IDF 4.4.7 sources (Wi-Fi AP DHCP server, TLS for the release check, RTC
+  #    init/sleep). vendor/esp_idf_compat/SdkVersion.h refuses any other SDK; Bothy is on IDF 5.5 and builds
+  #    neither Wi-Fi nor the release check. TODO(M4): check that light sleep on IDF 5.5 needs no RTC patch.
+  list(FILTER bothy_sources EXCLUDE REGEX "/core/voice/")
+  list(FILTER bothy_sources EXCLUDE REGEX "/core/compat/")
+  list(FILTER bothy_sources EXCLUDE REGEX "/core/input/HotkeyManager\\.cpp$")
+  list(FILTER bothy_sources EXCLUDE REGEX "/core/runtime/LvglApplication\\.cpp$")
+  set(bothy_includes "${src}/boards/tdeckmax" "${src}/core" "${src}/.." "${src}")
 else()
   message(FATAL_ERROR "Unknown BOTHY_TARGET '${BOTHY_TARGET}'")
 endif()
 
 idf_component_register(SRCS ${bothy_sources}
-                       INCLUDE_DIRS "." "${CMAKE_CURRENT_LIST_DIR}/../protocol/include"
+                       INCLUDE_DIRS ${bothy_includes} "${CMAKE_CURRENT_LIST_DIR}/../protocol/include"
                        PRIV_REQUIRES framework-arduinoespressif32)
 
 # Rust protocol core built by protocol/build-xtensa-bothy.sh without rsLXST (roadmap A3, D3).
