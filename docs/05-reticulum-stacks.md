@@ -98,7 +98,8 @@ rns-embedded-core/runtime, reticulum-rs-*), "awesome-reticulum" list for more.
 - **RNS 1.6.2 will drop unstamped announces, path requests and link requests by default** (RNS Changelog, 1.6.x
   phased transition). The MCU stack must emit network stamps before the owner's network upgrades.
 - If the network uses IFAC (interface access codes) on LoRa, check the stack supports IFAC on the LoRa interface
-  (microReticulum: yes; Trail Mate: pending; ratspeak: verify in code).
+  (microReticulum: yes; Trail Mate: pending; ratspeak: implemented in rns-lite-core and byte-identical to Python RNS
+  1.6.1, but not exposed in the C ABI nor wired in the firmware: `tools/interop` rows IFAC-0..7, 2026-11-25).
 - Test early against a real Python `rnsd` + Sideband/NomadNet on the same radio parameters.
 
 ## Porting plan: ratspeak-handheld → `src/boards/tdeckmax`

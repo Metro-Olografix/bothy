@@ -233,7 +233,8 @@ microReticulum has the same caveat (ChaCha pool stirred from `esp_random()`, see
   link forward secrecy only since 0.3.12, decompression bomb in Resources 1.1.9).
 - **Network stamps (interop deadline):** RNS 1.6.1 emits proof-of-work stamps on announces, path requests and link
   requests; **1.6.2 will drop unstamped ones by default.** The ratspeak announce builder adds no destination stamp
-  (`references/ratspeak-handheld/protocol/src/announce.rs:57-134`, *unverified* for path requests) → Bothy may stop
+  (`references/ratspeak-handheld/protocol/src/announce.rs:57-134`); path requests are unstamped too (verified
+  2026-11-25 by `tools/interop`: 48-byte 1.6 format, accepted by RNS 1.6.1, dropped with `STAMPS_ENFORCED`) → Bothy may stop
   being reachable once the owner's network moves to 1.6.2.
 
 ### ratspeak-handheld gaps (verified in code @ 2e91b8ed unless marked)
