@@ -22,7 +22,7 @@ if(BOTHY_TARGET STREQUAL "tdeckmax")
   # ratspeak's own src/ui/lvgl and src/ui/canvas stay out.
   file(GLOB bothy_ui_sources
        ${src}/ui/*.cpp ${src}/ui/apps/*.cpp ${src}/ui/assets/*.c
-       ${src}/epd/*.cpp)
+       ${src}/epd/*.cpp ${src}/entropy/*.cpp)
   list(APPEND bothy_sources ${bothy_ui_sources})
   # Left out of the Bothy build:
   #  - core/voice: voice memos need rsLXST, which is not built (D3); the C header still declares its functions.

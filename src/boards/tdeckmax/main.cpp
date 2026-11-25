@@ -19,6 +19,7 @@
 #include "app/EpdPanel.h"
 #include "app/FirmwareBackend.h"
 #include "config/BoardConfig.h"
+#include "entropy/EspEntropySource.h"
 #include "ratspeak_protocol.h"  // Rust core, built without rsLXST (A3)
 
 #ifndef BOTHY_VERSION
@@ -33,6 +34,24 @@ constexpr int16_t kH = TFT_HEIGHT;  // 320
 bothy::fw::EpdPanel panel(kW, kH);
 bothy::fw::FirmwareBackend backend;
 uint8_t* ink = nullptr;  // whole-frame ink mask handed to the panel, in PSRAM
+bothy::entropy::EspEntropySource entropySource;
+bothy::entropy::Entropy entropy(entropySource);
+
+// Seed the DRBG from the hardware RNG inside a bootloader_random_enable() window, before anything can ask for key
+// material (docs/13-security.md section 7). Must run before any RF or ADC user starts; Bothy has none.
+void seedEntropy() {
+    const uint32_t t0 = millis();
+    const auto st = entropy.seed();
+    if (st == bothy::entropy::Entropy::Status::Ok) {
+        bothy::entropy::setGlobal(&entropy);
+        Serial.printf("[rng] seeded: %lu samples + 1024 start-up, RCT cutoff %lu, APT cutoff %lu, %lu ms\n",
+                      (unsigned long)entropy.samplesPerSeed(), (unsigned long)entropy.health().rctCutoff(),
+                      (unsigned long)entropy.health().aptCutoff(), (unsigned long)(millis() - t0));
+    } else {
+        // No global instance: any key generation aborts instead of using weak bytes.
+        Serial.printf("[rng] FAILED (status %d): no key material can be generated\n", int(st));
+    }
+}
 
 void printBuildInfo() {
     const esp_app_desc_t* app = esp_app_get_description();
@@ -133,6 +152,7 @@ void setup() {
     Serial.begin(115200);
     delay(1500);  // give the USB CDC host time to open the port
     printBuildInfo();
+    seedEntropy();
     checkProtocolCore();
     startUi();
 }

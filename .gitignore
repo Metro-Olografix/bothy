@@ -25,3 +25,4 @@ managed_components/
 sdkconfig.tdeckmax*
 # Rust core sources (scripts/fetch-core-sources.sh)
 third_party/
+tests/*/build/
