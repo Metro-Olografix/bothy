@@ -105,6 +105,9 @@ rns-embedded-core/runtime, reticulum-rs-*), "awesome-reticulum" list for more.
 
 ## Porting plan: ratspeak-handheld → `src/boards/tdeckmax`
 
+**Update 2026-11-25 (D23):** Bothy is no longer a fork. It keeps `protocol/` and `src/core/` from ratspeak-handheld
+2e91b8ed and drops the rest; the steps below remain the plan for the parts Bothy uses.
+
 1. New PlatformIO env `tdeckmax` extending `lvgl16_base`, **`board_build.arduino.memory_type = qio_qspi`**,
    flash QIO 80 MHz, `-DBOTHY_TDECKMAX=1`, `DISPLAY_WIDTH=240`, `DISPLAY_HEIGHT=320` (portrait) — decide orientation,
    `build_src_filter = +<core/> +<ui/lvgl/> +<boards/tdeckmax/>`, `${protocol_small.build_flags}`, `DEVICE_SERVICE_TASK=1`.

@@ -14,7 +14,8 @@ Status: **Phase A** of `docs/10-roadmap.md` (work without hardware). Nothing in 
 | `docs/` | Research, decisions and plan. Start with `docs/00-project-brief.md`; decisions in `docs/16-decision-log.md`; plan in `docs/10-roadmap.md` |
 | `src/ui/`, `src/epd/` | Bothy UI and e-paper refresh policy (LVGL/standard C++ only, shared by firmware and simulator) |
 | `sim/` | Desktop simulator (SDL2 + LVGL 8.3.11). See `sim/README.md` |
-| `src/core/`, `src/boards/`, `protocol/`, `launcher/`, `vendor/`, `tools/*.py` | Inherited from ratspeak-handheld (see below) |
+| `src/core/`, `protocol/` | From ratspeak-handheld, with Bothy's changes (see below) |
+| `src/modem/`, `src/entropy/`, `src/boards/tdeckmax/`, `src/bringup/` | Telephony core, key entropy, T-Deck Max board code, bring-up envs |
 | `scripts/fetch-references.sh` | Clones the upstream repos and datasheets analysed in `docs/` into `references/` (git-ignored) |
 
 ## Simulator
@@ -27,18 +28,11 @@ ctest --test-dir sim/build
 
 ## Origin and licence
 
-Bothy is a fork of [ratspeak-handheld](https://github.com/ratspeak/ratspeak-handheld) at commit `2e91b8ed`
-(2026-11-21); the upstream history is kept and the remote is called `upstream`. Ratspeak's original README is in
-`README.ratspeak.md`.
-
-The forked code is under the **Reticulum License** in `LICENSE` (MIT terms plus two conditions: no use in systems
-designed to harm humans, no use in AI/ML training datasets). Keep `LICENSE`, `NOTICE` and
-`THIRD_PARTY_NOTICES.md` in every copy. `NOTICE` explains that rsLXST (voice memos) is non-commercial with no
-derivatives: Bothy rebuilds the Rust protocol core without it and does not use the prebuilt
-`libratspeak_protocol.a` (decision D3 in `docs/16-decision-log.md`).
+Bothy started as a fork of [ratspeak-handheld](https://github.com/ratspeak/ratspeak-handheld) at commit `2e91b8ed`
+and became a standalone repository (decision D23): it keeps only what it uses, `protocol/` (the C ABI crate around
+the Rust Reticulum/LXMF core) and `src/core/` (ratspeak's C++ runtime), both under the **Reticulum License** in
+`LICENSE` with ratspeak's `NOTICE` kept unchanged. The Rust core sources are fetched into `third_party/`
+(`scripts/fetch-core-sources.sh`). ratspeak's LXST code (rsLXST) is not included (D3). See `THIRD_PARTY_NOTICES.md`.
 
 Bothy is developed with an AI assistant; the human design decisions are recorded in `docs/16-decision-log.md`.
 Bothy is for the owner's private use (D4).
-
-Third-party datasheets, SIMCom manuals and LilyGO product photos are not committed; fetch them with
-`scripts/fetch-references.sh`.

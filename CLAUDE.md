@@ -27,8 +27,10 @@ for the area you are touching. Upstream code and datasheets are fetched with `sc
   verified. Do not build hard assumptions on them; add a TODO and a runtime check instead.
 - Keep `docs/` current: when hardware testing confirms or refutes something, update the relevant doc in the same change.
 - Do not commit SIMCom/LilyGO PDFs or other third-party binaries into this repo (licensing). Reference them.
-- Respect upstream licenses (see `docs/12-sources.md`). If Bothy is a fork of ratspeak-handheld, the **Reticulum License**
-  applies to that code (MIT + no-harm + no-AI-training-dataset clauses) — keep its notices.
+- Respect upstream licenses (see `docs/12-sources.md`, `THIRD_PARTY_NOTICES.md`). The **Reticulum License** applies to
+  `protocol/`, `src/core/` and the Rust core (MIT + no-harm + no-AI-training-dataset clauses) — keep `LICENSE` and
+  `NOTICE`. GxEPD2 is GPL-3.0, incompatible with those clauses for distribution: fine only while Bothy is private (D4).
+- Never add `Co-Authored-By` or any AI attribution to commits or PRs (owner instruction).
 - Ask the owner before: changing the LoRa frequency plan/TX power defaults, writing modem NV settings
   (`AT*PROD`, IMS XML updates, `AT+IPREX`, `AT+CNMP` saved modes), or any destructive flash/erase operation.
 
@@ -61,9 +63,12 @@ for the area you are touching. Upstream code and datasheets are fetched with `sc
 
 ## Architecture direction (agreed)
 
-- Base: fork **ratspeak-handheld** (Rust `rsReticulumLite`/`rsLXMFLite` core, SMALL profile, LVGL 8.3.11) and add
-  `src/boards/tdeckmax/` (see porting plan in `docs/05-reticulum-stacks.md`). The Rust core is **rebuilt from source
-  without rsLXST** (licence; D3): no voice memos. Alternative if that fails: microReticulum (Apache-2.0; no ratchets, no LXMF).
+- Base (D23): a **standalone repo** that vendors what it uses from ratspeak-handheld 2e91b8ed: `protocol/` (C ABI
+  crate around the Rust `rsReticulumLite`/`rsLXMFLite` core, SMALL profile) and `src/core/` (C++ runtime), both under
+  the Reticulum License with ratspeak's `NOTICE`. ratspeak's UI, other boards, launcher and vendor tree are gone;
+  ratspeak-handheld is readable in `references/`. The Rust core is **rebuilt from source without rsLXST** (D3). Voice
+  notes are back with upstream Codec2 (LGPL, D21); LXST calls are on hold (D22). Whether M1 uses `src/core`'s runtime
+  or a slimmer Bothy runtime on the C ABI is decided by a spike at M1.
 - Toolchain (D2): **pioarduino 55.03.x, `framework = arduino, espidf`** (Arduino 3.3 / ESP-IDF 5.5), not ratspeak's
   espressif32@6.7.0. Proven by roadmap step A2 before other firmware code.
 - **Never burn eFuses** (D7): no Secure Boot, flash encryption or eFuse key blocks; `espefuse` only read-only. **Strong
@@ -82,8 +87,8 @@ for the area you are touching. Upstream code and datasheets are fetched with `sc
 
 ## Build and flash
 
-- PlatformIO. Envs `tdeckmax` (dev) and `tdeckmax_release` in `[tdeckmax_base]` of `platformio.ini`; ratspeak's own envs
-  (`tdeck`, `tpager`, …) are inherited and not used by Bothy.
+- PlatformIO. Envs `tdeckmax` (dev, default) and `tdeckmax_release` in `[tdeckmax_base]` of `platformio.ini`, plus the
+  bring-up envs. Nothing else is built.
 - The Bothy envs are `framework = arduino, espidf`, so **`build_src_filter` is ignored**: `src/CMakeLists.txt` picks the
   sources from `BOTHY_TARGET` (passed in `board_build.cmake_extra_args`). sdkconfig changes go in
   `config/sdkconfig.defaults` (+ `.dev` / `.release`); `sdkconfig.<env>` is generated and git-ignored. Arduino's managed
@@ -107,7 +112,8 @@ for the area you are touching. Upstream code and datasheets are fetched with `sc
   directory in place).
 - Module map: `src/modem/` telephony core (portable C++, A6), `src/entropy/` key material (A7), `src/ui/` + `src/epd/`
   UI and refresh policy, `src/boards/tdeckmax/` board config, HAL, firmware backend and `compat/NoVoice.cpp` (inert
-  voice stubs, D3), `src/core/` ratspeak's runtime (voice/, compat/, Wi-Fi and its UI glue are not built).
+  voice stubs, D3), `src/core/` ratspeak's runtime (Wi-Fi/TCP and ratspeak's UI glue removed, D23; `voice/` kept for
+  the voice-note pipeline but not built until the D21 audio integration).
 - **UI without hardware**: desktop simulator in `sim/` (SDL2 + LVGL 8.3.11, emulated 1-bit e-paper with refresh
   timing). `cmake -S sim -B sim/build && cmake --build sim/build -j && ./sim/build/bothy_sim`. UI code in `src/ui/` and the
   refresh policy in `src/epd/` must stay LVGL/standard-C++ only (no Arduino) so the simulator and firmware share them.
