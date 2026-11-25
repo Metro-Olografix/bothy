@@ -1,0 +1,29 @@
+# Bothy roadmap step A9: host-side interop harness, Rust side.
+# Drives the exact core Bothy links (protocol/ C ABI, built for the host with its `std` default
+# feature, `lxst` off) plus a few rns-lite-core / lxmf-lite-core APIs that the C ABI does not
+# expose yet. Licensed under the Reticulum License, see ../../../LICENSE.
+[workspace]
+
+[package]
+name = "bothy-interop"
+version = "0.0.1"
+edition = "2024"
+publish = false
+license-file = "../../../LICENSE"
+
+[[bin]]
+name = "bothy-interop"
+path = "src/main.rs"
+
+[dependencies]
+# Default features = ["std", "profile-small"]: the host build of the same core the firmware links
+# (profile-small is the T-Deck Max table profile). `lxst` stays off (D3).
+ratspeak-handheld-protocol = { path = "../../../protocol" }
+rns-lite-core = { path = "../../../third_party/rsReticulumLite" }
+lxmf-lite-core = { path = "../../../third_party/rsLXMFLite" }
+serde_json = "1"
+
+[profile.release]
+# Stamp searches (2^25 SHA-256 for a destination stamp) need an optimised build.
+opt-level = 3
+debug = false
