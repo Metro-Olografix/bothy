@@ -41,6 +41,7 @@ struct TimedEvent {
 
 struct Options {
     int scale = 2;
+    bool scale_set = false;  // --device defaults to scale 1: the framed window is tall
     bool headless = false;
     uint32_t run_ms = 0;  // 0 = until the window closes
     std::string snap_dir;
@@ -48,6 +49,8 @@ struct Options {
     bool no_lock = false;
     bool start_locked = false;  // D13: the device starts unlocked
     bool fresh = false;
+    std::string device;  // --device: the frame BMP made by sim/make-device-frame.sh (+ its .txt layout)
+    std::vector<std::pair<uint32_t, std::string>> shots;  // --shot MS:FILE, whole-window BMPs
     std::string pin = "1234";
     std::vector<std::pair<std::string, std::string>> failures;
     std::vector<TimedEvent> events;  // times are relative to the shell start
@@ -73,6 +76,10 @@ void usage() {
     std::printf(
         "Usage: bothy_sim [options]\n"
         "  --scale N            window scale factor (default 2)\n"
+        "  --device [BMP]       draw the panel inside the T-Deck Max photo (default sim/build/device.bmp,\n"
+        "                       made by sim/make-device-frame.sh); click its touch keys\n"
+        "  --shot MS:FILE       save the whole window (frame included) as BMP at MS ms; repeatable;\n"
+        "                       works without a display with SDL_VIDEODRIVER=offscreen\n"
         "  --instant            no e-paper refresh delay (layout work)\n"
         "  --fail STAGE[=text]  make a boot stage fail; stages: %s\n"
         "  --headless           no window; virtual time runs as fast as possible\n"
@@ -106,7 +113,16 @@ bool parseArgs(int argc, char** argv, Options& o) {
             }
             return argv[++i];
         };
-        if (a == "--scale") o.scale = std::max(1, std::atoi(next("--scale")));
+        if (a == "--scale") o.scale = std::max(1, std::atoi(next("--scale"))), o.scale_set = true;
+        else if (a == "--shot") {
+            const std::string v = next("--shot");
+            const auto colon = v.find(':');
+            if (colon == std::string::npos) {
+                std::fprintf(stderr, "--shot needs MS:FILE\n");
+                return false;
+            }
+            o.shots.push_back({uint32_t(std::strtoul(v.substr(0, colon).c_str(), nullptr, 10)), v.substr(colon + 1)});
+        } else if (a == "--device") o.device = (i + 1 < argc && argv[i + 1][0] != '-') ? next("--device") : "sim/build/device.bmp";
         else if (a == "--instant") o.instant = true;
         else if (a == "--headless") o.headless = true;
         else if (a == "--run-ms") o.run_ms = uint32_t(std::strtoul(next("--run-ms"), nullptr, 10));
@@ -214,16 +230,65 @@ uint32_t sdlKeyToLv(SDL_Keycode k) {
     }
 }
 
-// ---- touch keys and scripted events ----
+// ---- window layout ----
 
-SDL_Rect touchKeyRect(int i, int s) {
+// Where the panel and the three touch keys sit, in unscaled window pixels. Default: a dark bezel with drawn keys.
+// --device: LilyGO's product photo of the front, with the positions from sim/make-device-frame.sh.
+struct Layout {
+    int w = kW + 2 * kBezel;
+    int h = kH + 2 * kBezel + kKeysH;
+    SDL_Rect panel{kBezel, kBezel, kW, kH};
+    SDL_Rect keys[3]{};
+    bool photo = false;
+};
+Layout layout;
+
+void defaultLayout() {
     // Three keys centred under the panel, like the capacitive keys of the T-Deck Max.
     const int w = 44, h = 22, gap = 30;
     const int total = 3 * w + 2 * gap;
     const int x0 = kBezel + (kW - total) / 2;
     const int y0 = kBezel + kH + (kBezel + kKeysH - h) / 2;
-    return SDL_Rect{(x0 + i * (w + gap)) * s, y0 * s, w * s, h * s};
+    for (int i = 0; i < 3; ++i) layout.keys[i] = SDL_Rect{x0 + i * (w + gap), y0, w, h};
 }
+
+// Reads the .txt written next to the BMP by sim/make-device-frame.sh.
+bool deviceLayout(const std::string& bmp) {
+    const std::string txt = bmp.substr(0, bmp.rfind('.')) + ".txt";
+    FILE* f = std::fopen(txt.c_str(), "r");
+    if (!f) return false;
+    char line[128];
+    int got = 0;
+    while (std::fgets(line, sizeof line, f)) {
+        int a, b, c, d, i;
+        if (std::sscanf(line, "size %d %d", &a, &b) == 2) layout.w = a, layout.h = b, got |= 1;
+        else if (std::sscanf(line, "screen %d %d %d %d", &a, &b, &c, &d) == 4 && c == kW && d == kH)
+            layout.panel = SDL_Rect{a, b, c, d}, got |= 2;
+        else if (std::sscanf(line, "key %d %d %d %d %d", &i, &a, &b, &c, &d) == 5 && i >= 0 && i < 3)
+            layout.keys[i] = SDL_Rect{a, b, c, d}, got |= 4 << i;
+    }
+    std::fclose(f);
+    layout.photo = true;
+    return got == 0x1F;
+}
+
+SDL_Rect scaled(const SDL_Rect& r, int s) { return SDL_Rect{r.x * s, r.y * s, r.w * s, r.h * s}; }
+
+// The rendered window (frame + panel) as a BMP; call before SDL_RenderPresent.
+void saveWindow(SDL_Renderer* ren, int w, int h, const std::string& file) {
+    SDL_Surface* sf = SDL_CreateRGBSurfaceWithFormat(0, w, h, 32, SDL_PIXELFORMAT_ARGB8888);
+    if (!sf) return;
+    if (SDL_RenderReadPixels(ren, nullptr, SDL_PIXELFORMAT_ARGB8888, sf->pixels, sf->pitch) == 0 &&
+        SDL_SaveBMP(sf, file.c_str()) == 0)
+        std::printf("[sim] saved %s\n", file.c_str());
+    else
+        std::fprintf(stderr, "[sim] window shot failed: %s\n", SDL_GetError());
+    SDL_FreeSurface(sf);
+}
+
+// ---- touch keys and scripted events ----
+
+SDL_Rect touchKeyRect(int i, int s) { return scaled(layout.keys[i], s); }
 
 void drawTouchKeys(SDL_Renderer* ren, int s) {
     SDL_SetRenderDrawColor(ren, 120, 120, 125, 255);
@@ -343,13 +408,29 @@ int main(int argc, char** argv) {
     SDL_Window* win = nullptr;
     SDL_Renderer* ren = nullptr;
     SDL_Texture* tex = nullptr;
+    SDL_Texture* photo = nullptr;
+    bool want_window_shot = false;
+    defaultLayout();
+    if (!g.opt.device.empty() && !g.opt.headless && !deviceLayout(g.opt.device)) {
+        std::fprintf(stderr, "--device: missing or incomplete layout next to %s; run sim/make-device-frame.sh\n",
+                     g.opt.device.c_str());
+        return 1;
+    }
+    if (layout.photo && !g.opt.scale_set) g.opt.scale = 1;
     const int s = g.opt.scale;
     if (!g.opt.headless) {
         SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "0");  // nearest neighbour: keep pixels square
-        win = SDL_CreateWindow("Bothy sim", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, (kW + 2 * kBezel) * s,
-                               (kH + 2 * kBezel + kKeysH) * s, 0);
+        win = SDL_CreateWindow("Bothy sim", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, layout.w * s,
+                               layout.h * s, 0);
         ren = win ? SDL_CreateRenderer(win, -1, SDL_RENDERER_PRESENTVSYNC) : nullptr;
         tex = ren ? SDL_CreateTexture(ren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, kW, kH) : nullptr;
+        if (ren && layout.photo) {
+            if (SDL_Surface* bg = SDL_LoadBMP(g.opt.device.c_str())) {
+                photo = SDL_CreateTextureFromSurface(ren, bg);
+                SDL_FreeSurface(bg);
+            }
+            if (!photo) std::fprintf(stderr, "--device: cannot load %s: %s\n", g.opt.device.c_str(), SDL_GetError());
+        }
         if (!tex) {
             std::fprintf(stderr, "SDL window: %s (try --headless)\n", SDL_GetError());
             return 1;
@@ -445,7 +526,7 @@ int main(int argc, char** argv) {
                     case SDL_MOUSEBUTTONDOWN:
                     case SDL_MOUSEBUTTONUP: {
                         if (e.button.button != SDL_BUTTON_LEFT) break;
-                        const int px = e.button.x / s - kBezel, py = e.button.y / s - kBezel;
+                        const int px = e.button.x / s - layout.panel.x, py = e.button.y / s - layout.panel.y;
                         const bool inside = px >= 0 && px < kW && py >= 0 && py < kH;
                         if (e.type == SDL_MOUSEBUTTONDOWN && !inside) {
                             const SDL_Point p{e.button.x, e.button.y};
@@ -464,8 +545,8 @@ int main(int argc, char** argv) {
                         break;
                     }
                     case SDL_MOUSEMOTION:
-                        g.mouse_x = e.motion.x / s - kBezel;
-                        g.mouse_y = e.motion.y / s - kBezel;
+                        g.mouse_x = e.motion.x / s - layout.panel.x;
+                        g.mouse_y = e.motion.y / s - layout.panel.y;
                         break;
                     case SDL_TEXTINPUT:
                         for (const char* c = e.text.text; *c; ++c) {
@@ -498,6 +579,7 @@ int main(int argc, char** argv) {
                             std::snprintf(name, sizeof name, "bothy_sim_%06u.bmp", unsigned(g.now));
                             saveBmp(name);
                             std::printf("[sim] saved %s\n", name);
+                            if (layout.photo) want_window_shot = true;  // also the framed window
                         } else if (uint32_t lk = sdlKeyToLv(k)) sendKey(lk);
                         break;
                     }
@@ -529,16 +611,31 @@ int main(int argc, char** argv) {
             SDL_UpdateTexture(tex, nullptr, px.data(), kW * 4);
             SDL_SetRenderDrawColor(ren, 38, 38, 40, 255);
             SDL_RenderClear(ren);
-            const SDL_Rect dst{kBezel * s, kBezel * s, kW * s, kH * s};
+            if (photo) SDL_RenderCopy(ren, photo, nullptr, nullptr);  // the photo carries its own touch keys
+            const SDL_Rect dst = scaled(layout.panel, s);
             SDL_RenderCopy(ren, tex, nullptr, &dst);
-            drawTouchKeys(ren, s);
+            if (!photo) drawTouchKeys(ren, s);
             if (g.overlay && panel.lastKind() != bothy::epd::RefreshKind::None && g.now - panel.lastEndMs() < 1500) {
                 const auto& r = panel.lastArea();
-                const SDL_Rect box{(kBezel + r.x1) * s, (kBezel + r.y1) * s, (r.x2 - r.x1 + 1) * s,
+                const SDL_Rect box{(layout.panel.x + r.x1) * s, (layout.panel.y + r.y1) * s, (r.x2 - r.x1 + 1) * s,
                                    (r.y2 - r.y1 + 1) * s};
                 if (panel.lastKind() == bothy::epd::RefreshKind::Full) SDL_SetRenderDrawColor(ren, 40, 90, 230, 255);
                 else SDL_SetRenderDrawColor(ren, 230, 40, 40, 255);
                 SDL_RenderDrawRect(ren, &box);
+            }
+            for (auto it = g.opt.shots.begin(); it != g.opt.shots.end();) {
+                if (g.now < it->first) {
+                    ++it;
+                    continue;
+                }
+                saveWindow(ren, layout.w * s, layout.h * s, it->second);
+                it = g.opt.shots.erase(it);
+            }
+            if (want_window_shot) {
+                want_window_shot = false;
+                char name[64];
+                std::snprintf(name, sizeof name, "bothy_sim_device_%06u.bmp", unsigned(g.now));
+                saveWindow(ren, layout.w * s, layout.h * s, name);
             }
             SDL_RenderPresent(ren);
             SDL_Delay(4);  // in case vsync is unavailable
@@ -548,6 +645,7 @@ int main(int argc, char** argv) {
     std::printf("[sim] %u ms simulated: %u partial + %u full e-paper refreshes\n", unsigned(g.now),
                 unsigned(panel.policy().partialCount()), unsigned(panel.policy().fullCount()));
     bothy::ui::shell::stop();
+    if (photo) SDL_DestroyTexture(photo);
     if (tex) SDL_DestroyTexture(tex);
     if (ren) SDL_DestroyRenderer(ren);
     if (win) SDL_DestroyWindow(win);

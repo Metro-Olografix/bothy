@@ -52,6 +52,8 @@ Offline: after `scripts/fetch-references.sh`, add
 | Option | Effect |
 |---|---|
 | `--scale N` | window scale (default 2) |
+| `--device [BMP]` | draw the panel inside the T-Deck Max product photo and make its three touch keys clickable (default scale 1). Build the frame once with `sim/make-device-frame.sh` (needs ImageMagick; the photo stays a local, git-ignored file) |
+| `--shot MS:FILE` | save the whole window, frame included, as BMP at MS ms; repeatable. Without a display: `SDL_VIDEODRIVER=offscreen` |
 | `--instant` | refreshes take 0 ms: handy for pure layout work |
 | `--fail STAGE[=text]` | make a boot stage fail (`io`, `storage`, `input`, `lora`, `reticulum`, `modem`); the shell then starts with that part missing |
 | `--headless --run-ms N --snap-dir DIR` | no window, virtual time; one BMP per panel refresh (CI, screenshots) |
