@@ -96,8 +96,18 @@ for the area you are touching. Upstream code and datasheets are fetched with `sc
   `protocol/prebuilt/bothy-xtensa-esp32s3/`, hashes in its `PROVENANCE.txt`. `src/CMakeLists.txt` links it.
   Host tests of the core: `cd protocol && cargo +system test` (rustup is installed with Fedora's Rust linked as
   `system`; the crate's `rust-toolchain.toml` asks for 1.87.0, which is not installed).
-- Keep small single-purpose PlatformIO test envs (`test_xl9555`, `test_epd`, `test_lora`, `test_modem`, …) for bring-up
-  and regression on hardware; host-side unit tests where the code allows.
+- Bring-up test envs (A5): `test_boot`, `test_i2c_scan`, `test_xl9555`, `test_kbd`, `test_epd`, `test_touch`, `test_sd`,
+  `test_lora`, `test_modem`, sources in `src/bringup/<env>/`; expected output per env in `docs/09` "Bring-up envs".
+  The XL9555 driver is shared with the firmware (`src/boards/tdeckmax/hal/Xl9555.*`).
+- Host checks without hardware: `scripts/check-all.sh` (`--quick` skips interop and the bring-up builds). It runs the
+  protocol tests (`cargo +system test`), `tests/entropy`, `tests/host` (telephony core, ASan/UBSan with clang), the
+  simulator, the firmware envs, `tools/interop/run.sh` (Python RNS/LXMF) and the bring-up envs. Fuzzers:
+  `cmake -S tests/host -B tests/host/build-fuzz -DCMAKE_CXX_COMPILER=clang++ -DBOTHY_FUZZ=ON` then
+  `tests/host/build-fuzz/fuzz_<pdu|at|cbm|modem> -max_total_time=1800 <corpus copy>` (never fuzz the committed corpus
+  directory in place).
+- Module map: `src/modem/` telephony core (portable C++, A6), `src/entropy/` key material (A7), `src/ui/` + `src/epd/`
+  UI and refresh policy, `src/boards/tdeckmax/` board config, HAL, firmware backend and `compat/NoVoice.cpp` (inert
+  voice stubs, D3), `src/core/` ratspeak's runtime (voice/, compat/, Wi-Fi and its UI glue are not built).
 - **UI without hardware**: desktop simulator in `sim/` (SDL2 + LVGL 8.3.11, emulated 1-bit e-paper with refresh
   timing). `cmake -S sim -B sim/build && cmake --build sim/build -j && ./sim/build/bothy_sim`. UI code in `src/ui/` and the
   refresh policy in `src/epd/` must stay LVGL/standard-C++ only (no Arduino) so the simulator and firmware share them.
