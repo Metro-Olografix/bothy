@@ -19,6 +19,7 @@ Driver driver{};
 Writer writer;
 std::atomic<State> st{State::Down};
 std::atomic<uint32_t> ip{0};
+std::atomic<uint32_t> modemDns[2] = {{0}, {0}};
 
 esp_err_t transmit(void*, void* buffer, size_t len) {
     if (st.load() == State::Down || !writer) return ESP_FAIL;
@@ -46,8 +47,34 @@ void onIp(void*, esp_event_base_t, int32_t id, void* data) {
         auto* e = static_cast<ip_event_got_ip_t*>(data);
         if (e->esp_netif != netif) return;
         ip = e->ip_info.ip.addr;
+        // The only IP interface: make sure lwIP routes (and sends DNS queries) through it.
+        esp_netif_set_default_netif(netif);
+        // DNS from IPCP (esp_netif sets usepeerdns). The resolvers are the operator's, not the subscriber's, so
+        // they are logged; a missing one explains hostByName() failing with EAI_FAIL (-54 as err_t).
+        esp_netif_dns_info_t d1 = {}, d2 = {};
+        esp_netif_get_dns_info(netif, ESP_NETIF_DNS_MAIN, &d1);
+        esp_netif_get_dns_info(netif, ESP_NETIF_DNS_BACKUP, &d2);
+        if (d1.ip.u_addr.ip4.addr == 0) {
+            // D27: the network's DNS (IPCP, else AT+CGCONTRDP); without one, Quad9 as the fallback chosen by the
+            // owner (TIM's attach bearer carries no DNS, 2026-12-08). Only lookups go there, e.g. the hub's name.
+            const uint32_t quad9[2] = {ESP_IP4TOADDR(9, 9, 9, 9), ESP_IP4TOADDR(149, 112, 112, 112)};
+            const bool fromModem = modemDns[0] != 0;
+            const esp_netif_dns_type_t kind[2] = {ESP_NETIF_DNS_MAIN, ESP_NETIF_DNS_BACKUP};
+            esp_netif_dns_info_t* out[2] = {&d1, &d2};
+            for (int i = 0; i < 2; ++i) {
+                const uint32_t a = fromModem ? modemDns[i].load() : quad9[i];
+                if (!a) continue;
+                out[i]->ip.type = ESP_IPADDR_TYPE_V4;
+                out[i]->ip.u_addr.ip4.addr = a;
+                esp_netif_set_dns_info(netif, kind[i], out[i]);
+            }
+            Serial.println(fromModem ? "[lte] no DNS from IPCP: using the bearer's resolvers (AT+CGCONTRDP)"
+                                     : "[lte] the network gave no DNS: using Quad9 (D27)");
+        }
         st = State::Up;
-        Serial.println("[lte] PPP up (IPv4 assigned)");  // no address in the log: it identifies the subscriber
+        Serial.printf("[lte] PPP up (IPv4 assigned), DNS " IPSTR " / " IPSTR ", default netif %s\n",
+                      IP2STR(&d1.ip.u_addr.ip4), IP2STR(&d2.ip.u_addr.ip4),
+                      esp_netif_get_default_netif() == netif ? "PPP" : "OTHER");
     } else if (id == IP_EVENT_PPP_LOST_IP) {
         ip = 0;
         Serial.println("[lte] PPP lost its IP");
@@ -97,6 +124,11 @@ void stop() {
     esp_netif_action_stop(netif, nullptr, 0, nullptr);
     st = State::Down;
     ip = 0;
+}
+
+void setModemDns(uint32_t primary, uint32_t secondary) {
+    modemDns[0] = primary;
+    modemDns[1] = secondary;
 }
 
 State state() { return st.load(); }

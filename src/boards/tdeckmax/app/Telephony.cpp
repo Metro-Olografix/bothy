@@ -44,7 +44,7 @@ Modem* theModem = nullptr;  // set by taskMain; the mux sink feeds it
 
 class Uart final : public ModemTransport, public Cmux::Sink {
 public:
-    enum class Data : uint8_t { Idle, Dialing, Ppp, Command };
+    enum class Data : uint8_t { Idle, Dialing, Ppp, Command, Dns };
 
     void write(const uint8_t* data, size_t len) override {
         if (!mux_) {
@@ -127,8 +127,22 @@ public:
             Serial.println("[lte] esp_netif PPP init failed");
             return false;
         }
-        // Data call on PDP context 1: SIMCom A76XX Linux USB Application Note V1.00 (references/_txt, line 431) and
-        // esp_modem set_data_mode() (esp_modem_command_library.cpp:299-303).
+        // The modem gives no DNS in IPCP (seen 2026-12-08: PPP up with DNS 0.0.0.0, every lookup EAI_FAIL), and
+        // AT+CDNSCFG? (A76XX manual V1.09 §15.2.20) only shows the modem stack's own, unset (0.0.0.0) resolvers.
+        // So read the default bearer's DNS with AT+CGCONTRDP (3GPP TS 27.007 §10.1.23, read-only; not in SIMCom's
+        // manual, so checked at runtime: without an answer the dial goes ahead and the lookup fails as before).
+        static const char kDns[] = "AT+CGCONTRDP\r";
+        line_.clear();
+        dns_text_.clear();
+        data_ = Data::Dns;
+        dial_at_ = millis();
+        std::lock_guard<std::mutex> g(tx_);
+        cmux_.send(kDataDlci, reinterpret_cast<const uint8_t*>(kDns), sizeof kDns - 1);
+        return true;
+    }
+    // Data call on PDP context 1: SIMCom A76XX Linux USB Application Note V1.00 (references/_txt, line 431) and
+    // esp_modem set_data_mode() (esp_modem_command_library.cpp:299-303). Called with tx_ not held.
+    void dial() {
         static const char kDial[] = "ATD*99#\r";
         line_.clear();
         data_ = Data::Dialing;
@@ -136,8 +150,43 @@ public:
         std::lock_guard<std::mutex> g(tx_);
         cmux_.send(kDataDlci, reinterpret_cast<const uint8_t*>(kDial), sizeof kDial - 1);
         Serial.println("[lte] dialling the data DLCI");
-        return true;
     }
+    // DNS from "+CGCONTRDP: <cid>,<bearer>,<apn>,<local addr.mask>,<gw>,<DNS prim>,<DNS sec>,..." (TS 27.007
+    // §10.1.23), one line per active context: the first line that carries an IPv4 DNS wins (on TIM 2026-12-08 the
+    // first line, cid 1, had empty gateway and DNS fields). The APN and the local address are never logged (the
+    // address identifies the subscriber); the cid and the fields from the gateway on are, for bring-up.
+    void takeDns() {
+        uint32_t found[2] = {0, 0};
+        int n = 0, lines = 0;
+        for (size_t at = dns_text_.find("+CGCONTRDP:"); at != std::string::npos && n == 0;
+             at = dns_text_.find("+CGCONTRDP:", at + 1)) {
+            ++lines;
+            std::vector<std::string> f(1);
+            size_t i = at + 11;
+            while (i < dns_text_.size() && dns_text_[i] == ' ') ++i;  // after the colon
+            // The response line ends where onDataDlci put a space for its CR/LF.
+            for (; i < dns_text_.size() && dns_text_[i] != ' ' && f.size() < 12; ++i) {
+                const char c = dns_text_[i];
+                if (c == ',') f.emplace_back();
+                else if (c != '"') f.back() += c;
+            }
+            std::string tail;
+            for (size_t k = 4; k < f.size(); ++k) tail += (k > 4 ? "," : "") + f[k];
+            Serial.printf("[lte] CGCONTRDP cid %s: \"%s\"\n", f[0].c_str(), tail.c_str());
+            for (int k = 5; k <= 6 && k < int(f.size()); ++k) {
+                unsigned a, b, c, d;
+                int used = 0;
+                if (std::sscanf(f[k].c_str(), "%3u.%3u.%3u.%3u%n", &a, &b, &c, &d, &used) == 4 &&
+                    used == int(f[k].size()) && a < 256 && b < 256 && c < 256 && d < 256) {
+                    const uint32_t addr = a | (b << 8) | (c << 16) | (uint32_t(d) << 24);  // network order (lwIP)
+                    if (addr) found[n++] = addr;
+                }
+            }
+        }
+        datalink::setModemDns(found[0], found[1]);
+        Serial.printf("[lte] AT+CGCONTRDP: %d line(s), %d IPv4 resolver(s)\n", lines, n);
+    }
+
     // AT+CGDCONT on the data DLCI while it is in command mode (the write is an NV write, AUTO_SAVE: approved by the
     // owner 2026-12-08, not needed with TIM, whose default bearer works). Syntax: A76XX AT Command Manual, AT+CGDCONT (references/_txt).
     // `apn` empty = read only (AT+CGDCONT?). The APN is not sensitive; the response lines are logged.
@@ -161,6 +210,10 @@ public:
             Serial.println("[lte] no CONNECT within 30 s");
             data_ = Data::Idle;
         }
+        if (data_ == Data::Dns && millis() - dial_at_ > 10000) {
+            Serial.println("[lte] no answer to AT+CDNSCFG? within 10 s; dialling anyway");
+            dial();
+        }
         if (data_ == Data::Command && millis() - dial_at_ > 10000) {
             Serial.println("[lte] no answer to AT+CGDCONT within 10 s");
             data_ = Data::Idle;
@@ -182,11 +235,33 @@ private:
             const char c = char(d[i]);
             if (c != '\n' && c != '\r') {
                 if (line_.size() < 64) line_ += c;
+                if (data_ == Data::Dns && dns_text_.size() < 256) dns_text_ += c;
                 continue;
             }
+            if (data_ == Data::Dns && dns_text_.size() < 256) dns_text_ += ' ';
             if (line_.empty()) continue;
+            if (data_ == Data::Dns) {
+                if (line_ == "OK" || line_ == "ERROR" || line_.rfind("+CME ERROR", 0) == 0) {
+                    takeDns();
+                    line_.clear();
+                    dial();
+                }
+                line_.clear();
+                continue;
+            }
             if (data_ == Data::Command) {
-                Serial.printf("[lte] < %s\n", line_.c_str());
+                // +CGDCONT lines carry the context's address (it identifies the subscriber): logged up to the APN.
+                std::string shown = line_;
+                if (shown.rfind("+CGDCONT:", 0) == 0) {
+                    size_t commas = 0, cut = std::string::npos;
+                    for (size_t j = 0; j < shown.size(); ++j)
+                        if (shown[j] == ',' && ++commas == 3) {
+                            cut = j;
+                            break;
+                        }
+                    if (cut != std::string::npos) shown = shown.substr(0, cut) + ",<address hidden>,...";
+                }
+                Serial.printf("[lte] < %s\n", shown.c_str());
                 if (line_ == "OK" || line_ == "ERROR" || line_.rfind("+CME ERROR", 0) == 0) data_ = Data::Idle;
             } else if (data_ == Data::Dialing) {
                 if (line_.rfind("CONNECT", 0) == 0) {
@@ -214,6 +289,7 @@ private:
     std::mutex tx_;  // one whole CMUX frame at a time: the AT DLCI (modem task) and PPP (lwIP task) both send
     Data data_ = Data::Idle;
     std::string line_;
+    std::string dns_text_;  // AT+CDNSCFG? answer, collected until OK
     uint32_t dial_at_ = 0;
     bool mux_ = false;
     uint8_t open_ = 0;

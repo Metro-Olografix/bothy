@@ -23,5 +23,8 @@ void input(const uint8_t* data, size_t len);  // bytes from the data DLCI while 
 void stop();                       // close PPP (LCP terminate); the DLCI and CMUX stay up (docs/14 §3)
 State state();
 uint32_t ipv4();                   // network byte order, 0 = none
+// The operator's IPv4 resolvers as the modem reports them (AT+CDNSCFG?), network byte order, 0 = none. Used when
+// IPCP brings no DNS (the A7682E does not, seen 2026-12-08).
+void setModemDns(uint32_t primary, uint32_t secondary);
 
 }  // namespace bothy::fw::datalink

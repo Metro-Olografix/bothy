@@ -36,6 +36,11 @@ Items marked *inferred*, *estimate* or *unverified* are not facts yet (see CLAUD
 - Still open: Reticulum over the PPP link (hub address), Q17 second half (one `AT+CMGL` of the D14 SMS sweep timed
   out right after PPP came up: AT on DLCI 1 during PPP needs a closer look), Q18-Q20.
 
+**DNS and reachability (2026-12-08, D27):** TIM's attach bearer (cid 1, APN `lte.tim.it...`) brings no DNS in IPCP
+nor in `AT+CGCONTRDP`; Bothy falls back to Quad9. Even by address, TCP to the hub got no answer: after PPP came up
+the data DLCI received no IP packets. Next suspect: the attach bearer has no internet routing, and `ibox.tim.it`
+(NV write, owner's call) is the test.
+
 **D25 (2026-12-08):** the data link is driven by `src/net/DataPolicy.h` (on demand by default; Settings > Interfaces >
 LTE: Off / On demand / Always on, optional timed sync), the hub is set in the same page and applied live, and
 `lte up` / `lte down` on the console hold / release the link through that policy instead of dialling directly.
