@@ -67,6 +67,7 @@ for the area you are touching. Upstream code and datasheets are fetched with `sc
 - Touch is the **CST66xx** family (CST3530; I2C 0x1A, INT 12; identified 2026-12-08, `hal/Touch`); charger may be
   **SY6970 (0x6A) or BQ25896 (0x6B)** (this unit: SY6970). Haptics: DRV2605L (0x5A, P05).
 - The two side buttons are RST (hardware reset) and BOOT (GPIO0): BOOT scrolls pages (short = down, hold = up).
+  The power button is on the +Z long side (charger QON, inferred; not readable by the firmware).
   There are no volume keys. Power off / restart: app list > Power (BATFET_DIS on the charger; not on USB).
   The three touch keys are configurable (Settings > Touch keys, NVS `bothy_ui` tk0-tk2).
 - Voice notes: ratspeak's memo worker stops a take when the UI heartbeat is older than 1 s; an e-paper refresh blocks

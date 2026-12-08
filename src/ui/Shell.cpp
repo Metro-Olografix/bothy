@@ -1187,7 +1187,7 @@ void showOff() {
     lv_obj_t* img = lv_img_create(c);
     lv_img_set_src(img, &img_bothy_house);
     w::label(c, "Bothy is off", theme::kFontTitle, false);
-    w::label(c, "Plug in USB to turn it on.", theme::kFontSmall, false);
+    w::label(c, "Press the power button to turn it on.", theme::kFontSmall, false);
     lv_scr_load(s.off_scr);
     s.off = true;
     requestFullRefresh();

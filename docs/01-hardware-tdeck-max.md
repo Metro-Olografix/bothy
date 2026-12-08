@@ -23,7 +23,9 @@ README, `docs/A7682E_vs_A7670G.md`; LilyGO wiki T-Deck Max page; Meck `variants/
   - E-paper **front light** (Pro had none).
   - Keyboard backlight (also on Pro).
   - "3 x touch button" (capacitive buttons below the screen; Meck describes them as part of the touch panel).
-  - "QWIIC slot, power button, antenna mode switch" listed as added features in the comparison sheet.
+  - "QWIIC slot, power button, antenna mode switch" listed as added features in the comparison sheet. **The power
+    button is on the +Z long side (`08`), confirmed by the owner 2026-12-08**; it is presumably the charger's QON input
+    (schematic `KEY1` at the SY6970, *inferred*), so the firmware cannot read it.
     **QWIIC pins are not documented in pinmap.md** — check the schematic if needed.
 - Dimensions: T-Deck Pro wiki gives **120 × 66 × 13.5 mm**; case STLs measure 120.15 × 65.85 mm, ~13 mm stack.
 - Battery: README says **3.7 V 1400 mAh**; Max wiki says **1500 mAh**. The BQ27220 reports a design capacity of

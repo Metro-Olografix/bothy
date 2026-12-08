@@ -75,5 +75,5 @@ App list > Power: **Restart** or **Power off**. Both first run the core's mainte
 turns the modem off (`AT+CPOF`), holds the touch controller in reset (as LilyGO's `ui_shutdown_on()`), then sets
 BATFET_DIS (charger REG09 bit 5, SY6970 and BQ25896, XPowersLib) to cut the battery path. With USB connected (REG0B
 VBUS status not 0) that cannot switch the device off, so Bothy refuses before stopping anything. Turning it back on:
-plug in USB (XPowersLib: "powered on by pressing the PWR button or by connecting the power supply"; which physical
-button is PWR/QON on the Max is not confirmed, the two side buttons are RST and BOOT).
+the power button on the +Z long side (owner, 2026-12-08) or USB (XPowersLib: "powered on by pressing the PWR button
+or by connecting the power supply"). *Not yet tried on this board:* that the button turns it on after BATFET_DIS.

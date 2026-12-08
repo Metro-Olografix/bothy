@@ -138,7 +138,7 @@ Findings that change the plan:
 | Boot watchdog | `task_wdt` on IDLE1 at boot: `MessageStore::loadStartupMetadata` and WriteQueue's scan read LittleFS for > 5 s without blocking (decoded backtraces). Fixed in `MessageTransactions::nextRecord` (one tick every 100 ms); 60 s boot capture clean |
 | Boot screen | Drawn on the device: one full refresh, then one partial per stage, then the shell |
 | Voice notes | "Recording stopped" at once: e-paper refresh starved the memo heartbeat (`04`). Console record 6 s → ready → discard with clean phases after the fix; sending to a peer: owner's test |
-| Power menu | Built; power off is refused on USB (charger REG0B VBUS status). Power off on battery and the way to turn the device back on (USB, or a PWR button if `08`'s "+Z" switch is one) are still to be tried |
+| Power menu | Built; power off is refused on USB (charger REG0B VBUS status). Power off on battery, and turning it back on with the power button (+Z side, confirmed by the owner) or USB, are still to be tried |
 
 Not yet covered by an env: ES8311, haptics, GNSS, fuel gauge (step 12) and the power profile (step 13); they come
 with M4/M5. Driver notes found while writing them:
