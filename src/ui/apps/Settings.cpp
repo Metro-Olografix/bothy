@@ -10,6 +10,7 @@
 //            ├─ Reticulum ── Display name
 //            │            └─ Advanced (D8) ── access code (IFAC) per interface
 //            ├─ Privacy, Security, Display, About
+#include <algorithm>
 #include <cstdlib>
 
 #include "../Shell.h"
@@ -30,6 +31,9 @@ enum PageKind {
     kLora,
     kLte,
     kHub,
+    kWifi,
+    kWifiScan,
+    kWifiAdd,  // arg: index in model.wifi_scan, or kManual to type the name
     kReticulum,
     kName,
     kAdvanced,
@@ -90,6 +94,23 @@ const char* dataModeText(LteData d) {
     return "";
 }
 
+constexpr uint32_t kManual = 0xFFFFFFFFu;
+
+const char* priorityText(UplinkPriority p) {
+    switch (p) {
+        case UplinkPriority::WifiFirst: return "Wi-Fi, then LTE";
+        case UplinkPriority::LteFirst: return "LTE, then Wi-Fi";
+        case UplinkPriority::WifiOnly: return "Wi-Fi only";
+        case UplinkPriority::LteOnly: return "LTE only";
+    }
+    return "";
+}
+
+std::string rssiText(int8_t rssi) {
+    const int bars = rssi >= -55 ? 4 : rssi >= -65 ? 3 : rssi >= -75 ? 2 : rssi >= -85 ? 1 : 0;
+    return std::string(size_t(bars), '|') + std::string(size_t(4 - bars), '.') + " " + std::to_string(rssi) + " dBm";
+}
+
 Settings& cfg() { return shell::model().settings; }
 
 void changed() { shell::settingsChanged(); }
@@ -118,6 +139,31 @@ std::string lteState() {
     return s.lte_data == LteData::OnDemand ? "on demand" : "data down";
 }
 
+// What the Wi-Fi interface is doing.
+std::string wifiState() {
+    const Model& m = shell::model();
+    const Settings& s = m.settings;
+    if (s.uplink_priority == UplinkPriority::LteOnly) return "not used";
+    if (!s.wifi_on) return "off";
+    if (s.radio_silence) return "silenced";
+    switch (m.status.wifi) {
+        case WifiState::Connected: return m.status.wifi_ssid;
+        case WifiState::Connecting: return "joining";
+        case WifiState::NoNetwork: return s.wifi_networks.empty() ? "no networks" : "out of range";
+        case WifiState::Off: break;
+    }
+    return "off";
+}
+
+std::string uplinkText() {
+    switch (shell::model().status.uplink) {
+        case Uplink::Wifi: return "via Wi-Fi";
+        case Uplink::Lte: return "via LTE";
+        case Uplink::None: break;
+    }
+    return "no IP link";
+}
+
 std::string hubText() {
     const Settings& s = cfg();
     if (s.hub_host.empty()) return "not set";
@@ -137,7 +183,7 @@ public:
         if (fields_[0]) return;  // never rebuild under a text field being edited
         // Only the pages that show live state follow Status/Mesh: a rebuild is an e-paper refresh.
         const bool live = k == kRoot || k == kInterfaces || k == kLora || k == kLte || k == kHub || k == kAbout ||
-                          k == kReticulum;
+                          k == kReticulum || k == kWifi || k == kWifiScan;
         if (c.what == Change::Settings || (live && (c.what == Change::Status || c.what == Change::Mesh)))
             invalidate();
     }
@@ -152,6 +198,9 @@ protected:
             case kLora: buildLora(pg); break;
             case kLte: buildLte(pg); break;
             case kHub: buildHub(pg); break;
+            case kWifi: buildWifi(pg); break;
+            case kWifiScan: buildWifiScan(pg); break;
+            case kWifiAdd: buildWifiAdd(pg, p.arg); break;
             case kReticulum: buildReticulum(pg); break;
             case kName: buildName(pg); break;
             case kAdvanced: buildAdvanced(pg); break;
@@ -215,7 +264,8 @@ private:
         w::header(pg, "Settings");
         body_ = w::scrollBody(pg);
         const Settings& s = cfg();
-        link(body_, "Interfaces", "LoRa " + loraState() + " · LTE " + lteState(), kInterfaces);
+        link(body_, "Interfaces", "LoRa " + loraState() + " · Wi-Fi " + wifiState() + " · LTE " + lteState(),
+             kInterfaces);
         link(body_, "Reticulum", s.display_name + " · announce " + minutesText(s.announce_min), kReticulum);
         link(body_, "Privacy", s.radio_silence ? "radio silence ON" : "radio silence, mic, home screen", kPrivacy);
         link(body_, "Security", "auto-lock " + autoLockText(s.auto_lock_s), kSecurity);
@@ -233,12 +283,22 @@ private:
         body_ = w::scrollBody(pg);
         const Model& m = shell::model();
         w::row(body_, "LoRa", "868 MHz mesh radio", loraState(), [this] { push(kLora); });
-        w::row(body_, "LTE", "Reticulum hub " + hubText(), lteState(), [this] { push(kLte); });
-        if (m.settings.radio_silence) note(body_, "Radio silence is on (Privacy): LoRa only listens, LTE data is off.");
+        w::row(body_, "Wi-Fi", "home and known networks", wifiState(), [this] { push(kWifi); });
+        w::row(body_, "LTE", "mobile data", lteState(), [this] { push(kLte); });
+        w::section(body_, "Reticulum hub");
+        option(body_, "Hub", hubText(), [this] { push(kHub); });
+        if (!m.settings.hub_host.empty())
+            info(body_, "Connection", m.status.hub_up ? "connected " + uplinkText() : uplinkText());
+        option(body_, "Priority", priorityText(m.settings.uplink_priority), [] {
+            w::choose("Hub over", {{"Wi-Fi, then LTE (default)", [] { cfg().uplink_priority = UplinkPriority::WifiFirst; changed(); }},
+                                   {"LTE, then Wi-Fi", [] { cfg().uplink_priority = UplinkPriority::LteFirst; changed(); }},
+                                   {"Wi-Fi only", [] { cfg().uplink_priority = UplinkPriority::WifiOnly; changed(); }},
+                                   {"LTE only", [] { cfg().uplink_priority = UplinkPriority::LteOnly; changed(); }}});
+        });
+        if (m.settings.radio_silence) note(body_, "Radio silence is on (Privacy): Wi-Fi and LTE data are off.");
         note(body_,
-             "Reticulum sends each message over the interface it learned the path from; both interfaces run at the "
-             "same time. LoRa costs little and is always listening. LTE reaches the network from anywhere through "
-             "your hub, at a much higher battery cost.");
+             "LoRa always runs. The hub is reached over one IP link at a time, chosen by the priority: Wi-Fi costs "
+             "far less battery than LTE. With Wi-Fi first, LTE comes up only when no known Wi-Fi is in reach.");
     }
 
     void buildLora(lv_obj_t* pg) {
@@ -310,15 +370,9 @@ private:
                 break;
         }
 
-        w::section(body_, "Reticulum hub");
-        option(body_, "Hub", hubText(), [this] { push(kHub); });
-        if (!s.hub_host.empty())
-            info(body_, "Connection", m.status.hub_up                     ? "connected"
-                                      : m.status.data == DataLink::Up     ? "connecting"
-                                                                          : "waits for data");
         note(body_,
-             "Your transport node, reached over TCP. Without a hub, LTE data has nothing to carry. APN: the "
-             "network's default bearer; changing it writes modem settings (console, owner only).");
+             "LTE carries the Reticulum hub (Interfaces > Hub) when the priority lets it. APN: set on the modem "
+             "(console, owner only).");
     }
 
     static void toggleModem() {
@@ -356,6 +410,108 @@ private:
             }
             cfg().hub_host = host;
             if (!host.empty()) cfg().hub_port = uint16_t(port);
+            return true;
+        };
+    }
+
+    // ------------------------------------------------------------ Wi-Fi (D29)
+    void buildWifi(lv_obj_t* pg) {
+        w::header(pg, "Wi-Fi");
+        body_ = w::scrollBody(pg);
+        const Model& m = shell::model();
+        const Settings& s = cfg();
+        option(body_, "Wi-Fi", onOff(s.wifi_on), [] {
+            cfg().wifi_on = !cfg().wifi_on;
+            changed();
+        });
+        info(body_, "State", wifiState());
+        if (m.status.wifi == WifiState::Connected) info(body_, "Signal", rssiText(m.status.wifi_rssi));
+        w::section(body_, "Saved networks");
+        for (size_t i = 0; i < s.wifi_networks.size(); ++i) {
+            const std::string ssid = s.wifi_networks[i].ssid;
+            const bool here = m.status.wifi == WifiState::Connected && m.status.wifi_ssid == ssid;
+            w::row(body_, ssid, s.wifi_networks[i].password.empty() ? "open" : "password saved", here ? "connected" : "",
+                   [i, ssid] {
+                       std::vector<std::pair<std::string, w::Fn>> opts;
+                       if (i > 0)
+                           opts.push_back({"Try it first", [i] {
+                                               auto& n = cfg().wifi_networks;
+                                               if (i < n.size()) std::rotate(n.begin(), n.begin() + long(i), n.begin() + long(i) + 1);
+                                               changed();
+                                           }});
+                       opts.push_back({"Forget", [i] {
+                                           auto& n = cfg().wifi_networks;
+                                           if (i < n.size()) n.erase(n.begin() + long(i));
+                                           changed();
+                                       }});
+                       w::choose(ssid, opts);
+                   });
+        }
+        if (s.wifi_networks.empty()) note(body_, "No saved networks yet.");
+        w::button(w::buttonRow(body_), LV_SYMBOL_PLUS " Add network", [this] {
+            shell::backend().wifiScan();
+            push(kWifiScan);
+        }, true);
+        note(body_,
+             "Saved networks are tried in this order. Passwords are stored unencrypted on the device until storage "
+             "encryption comes (after testing). Wi-Fi stays connected while it is on: a few mA, far below LTE data.");
+    }
+
+    void buildWifiScan(lv_obj_t* pg) {
+        const Model& m = shell::model();
+        w::header(pg, "Add network", "Scan", [] { shell::backend().wifiScan(); });
+        body_ = w::scrollBody(pg);
+        if (m.wifi_scanning) note(body_, "Scanning...");
+        for (size_t i = 0; i < m.wifi_scan.size(); ++i) {
+            const auto& r = m.wifi_scan[i];
+            w::row(body_, (r.secure ? LV_SYMBOL_EYE_CLOSE " " : "") + r.ssid, rssiText(r.rssi), LV_SYMBOL_RIGHT,
+                   [this, i] { push(kWifiAdd, uint32_t(i)); });
+        }
+        if (!m.wifi_scanning && m.wifi_scan.empty()) note(body_, "No networks found. Scan again, or type the name.");
+        link(body_, "Other network", "type the name (hidden networks)", kWifiAdd, kManual);
+    }
+
+    void buildWifiAdd(lv_obj_t* pg, uint32_t idx) {
+        const Model& m = shell::model();
+        const bool manual = idx == kManual || idx >= m.wifi_scan.size();
+        const std::string ssid = manual ? std::string() : m.wifi_scan[idx].ssid;
+        const bool secure = manual || m.wifi_scan[idx].secure;
+        w::header(pg, manual ? "Other network" : ssid, "Save", [this] { save_(); });
+        body_ = w::scrollBody(pg);
+        lv_obj_set_style_pad_all(body_, 4, 0);
+        int f = 0;
+        if (manual) {
+            w::label(body_, "Network name (SSID)", theme::kFontSmall);
+            fields_[f++] = field("network name", "", 32);
+        }
+        if (secure) {
+            w::label(body_, "Password", theme::kFontSmall);
+            fields_[f++] = field("password", "", 63, true);
+        }
+        if (!secure) note(body_, "Open network: anyone nearby can see the traffic. Reticulum's own encryption still protects messages.");
+        if (fields_[0]) lv_group_focus_obj(fields_[0]);
+        on_save_ = [this, manual, ssid, secure] {
+            WifiNetwork n;
+            n.ssid = manual ? fieldText(0) : ssid;
+            if (secure) n.password = fieldText(manual ? 1 : 0);
+            if (n.ssid.empty() || n.ssid.size() > 32) {
+                shell::toast("Not saved", "The network name has 1-32 characters");
+                return false;
+            }
+            if (!n.password.empty() && n.password.size() < 8) {
+                shell::toast("Not saved", "A WPA password has at least 8 characters");
+                return false;
+            }
+            auto& list = cfg().wifi_networks;
+            for (auto it = list.begin(); it != list.end(); ++it)
+                if (it->ssid == n.ssid) {
+                    list.erase(it);
+                    break;
+                }
+            list.insert(list.begin(), n);  // the network just added is tried first
+            if (list.size() > 8) list.resize(8);
+            cfg().wifi_on = true;
+            onBack();  // leave the scan page too: save_() pops this page
             return true;
         };
     }
@@ -501,12 +657,12 @@ private:
         });
         if (shell::model().features.lora_rx_only)
             note(body_,
-                 "Bothy stops transmitting: LoRa only listens and LTE data stays off. The modem stays registered so "
-                 "112 works. Your interface settings are kept for when you turn it off.");
+                 "Bothy stops transmitting: LoRa only listens, Wi-Fi and LTE data stay off. The modem stays "
+                 "registered so 112 works. Your interface settings are kept for when you turn it off.");
         else
             note(body_,
-                 "LTE data stays off; the modem stays registered so 112 works. LoRa RX-only is not in this firmware "
-                 "yet: LoRa still transmits (announces, replies).");
+                 "Wi-Fi and LTE data stay off; the modem stays registered so 112 works. LoRa RX-only is not in this "
+                 "firmware yet: LoRa still transmits (announces, replies).");
         option(body_, "Microphone", onOff(cfg().mic), [] {
             cfg().mic = !cfg().mic;
             changed();

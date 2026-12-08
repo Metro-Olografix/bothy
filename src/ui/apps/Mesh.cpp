@@ -62,14 +62,22 @@ private:
         const char* lora = !m.status.lora_ok ? "down" : m.loraTransmits() ? "RX/TX" : "RX only";
         w::row(body_, "LoRa", m.mesh.lora_summary, lora, {});
         const Settings& set = m.settings;
+        std::string wifi = !set.wifiOn() ? "off"
+                           : m.status.wifi == WifiState::Connected ? "connected"
+                           : m.status.wifi == WifiState::Connecting ? "joining"
+                                                                     : "no network";
+        w::row(body_, "Wi-Fi", m.status.wifi == WifiState::Connected ? m.status.wifi_ssid : "", wifi, {});
         std::string lte;
-        if (set.hub_host.empty()) lte = "no hub";
-        else if (!set.modem_power || m.status.modem == ModemState::Off) lte = "modem off";
+        if (!set.modem_power || m.status.modem == ModemState::Off) lte = "modem off";
         else if (set.lteData() == LteData::Off) lte = set.radio_silence ? "silenced" : "data off";
-        else if (m.status.hub_up) lte = "connected";
-        else if (m.status.data == DataLink::Up || m.status.data == DataLink::Starting) lte = "connecting";
+        else if (m.status.data == DataLink::Up) lte = "data up";
+        else if (m.status.data == DataLink::Starting) lte = "connecting";
         else lte = set.lteData() == LteData::OnDemand ? "on demand" : "down";
-        w::row(body_, "LTE hub", set.hub_host.empty() ? "Settings > Interfaces > LTE" : set.hub_host, lte, {});
+        w::row(body_, "LTE", "", lte, {});
+        std::string hub = set.hub_host.empty() ? "no hub"
+                          : m.status.hub_up ? (m.status.uplink == Uplink::Wifi ? "via Wi-Fi" : "via LTE")
+                                            : "waiting";
+        w::row(body_, "Hub", set.hub_host.empty() ? "Settings > Interfaces" : set.hub_host, hub, {});
 
         w::section(body_, "Propagation node");
         if (!m.settings.propagation) {

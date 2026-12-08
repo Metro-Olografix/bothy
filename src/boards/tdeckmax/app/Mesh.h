@@ -48,6 +48,10 @@ NetSettings netSettings();                    // UI task: as stored
 void setNetSettings(const NetSettings& ns);   // UI task: persist and apply live
 bool hubConfigured();
 bool hubConnected();                          // the TCP interface to the hub is connected (updated by the service task)
+// D29: an IP uplink (Wi-Fi or LTE) is active. A change of uplink calls reconnectHub(): a TCP connection is bound to
+// the link it was opened on, so the hub opens a new one over the new default netif.
+void setUplinkUp(bool up);
+void reconnectHub();
 
 // Serial console commands for bring-up without the UI (M1 acceptance by hand). Returns true if `line` was one.
 //   mesh            status line         announce        send an announce now

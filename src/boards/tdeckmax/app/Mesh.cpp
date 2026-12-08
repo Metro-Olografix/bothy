@@ -68,6 +68,8 @@ TCPClientInterface* hub = nullptr;
 int hubId = -1;
 std::atomic<bool> hubUp{false};
 std::atomic<bool> hubSet{false};
+std::atomic<bool> uplinkUp{false};       // D29: Wi-Fi or LTE carries IP (FirmwareBackend's uplink policy)
+std::atomic<bool> hubReconnect{false};
 
 // D8/D25 network settings: `current` is what the service task applied, `pending` what the UI asked for last.
 std::mutex netLock;
@@ -176,7 +178,7 @@ bool applyHub(const NetSettings& ns) {
             Serial.println("[lte] no Reticulum hub set (Settings > Interfaces > LTE, or console: hub <host> <port>)");
             return true;
         }
-        TCPClientInterface::setLinkUp([] { return datalink::state() == datalink::State::Up; });
+        TCPClientInterface::setLinkUp([] { return uplinkUp.load(); });
         hub = new TCPClientInterface(ns.hub_host.c_str(), ns.hub_port, "LTE hub");
         hubId = protocolRuntime.pump().attachTcp(hub);
         const bool ok = hubId >= 0 && hub->start();
@@ -296,6 +298,18 @@ void networkPoll() {
         backend->loop();
     }
     pollNetSettings();
+    if (hub && hubReconnect) {
+        // Same host, new connection over the new uplink. retarget() clears the host, so copy it first.
+        const std::string host = hub->host();
+        const uint16_t port = hub->port();
+        if (hub->retarget(host.c_str(), port)) {
+            hubReconnect = false;
+            hubUp = false;
+            protocolRuntime.pump().replaceTcp(size_t(hubId - RustInterfacePump::TCP_IFACE_BASE));
+            if (hub->valid()) hub->start();
+            Serial.println("[net] hub reconnecting over the new uplink");
+        }
+    }
     if (hub) {
         hub->loop();
         // D25: announce once per hub connection, so the transport node learns the path back to this device while
@@ -477,6 +491,8 @@ void setNetSettings(const NetSettings& ns) {
 }
 
 bool hubConfigured() { return hubSet; }
+void setUplinkUp(bool up) { uplinkUp = up; }
+void reconnectHub() { hubReconnect = true; }
 bool hubConnected() { return hubUp; }
 
 handheld::ServiceClient& client() { return serviceClient; }

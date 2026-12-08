@@ -182,6 +182,7 @@ void updateBar() {
     lv_label_set_text(s.bar_time, clockText().c_str());
 
     std::string r;
+    if (st.wifi == WifiState::Connected) r += LV_SYMBOL_WIFI " ";  // D29
     if (!st.lora_ok) r += "no LoRa ";
     else if (!s.m.loraTransmits()) r += "LoRa RX ";
     bool show_sig = false;
@@ -275,17 +276,23 @@ void showToast(const std::string& title, const std::string& body, uint32_t conv)
 // A sync asks the propagation node for waiting messages, over LoRa and (D25, on demand) the LTE hub.
 void syncRequest() {
     const Settings& set = s.m.settings;
-    const bool lte = set.lteData() != LteData::Off && !set.hub_host.empty() && s.m.status.modem != ModemState::Off;
+    const bool wifi = set.wifiOn() && set.uplink_priority != UplinkPriority::LteOnly &&
+                      s.m.status.wifi == WifiState::Connected;
+    const bool lte = !wifi && set.lteData() != LteData::Off && set.uplink_priority != UplinkPriority::WifiOnly &&
+                     s.m.status.modem != ModemState::Off;
+    const bool ip = !set.hub_host.empty() && (wifi || lte);
     if (!set.propagation) {
         showToast(LV_SYMBOL_REFRESH " Cannot sync", "No propagation node: Settings > Reticulum", 0);
         return;
     }
-    if (!s.m.status.lora_ok && !lte) {
-        showToast(LV_SYMBOL_REFRESH " Cannot sync", "Neither LoRa nor the LTE hub is available", 0);
+    if (!s.m.status.lora_ok && !ip) {
+        showToast(LV_SYMBOL_REFRESH " Cannot sync", "Neither LoRa nor the hub is available", 0);
         return;
     }
     s.be->syncPropagation();
-    showToast(LV_SYMBOL_REFRESH " Syncing", lte ? "Propagation node, LoRa and LTE" : "Propagation node over LoRa", 0);
+    showToast(LV_SYMBOL_REFRESH " Syncing",
+              !ip ? "Propagation node over LoRa" : wifi ? "Propagation node, LoRa and Wi-Fi" : "Propagation node, LoRa and LTE",
+              0);
 }
 
 // ---------------------------------------------------------------- face (home screen)
@@ -359,6 +366,7 @@ void buildStatusRow(lv_obj_t* parent) {
     }
     if (!st.lora_ok) indicator(left, LV_SYMBOL_SHUFFLE " off");
     else indicator(left, m.loraTransmits() ? LV_SYMBOL_SHUFFLE : LV_SYMBOL_SHUFFLE " RX");
+    if (st.wifi == WifiState::Connected) indicator(left, LV_SYMBOL_WIFI);
     if (!st.storage_ok) indicator(left, LV_SYMBOL_SD_CARD "!");  // messages are not being saved
 
     const int p = st.battery_pct;

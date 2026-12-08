@@ -11,6 +11,8 @@
 #include <cstdint>
 #include <functional>
 
+struct esp_netif_obj;
+
 namespace bothy::fw::datalink {
 
 enum class State : uint8_t { Down, Starting, Up, Failed };
@@ -26,5 +28,8 @@ uint32_t ipv4();                   // network byte order, 0 = none
 // The operator's IPv4 resolvers as the modem reports them (AT+CDNSCFG?), network byte order, 0 = none. Used when
 // IPCP brings no DNS (the A7682E does not, seen 2026-12-08).
 void setModemDns(uint32_t primary, uint32_t secondary);
+// The resolvers this link uses since it got its address (network byte order); false before.
+bool dns(uint32_t out[2]);
+::esp_netif_obj* pppNetif();  // nullptr before init()
 
 }  // namespace bothy::fw::datalink

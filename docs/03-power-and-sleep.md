@@ -68,6 +68,12 @@ their state during ESP32 light sleep (it's an external I2C chip).
    the owner's unit) or BQ25896 (0x6B) — detect at boot.
 10. Use the shared-SPI mutex so e-paper updates never block LoRa reads (see `04`).
 
+## Wi-Fi (D29, 2026-12-08)
+
+Off by default. While on it stays associated with modem sleep (`WiFi.setSleep(true)`, wake per DTIM); the current
+while associated and idle is not measured yet (add to Q19's power run). With the default priority (Wi-Fi, then LTE)
+LTE data stays off while Wi-Fi is connected, so at home the expensive link is not used.
+
 ## Power off and restart (2026-12-08)
 
 App list > Power: **Restart** or **Power off**. Both first run the core's maintenance barrier (`Operation::Restart` /

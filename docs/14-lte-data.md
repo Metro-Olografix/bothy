@@ -181,9 +181,15 @@ applied live (D25). IFAC on the hub interface: Reticulum > Advanced (16-byte tag
 ## 7. Wi-Fi
 
 The ESP32-S3 has 2.4 GHz Wi-Fi (`01`). It is far cheaper in power than LTE data for syncs at home, and the IP/TLS
-path above (lwIP + mbedTLS) is the same, so apps do not care which link carries their traffic. `13` §8 asks to
-remove Wi-Fi at compile time for phase 1; with this scope that becomes "compiled in, off by default, user toggle".
-Owner decision (`13` §13, item 7).
+path above (lwIP + mbedTLS) is the same, so apps do not care which link carries their traffic.
+
+**Built 2026-12-08 (D29):** station mode, off by default (Settings > Interfaces > Wi-Fi: on/off, saved networks in
+order, scan, password). `app/WifiLink` (Arduino WiFi, `persistent(false)`, modem sleep) joins the saved networks in
+turn (15 s each, then a 30 s pause). `src/net/LinkPolicy.h` chooses the uplink from the priority in Settings >
+Interfaces (Wi-Fi then LTE, LTE then Wi-Fi, Wi-Fi only, LTE only); `FirmwareBackend::pollData` makes that netif the
+default, re-asserts its DNS (lwIP keeps one DNS list: PPP's IPCP and Wi-Fi's DHCP overwrite each other), and has
+`app/Mesh` open a new hub connection when the uplink changes. With Wi-Fi first, the LTE data policy is held at Off
+while Wi-Fi is connected. Not yet: AutoInterface for Reticulum peers on the LAN, AP mode.
 
 ## 8. Implementation steps (each one flashable and testable)
 

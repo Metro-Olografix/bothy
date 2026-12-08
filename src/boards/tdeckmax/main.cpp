@@ -342,11 +342,22 @@ void pollConsole() {
                               (unsigned long)(millis() - t0));
             } else if (!std::strcmp(line, "audio")) {
                 audioTest();
+            } else if (!std::strcmp(line, "wifi scan")) {
+                backend.wifiScan();  // the count is logged by WifiLink; names only on the screen
+            } else if (!std::strcmp(line, "wifi")) {
+                // State only: no network names, no addresses (D29).
+                const auto& st = bothy::ui::shell::model().status;
+                static const char* kState[] = {"off", "joining", "connected", "no network"};
+                static const char* kUp[] = {"none", "Wi-Fi", "LTE"};
+                Serial.printf("[wifi] %s, RSSI %d dBm, saved networks %u; uplink %s, hub %s\n",
+                              kState[uint8_t(st.wifi) & 3], int(st.wifi_rssi),
+                              unsigned(bothy::ui::shell::model().settings.wifi_networks.size()),
+                              kUp[uint8_t(st.uplink) % 3], st.hub_up ? "connected" : "not connected");
             } else if (!std::strcmp(line, "lte")) {
                 Serial.printf("[lte] data link state %d (0 down, 1 starting, 2 up, 3 failed)\n",
                               int(bothy::fw::datalink::state()));
             } else if (!bothy::fw::mesh::command(line)) {
-                Serial.println("[con] commands: mesh, announce, nodes, send <hex> <text>, hub, ifac, gps, lte, lte up, lte down, apn [name], audio, haptic, inbox, read");
+                Serial.println("[con] commands: mesh, announce, nodes, send <hex> <text>, hub, ifac, wifi, gps, lte, lte up, lte down, apn [name], audio, haptic, inbox, read");
             }
             len = 0;
         } else if (len < sizeof(line) - 1) {

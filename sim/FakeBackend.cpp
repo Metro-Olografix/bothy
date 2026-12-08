@@ -536,15 +536,9 @@ void FakeBackend::saveSettings(const Settings& s) {
     if (!old.loraTransmits() && s.loraTransmits()) flushQueued();
     if (old.lte_sync_min != s.lte_sync_min) data_.setInterval(s.lte_sync_min, now_ms_);
     if (old.hub_host != s.hub_host || old.hub_port != s.hub_port) {
-        std::printf("[lte] %u ms: hub %s:%u (applied live)\n", unsigned(now_ms_), s.hub_host.c_str(), unsigned(s.hub_port));
+        std::printf("[net] %u ms: hub %s:%u (applied live)\n", unsigned(now_ms_), s.hub_host.c_str(), unsigned(s.hub_port));
+        st.uplink = Uplink::None;  // pollData reconnects the hub over the active uplink
         st.hub_up = false;
-        if (st.data == DataLink::Up && !s.hub_host.empty()) after(2000, [this, g = data_gen_] {
-            if (g == data_gen_ && m_->status.data == DataLink::Up) {
-                m_->status.hub_up = true;
-                emit(Change::Status);
-                flushQueued();
-            }
-        });
     }
     if (old.lora_ifac != s.lora_ifac || old.hub_ifac != s.hub_ifac || old.stamps_enforced != s.stamps_enforced ||
         old.ratchets_enforced != s.ratchets_enforced)
@@ -566,19 +560,102 @@ void FakeBackend::flushQueued() {
 
 void FakeBackend::dataDown() {
     Status& st = m_->status;
-    if (st.data == DataLink::Down && !st.hub_up) return;
+    if (st.data == DataLink::Down) return;
     ++data_gen_;
     st.data = DataLink::Down;
-    st.hub_up = false;
     std::printf("[lte] %u ms: data link down\n", unsigned(now_ms_));
     emit(Change::Status);
+}
+
+// The simulated world's Wi-Fi networks (scan results and what can be joined).
+namespace {
+struct SimAp {
+    const char* ssid;
+    int8_t rssi;
+    bool secure;
+};
+const SimAp kSimAps[] = {{"Casa", -48, true}, {"Rifugio", -71, true}, {"Guest", -80, false}};
+const SimAp* simAp(const std::string& ssid) {
+    for (const auto& a : kSimAps)
+        if (ssid == a.ssid) return &a;
+    return nullptr;
+}
+}  // namespace
+
+void FakeBackend::wifiScan() {
+    m_->wifi_scanning = true;
+    m_->wifi_scan.clear();
+    emit(Change::Status);
+    after(2500, [this] {
+        m_->wifi_scan.clear();
+        for (const auto& a : kSimAps) m_->wifi_scan.push_back({a.ssid, a.rssi, a.secure});
+        m_->wifi_scanning = false;
+        std::printf("[wifi] %u ms: scan done, %u networks\n", unsigned(now_ms_), unsigned(m_->wifi_scan.size()));
+        emit(Change::Status);
+    });
+}
+
+// Wi-Fi station: join the first saved network that exists in the simulated world (any password works, except one
+// containing "wrong").
+void FakeBackend::pollWifi(bool allowed) {
+    Status& st = m_->status;
+    const Settings& s = m_->settings;
+    const SimAp* target = nullptr;
+    const WifiNetwork* net = nullptr;
+    for (const auto& n : s.wifi_networks)
+        if (const SimAp* a = simAp(n.ssid); a && n.password.find("wrong") == std::string::npos) {
+            target = a;
+            net = &n;
+            break;
+        }
+    if (!allowed) {
+        if (st.wifi != WifiState::Off) {
+            ++wifi_gen_;
+            st.wifi = WifiState::Off;
+            st.wifi_ssid.clear();
+            std::printf("[wifi] %u ms: off\n", unsigned(now_ms_));
+            emit(Change::Status);
+        }
+        return;
+    }
+    if (!target) {
+        if (st.wifi != WifiState::NoNetwork) {
+            ++wifi_gen_;
+            st.wifi = WifiState::NoNetwork;
+            st.wifi_ssid.clear();
+            emit(Change::Status);
+        }
+        return;
+    }
+    if ((st.wifi == WifiState::Connected || st.wifi == WifiState::Connecting) && st.wifi_ssid == net->ssid) return;
+    st.wifi = WifiState::Connecting;
+    st.wifi_ssid = net->ssid;
+    emit(Change::Status);
+    std::printf("[wifi] %u ms: joining a saved network\n", unsigned(now_ms_));
+    after(1500, [this, g = ++wifi_gen_, rssi = target->rssi] {
+        if (g != wifi_gen_ || m_->status.wifi != WifiState::Connecting) return;
+        m_->status.wifi = WifiState::Connected;
+        m_->status.wifi_rssi = rssi;
+        std::printf("[wifi] %u ms: connected (DHCP)\n", unsigned(now_ms_));
+        emit(Change::Status);
+    });
 }
 
 void FakeBackend::pollData(uint32_t now_ms) {
     Status& st = m_->status;
     const Settings& s = m_->settings;
+
+    // D29: which link carries the hub, and whether LTE may come up at all.
+    bothy::net::LinkInputs li;
+    li.priority = bothy::net::Priority(uint8_t(s.uplink_priority));
+    li.wifi_enabled = s.wifiOn();
+    li.wifi_connected = st.wifi == WifiState::Connected;
+    li.lte_up = st.data == DataLink::Up;
+    const auto link = bothy::net::decide(li);
+    pollWifi(link.wifi_allowed);
+
     bothy::net::DataInputs in;
-    in.mode = bothy::net::DataMode(uint8_t(s.lteData()));
+    in.mode = link.lte_allowed ? bothy::net::DataMode(uint8_t(s.lteData())) : bothy::net::DataMode::Off;
     in.registered = st.modem == ModemState::Idle;
     in.link = bothy::net::LinkState(uint8_t(st.data));
     in.hub_set = !s.hub_host.empty();
@@ -586,6 +663,7 @@ void FakeBackend::pollData(uint32_t now_ms) {
         if (c.kind == Kind::Lxmf)
             for (const auto& x : c.messages)
                 if (x.outgoing && (x.state == Delivery::Queued || x.state == Delivery::Sending)) ++in.queued;
+    if (st.hub_up) in.queued = 0;  // the hub is already reachable: nothing waits for LTE
     in.sync_busy = m_->mesh.sync_state == "syncing";
     switch (data_.step(in, now_ms)) {
         case bothy::net::DataPolicy::Action::Up:
@@ -596,19 +674,30 @@ void FakeBackend::pollData(uint32_t now_ms) {
                 if (g != data_gen_ || m_->status.data != DataLink::Starting) return;
                 m_->status.data = DataLink::Up;
                 emit(Change::Status);
-                if (m_->settings.hub_host.empty()) return;
-                after(2000, [this, g] {
-                    if (g != data_gen_ || m_->status.data != DataLink::Up) return;
-                    m_->status.hub_up = true;
-                    std::printf("[lte] %u ms: hub connected\n", unsigned(now_ms_));
-                    emit(Change::Status);
-                    flushQueued();
-                    if (data_.takeSyncOnConnect()) syncPropagation();
-                });
             });
             break;
         case bothy::net::DataPolicy::Action::Down: dataDown(); break;
         case bothy::net::DataPolicy::Action::None: break;
+    }
+
+    // The hub follows the active uplink: a change means a new TCP connection over the other link.
+    const auto active = Uplink(uint8_t(link.active));
+    if (active != st.uplink) {
+        st.uplink = active;
+        st.hub_up = false;
+        ++hub_gen_;
+        std::printf("[net] %u ms: uplink %s\n", unsigned(now_ms),
+                    active == Uplink::Wifi ? "Wi-Fi" : active == Uplink::Lte ? "LTE" : "none");
+        emit(Change::Status);
+        if (active != Uplink::None && !s.hub_host.empty())
+            after(2000, [this, g = hub_gen_] {
+                if (g != hub_gen_) return;
+                m_->status.hub_up = true;
+                std::printf("[net] %u ms: hub connected\n", unsigned(now_ms_));
+                emit(Change::Status);
+                flushQueued();
+                if (data_.takeSyncOnConnect()) syncPropagation();
+            });
     }
 }
 

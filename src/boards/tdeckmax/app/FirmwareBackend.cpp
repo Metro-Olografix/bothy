@@ -2,13 +2,16 @@
 
 #include <Arduino.h>
 #include <Preferences.h>
+#include <esp_netif.h>
 
 #include <atomic>
 #include <cstdio>
+#include <cstdlib>
 
 #include "Shell.h"
 #include "Text.h"
 #include "app/DataLink.h"
+#include "app/WifiLink.h"
 #include "app/Mesh.h"
 #include "app/Telephony.h"
 #include "config/AnnounceInterval.h"
@@ -551,14 +554,54 @@ void FirmwareBackend::pollMemo(model::Model& m, std::vector<ui::Change>& out) {
 }
 
 // D25: bring the LTE data link up and down by net::DataPolicy, and mirror link and hub state into the model.
+namespace {
+// Make `nif` lwIP's default route and its resolvers the global DNS (lwIP keeps one DNS list for all netifs: PPP's
+// IPCP and Wi-Fi's DHCP each overwrite it when they come up, so it is re-asserted for the active uplink).
+void useUplink(esp_netif_t* nif, const uint32_t dns[2]) {
+    if (!nif) return;
+    if (esp_netif_get_default_netif() != nif) esp_netif_set_default_netif(nif);
+    const esp_netif_dns_type_t kind[2] = {ESP_NETIF_DNS_MAIN, ESP_NETIF_DNS_BACKUP};
+    for (int i = 0; i < 2; ++i) {
+        if (!dns[i]) continue;
+        esp_netif_dns_info_t cur = {};
+        esp_netif_get_dns_info(nif, kind[i], &cur);
+        if (cur.ip.type == ESP_IPADDR_TYPE_V4 && cur.ip.u_addr.ip4.addr == dns[i]) continue;
+        esp_netif_dns_info_t d = {};
+        d.ip.type = ESP_IPADDR_TYPE_V4;
+        d.ip.u_addr.ip4.addr = dns[i];
+        esp_netif_set_dns_info(nif, kind[i], &d);
+    }
+}
+}  // namespace
+
+// D24/D25/D29: Wi-Fi and LTE under the uplink policy (net::LinkPolicy), the LTE data link under net::DataPolicy, and
+// the hub following the active uplink. Mirrors link, Wi-Fi and hub state into the model.
 void FirmwareBackend::pollData(model::Model& m, uint32_t now_ms, std::vector<ui::Change>& out) {
     const auto& set = m.settings;
     if (set.lte_sync_min != sync_min_) {
         sync_min_ = set.lte_sync_min;
         data_.setInterval(sync_min_, now_ms);
     }
+
+    // Wi-Fi: saved networks and the radio, then the uplink decision.
+    if (set.wifi_networks.size() != wifi_nets_ || wifi_nets_dirty_) {
+        std::vector<wifi::Network> nets;
+        for (const auto& n : set.wifi_networks) nets.push_back({n.ssid, n.password});
+        wifi::setNetworks(nets);
+        wifi_nets_ = set.wifi_networks.size();
+        wifi_nets_dirty_ = false;
+    }
+    net::LinkInputs li;
+    li.priority = net::Priority(uint8_t(set.uplink_priority));
+    li.wifi_enabled = set.wifiOn();
+    li.wifi_connected = wifi::state() == wifi::State::Connected;
+    li.lte_up = datalink::state() == datalink::State::Up;
+    const auto link = net::decide(li);
+    wifi::setAllowed(link.wifi_allowed);
+    wifi::poll(now_ms);
+
     net::DataInputs in;
-    in.mode = net::DataMode(uint8_t(set.lteData()));
+    in.mode = link.lte_allowed ? net::DataMode(uint8_t(set.lteData())) : net::DataMode::Off;
     in.registered = m.status.modem == model::ModemState::Idle;
     in.link = net::LinkState(uint8_t(datalink::state()));
     in.hub_set = mesh::running() && mesh::hubConfigured();
@@ -567,6 +610,8 @@ void FirmwareBackend::pollData(model::Model& m, uint32_t now_ms, std::vector<ui:
         in.queued = st.queued > 0 ? uint32_t(st.queued) : 0;
         in.sync_busy = st.propagation.busy;
     }
+    // The hub is already reachable (e.g. over Wi-Fi): queued messages are not a reason to bring LTE up.
+    if (link.active == net::Uplink::Wifi && mesh::running() && mesh::hubConnected()) in.queued = 0;
     switch (data_.step(in, now_ms)) {
         case net::DataPolicy::Action::Up:
             Serial.println("[lte] data link up (on demand policy)");
@@ -578,15 +623,62 @@ void FirmwareBackend::pollData(model::Model& m, uint32_t now_ms, std::vector<ui:
             break;
         case net::DataPolicy::Action::None: break;
     }
-    const auto link = model::DataLink(uint8_t(datalink::state()));
+
+    // Default route and DNS for the active uplink; a change reconnects the hub over the new link.
+    uint32_t dns[2] = {0, 0};
+    if (link.active == net::Uplink::Wifi) {
+        wifi::dns(dns);
+        useUplink(reinterpret_cast<esp_netif_t*>(wifi::netif()), dns);
+    } else if (link.active == net::Uplink::Lte) {
+        datalink::dns(dns);
+        useUplink(reinterpret_cast<esp_netif_t*>(datalink::pppNetif()), dns);
+    }
+    const auto active = model::Uplink(uint8_t(link.active));
+    bool changed = false;
+    if (active != m.status.uplink) {
+        Serial.printf("[net] uplink %s\n", active == model::Uplink::Wifi ? "Wi-Fi" : active == model::Uplink::Lte ? "LTE" : "none");
+        m.status.uplink = active;
+        if (mesh::running()) {
+            mesh::setUplinkUp(active != model::Uplink::None);
+            if (active != model::Uplink::None) mesh::reconnectHub();
+        }
+        changed = true;
+    }
+
+    const auto ws = model::WifiState(uint8_t(wifi::state()));
+    const std::string ssid = text::sanitizeUntrusted(wifi::ssid(), 32);
+    const int8_t rssi = wifi::rssi();
+    if (ws != m.status.wifi || ssid != m.status.wifi_ssid || (ws == model::WifiState::Connected &&
+                                                              std::abs(rssi - m.status.wifi_rssi) >= 6)) {
+        m.status.wifi = ws;
+        m.status.wifi_ssid = ssid;
+        m.status.wifi_rssi = rssi;
+        changed = true;
+    }
+    std::vector<wifi::ScanResult> scan;
+    if (wifi::scanResult(scan)) {
+        m.wifi_scan.clear();
+        for (const auto& r : scan) m.wifi_scan.push_back({r.ssid, r.rssi, r.secure});
+        m.wifi_scanning = false;
+        changed = true;
+    }
+
+    const auto dl = model::DataLink(uint8_t(datalink::state()));
     const bool hub = mesh::running() && mesh::hubConnected();
-    if (link != m.status.data || hub != m.status.hub_up) {
+    if (dl != m.status.data || hub != m.status.hub_up) {
         if (hub && !m.status.hub_up && data_.takeSyncOnConnect() && mesh::running() && set.propagation)
             mesh::client().action(handheld::Operation::PropagationSync);  // a Sync or the timer asked for it
-        m.status.data = link;
+        m.status.data = dl;
         m.status.hub_up = hub;
-        out.push_back({ui::Change::Status});
+        changed = true;
     }
+    if (changed) out.push_back({ui::Change::Status});
+}
+
+void FirmwareBackend::wifiScan() {
+    if (!model_) return;
+    model_->wifi_scanning = wifi::startScan();
+    model_->wifi_scan.clear();
 }
 
 void FirmwareBackend::consoleData(bool up) {
@@ -799,6 +891,21 @@ void FirmwareBackend::loadSettings(model::Model& m) {
             const uint8_t a = p.getUChar(key, uint8_t(st.touch_keys[i]));
             if (a < model::kKeyActionCount) st.touch_keys[i] = model::KeyAction(a);
         }
+        st.wifi_on = p.getBool("wifi", st.wifi_on);
+        st.uplink_priority = model::UplinkPriority(p.getUChar("uplink", uint8_t(st.uplink_priority)) % 4);
+        p.end();
+    }
+    // Saved Wi-Fi networks (D29): NVS "bothy_wifi", plaintext until phase C (D13).
+    if (p.begin("bothy_wifi", false)) {
+        const uint8_t n = std::min<uint8_t>(p.getUChar("n", 0), 8);
+        m.settings.wifi_networks.clear();
+        for (uint8_t i = 0; i < n; ++i) {
+            char ks[4] = {'s', char('0' + i), 0}, kp[4] = {'p', char('0' + i), 0};
+            model::WifiNetwork w;
+            w.ssid = p.getString(ks, "").c_str();
+            w.password = p.getString(kp, "").c_str();
+            if (!w.ssid.empty()) m.settings.wifi_networks.push_back(w);
+        }
         p.end();
     }
     const auto ns = mesh::netSettings();
@@ -837,8 +944,21 @@ void FirmwareBackend::saveSettings(const model::Settings& s) {
             const char key[4] = {'t', 'k', char('0' + i), 0};
             p.putUChar(key, uint8_t(s.touch_keys[i]));
         }
+        p.putBool("wifi", s.wifi_on);
+        p.putUChar("uplink", uint8_t(s.uplink_priority));
         p.end();
     }
+    if (p.begin("bothy_wifi", false)) {
+        const uint8_t n = uint8_t(std::min<size_t>(s.wifi_networks.size(), 8));
+        for (uint8_t i = 0; i < 8; ++i) {
+            char ks[4] = {'s', char('0' + i), 0}, kp[4] = {'p', char('0' + i), 0};
+            p.putString(ks, i < n ? s.wifi_networks[i].ssid.c_str() : "");
+            p.putString(kp, i < n ? s.wifi_networks[i].password.c_str() : "");
+        }
+        p.putUChar("n", n);
+        p.end();
+    }
+    wifi_nets_dirty_ = true;  // pollData hands the list to WifiLink
     setFrontlight(s.frontlight);
     keyboardLight(s.kbd_backlight);
     if (!s.lora_tx || s.radio_silence) stub("cfg", "LoRa RX only (radio silence) is not in the core yet");

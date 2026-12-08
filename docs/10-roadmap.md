@@ -16,10 +16,10 @@ already designed in the simulator; power management; the entropy fix for key gen
 lock policy (D5, D6), encrypted identity backup. Until then identity, messages and SMS are stored in plaintext and
 the mesh starts at boot.
 
-**Deferred (D1, D7):** apps beyond the built-in ones and the messenger gateway (`15`), Wi-Fi, eFuse lock-down
-(Secure Boot, flash encryption). **Wi-Fi is under evaluation (2026-12-08):** proposal STA only, off by default,
-preferred over LTE when connected, hub over Wi-Fi, ratspeak's `WiFiInterface`/`WiFiConnection` re-vendored, AutoInterface
-later; waiting for the owner's decision (would be D29). (LTE data came back with D24, voice memos with D21.)
+**Deferred (D1, D7):** apps beyond the built-in ones and the messenger gateway (`15`), eFuse lock-down
+(Secure Boot, flash encryption). **Wi-Fi is back since D29 (2026-12-08):** station mode, off by default, uplink
+priority in Settings; built and scanned on the device, joining a network and the hub over Wi-Fi are the owner's test.
+AutoInterface (LAN peers) is the next step. (LTE data came back with D24, voice memos with D21.)
 
 ## Phase A — before the hardware arrives
 

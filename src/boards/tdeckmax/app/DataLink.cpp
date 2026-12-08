@@ -20,6 +20,7 @@ Writer writer;
 std::atomic<State> st{State::Down};
 std::atomic<uint32_t> ip{0};
 std::atomic<uint32_t> modemDns[2] = {{0}, {0}};
+std::atomic<uint32_t> linkDns[2] = {{0}, {0}};  // what this link uses (IPCP, bearer or Quad9), for the uplink policy
 
 esp_err_t transmit(void*, void* buffer, size_t len) {
     if (st.load() == State::Down || !writer) return ESP_FAIL;
@@ -47,8 +48,6 @@ void onIp(void*, esp_event_base_t, int32_t id, void* data) {
         auto* e = static_cast<ip_event_got_ip_t*>(data);
         if (e->esp_netif != netif) return;
         ip = e->ip_info.ip.addr;
-        // The only IP interface: make sure lwIP routes (and sends DNS queries) through it.
-        esp_netif_set_default_netif(netif);
         // DNS from IPCP (esp_netif sets usepeerdns). The resolvers are the operator's, not the subscriber's, so
         // they are logged; a missing one explains hostByName() failing with EAI_FAIL (-54 as err_t).
         esp_netif_dns_info_t d1 = {}, d2 = {};
@@ -71,7 +70,10 @@ void onIp(void*, esp_event_base_t, int32_t id, void* data) {
             Serial.println(fromModem ? "[lte] no DNS from IPCP: using the bearer's resolvers (AT+CGCONTRDP)"
                                      : "[lte] the network gave no DNS: using Quad9 (D27)");
         }
+        linkDns[0] = d1.ip.u_addr.ip4.addr;
+        linkDns[1] = d2.ip.u_addr.ip4.addr;
         st = State::Up;
+        // D29: which netif is the default (and whose DNS is in use) is the uplink policy's call (FirmwareBackend).
         Serial.printf("[lte] PPP up (IPv4 assigned), DNS " IPSTR " / " IPSTR ", default netif %s\n",
                       IP2STR(&d1.ip.u_addr.ip4), IP2STR(&d2.ip.u_addr.ip4),
                       esp_netif_get_default_netif() == netif ? "PPP" : "OTHER");
@@ -130,6 +132,13 @@ void setModemDns(uint32_t primary, uint32_t secondary) {
     modemDns[0] = primary;
     modemDns[1] = secondary;
 }
+
+bool dns(uint32_t out[2]) {
+    out[0] = linkDns[0];
+    out[1] = linkDns[1];
+    return out[0] != 0;
+}
+esp_netif_obj* pppNetif() { return netif; }
 
 State state() { return st.load(); }
 uint32_t ipv4() { return ip.load(); }

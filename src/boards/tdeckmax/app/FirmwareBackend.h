@@ -13,6 +13,7 @@
 
 #include "Backend.h"
 #include "net/DataPolicy.h"
+#include "net/LinkPolicy.h"
 #include "voice/MemoUi.h"
 
 namespace bothy::fw {
@@ -48,6 +49,7 @@ public:
     void saveSettings(const model::Settings& s) override;
     void saveContact(const model::Contact& c) override;
 
+    void wifiScan() override;
     void restart() override;
     void powerOff() override;
     void alert(ui::Alert a) override;
@@ -103,6 +105,8 @@ private:
     net::DataPolicy data_;
     uint16_t sync_min_ = 0;
     uint8_t sync_status_ = 0;  // last propagation SyncStatus seen
+    size_t wifi_nets_ = SIZE_MAX;  // Wi-Fi networks handed to WifiLink
+    bool wifi_nets_dirty_ = true;
 };
 
 }  // namespace bothy::fw

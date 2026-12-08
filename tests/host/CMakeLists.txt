@@ -104,6 +104,13 @@ target_compile_options(test_data_policy PRIVATE ${WARN} $<$<BOOL:${BOTHY_SANITIZ
 target_link_options(test_data_policy PRIVATE $<$<BOOL:${BOTHY_SANITIZE}>:${SAN}>)
 add_test(NAME data_policy COMMAND test_data_policy)
 
+# Wi-Fi / LTE uplink choice (D29).
+add_executable(test_link_policy test_link_policy.cpp)
+target_include_directories(test_link_policy PRIVATE ${BOTHY_ROOT}/src)
+target_compile_options(test_link_policy PRIVATE ${WARN} $<$<BOOL:${BOTHY_SANITIZE}>:${SAN}>)
+target_link_options(test_link_policy PRIVATE $<$<BOOL:${BOTHY_SANITIZE}>:${SAN}>)
+add_test(NAME link_policy COMMAND test_link_policy)
+
 # Fuzz entry points replayed over the seed corpus and fixed-seed random inputs.
 foreach(t pdu at modem cbm cmux)
   add_executable(replay_${t} fuzz/fuzz_${t}.cpp fuzz/replay_main.cpp)

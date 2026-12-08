@@ -10,7 +10,7 @@ the evening, over LTE end to end: PPP over CMUX with APN `ibox.tim.it` (D28), th
 an access code (IFAC, D26), data on demand (D25). Also on the device: voice notes, GNSS time, touch with configurable
 touch keys, haptics, battery gauge, the boot screen, and a Power menu (restart, power off). Settings are organised by
 Reticulum interface (D25). What is open is listed per milestone in `docs/10`; results are in `docs/09`. Wi-Fi is
-being evaluated (no decision yet).
+in since D29 (station, off by default, uplink priority in Settings).
 
 ## Where things are
 

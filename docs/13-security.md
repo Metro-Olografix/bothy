@@ -401,6 +401,9 @@ The scope in `14` and `15` adds an IP link and a gateway. Security rules that fo
   interface (D26). The access codes are in NVS in plaintext until phase C (D13), like the identity; the console
   `ifac` command never echoes them, and `apn` no longer prints the context address (it identifies the subscriber).
   When the network gives no DNS, lookups (the hub's name) go to Quad9 (D27); with `ibox.tim.it` TIM's DNS is used.
+- **Wi-Fi (D29)** is compiled in and **off by default**; station only (no AP, no AutoInterface yet). Saved
+  passwords are in NVS `bothy_wifi` in plaintext until phase C; the IDF driver's own credential store is not used.
+  Network names from a scan are untrusted input: sanitised before display, never logged. Radio silence turns it off.
 - **Power off** leaves an "off" picture on the e-paper (it keeps its image without power), not the last screen.
 - **New parsers from the network** (PPP/LCP, DNS, TLS, any HTTP/JSON an app uses) are T4 attack surface: keep them
   in maintained ESP-IDF components, keep versions pinned, and fuzz any parser Bothy writes itself.

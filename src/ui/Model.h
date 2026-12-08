@@ -93,6 +93,17 @@ enum class ModemState : uint8_t { Off, Booting, Registering, Idle, NoSim, Error 
 // PPP over the modem's data DLCI (D24, docs/14 option B). Same order as firmware datalink::State.
 enum class DataLink : uint8_t { Down, Starting, Up, Failed };
 
+// Wi-Fi station (D29).
+enum class WifiState : uint8_t { Off, Connecting, Connected, NoNetwork };
+// Which IP link carries Reticulum (the hub) right now; same order as net::Uplink.
+enum class Uplink : uint8_t { None, Wifi, Lte };
+
+struct WifiScanResult {
+    std::string ssid;  // sanitised for display
+    int8_t rssi = 0;   // dBm
+    bool secure = true;
+};
+
 struct Status {
     bool storage_ok = true;  // microSD mounted (shares the tray with the SIM, docs/08)
 
@@ -104,7 +115,12 @@ struct Status {
     int8_t signal_bars = -1;    // 0..4, -1 unknown
 
     DataLink data = DataLink::Down;  // LTE data link (D24)
-    bool hub_up = false;             // Reticulum TCP interface to the hub connected (over the data link)
+    bool hub_up = false;             // Reticulum TCP interface to the hub connected (over the active uplink)
+
+    WifiState wifi = WifiState::Off;  // D29
+    std::string wifi_ssid;            // connected (or being joined) network
+    int8_t wifi_rssi = 0;             // dBm while connected
+    Uplink uplink = Uplink::None;     // the link the hub uses
 
     int8_t battery_pct = -1;  // -1 unknown
     bool charging = false;
@@ -172,6 +188,15 @@ enum class LockPreview : uint8_t { Hidden, Count, Full };
 enum class KeyAction : uint8_t { Back, Home, Action, ScrollDown, ScrollUp, Messages, Mesh, Sync, Lock, VoiceNote, None };
 constexpr uint8_t kKeyActionCount = 11;
 
+// Which link Reticulum prefers when both Wi-Fi and LTE exist (D29, src/net/LinkPolicy.h; same order as
+// net::Priority).
+enum class UplinkPriority : uint8_t { WifiFirst, LteFirst, WifiOnly, LteOnly };
+
+struct WifiNetwork {
+    std::string ssid;
+    std::string password;  // plaintext until phase C (D13), like the identity
+};
+
 // When the LTE data link is up (D25; rules in src/net/DataPolicy.h, same order as net::DataMode).
 enum class LteData : uint8_t { Off, OnDemand, Always };
 
@@ -203,6 +228,11 @@ struct Settings {
     std::string hub_host;       // Reticulum transport node reached over TCP; empty = no TCP interface
     uint16_t hub_port = 4242;   // RNS TCPServerInterface's usual port
 
+    // Wi-Fi (D29): off by default; saved networks are tried in this order
+    bool wifi_on = false;
+    std::vector<WifiNetwork> wifi_networks;
+    UplinkPriority uplink_priority = UplinkPriority::WifiFirst;
+
     // Advanced network policy (D8): defaults until the owner's network answers
     Ifac lora_ifac, hub_ifac;
     bool stamps_enforced = false;    // drop announces / path requests without a valid RNS 1.6 stamp
@@ -230,6 +260,7 @@ struct Settings {
     // What is in effect once radio silence is applied.
     bool loraTransmits() const { return lora_tx && !radio_silence; }
     LteData lteData() const { return radio_silence ? LteData::Off : lte_data; }
+    bool wifiOn() const { return wifi_on && !radio_silence; }
 };
 
 // ---------------------------------------------------------------- the whole thing
@@ -252,6 +283,8 @@ struct Model {
     std::vector<CallLogEntry> call_log;  // newest first
     std::vector<PublicWarning> warnings;  // newest first
     MemoState memo;
+    std::vector<WifiScanResult> wifi_scan;  // last scan, strongest first
+    bool wifi_scanning = false;
 
     Conversation* conversation(uint32_t id) {
         for (auto& c : conversations)

@@ -51,8 +51,15 @@ std::string linkLine(const Conversation& c, const Model& m) {
             const Settings& set = m.settings;
             std::string via;
             if (m.status.lora_ok) via = m.loraTransmits() ? "LoRa" : "LoRa RX only";
-            if (set.lteData() != LteData::Off && !set.hub_host.empty() && m.status.modem != ModemState::Off)
-                via += via.empty() ? "LTE" : " + LTE";
+            if (!set.hub_host.empty()) {
+                const char* ipLink = m.status.uplink == Uplink::Wifi ? "Wi-Fi"
+                                     : m.status.uplink == Uplink::Lte ? "LTE"
+                                     : (set.lteData() != LteData::Off && set.uplink_priority != UplinkPriority::WifiOnly &&
+                                        m.status.modem != ModemState::Off)
+                                         ? "LTE"
+                                         : nullptr;
+                if (ipLink) via += std::string(via.empty() ? "" : " + ") + ipLink;
+            }
             return "LXMF " + text::shortHash(c.address) + " · " + (via.empty() ? "no link: sends wait" : via);
         }
         case Kind::Sms:

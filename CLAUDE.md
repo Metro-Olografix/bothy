@@ -9,7 +9,7 @@ Bothy has two jobs:
    and later live calls (LXST, D22). The A7682E is a **data link only** (PPP over CMUX, `docs/14-lte-data.md` option
    B); cellular calls/SMS are frozen behind a feature flag that is off, **except 112**.
 
-Never route user data through the modem's own TLS/HTTP stacks. **Still deferred** (D1): apps / messenger gateway
+Never route user data through the modem's own TLS/HTTP stacks. Wi-Fi is back (D29: station, off by default, uplink priority in Settings). **Still deferred** (D1): apps / messenger gateway
 (`docs/15-apps-and-messengers.md`); keep their UI behind feature flags that are off.
 
 Owner decisions are in `docs/16-decision-log.md` (D1–D24); the plan is `docs/10-roadmap.md` (Phase A without hardware,
@@ -130,19 +130,20 @@ for the area you are touching. Upstream code and datasheets are fetched with `sc
   `tests/host/build-fuzz/fuzz_<pdu|at|cbm|modem> -max_total_time=1800 <corpus copy>` (never fuzz the committed corpus
   directory in place).
 - Firmware app modules (`src/boards/tdeckmax/app/`): `Mesh` (src/core runtime: LoRa, identity, LXMF, service task;
-  TCP hub over LTE), `Telephony` (modem task: UART1/RI/DTR, CMUX, data DLCI dial), `DataLink` (PPP into lwIP),
+  TCP hub over the active uplink), `Telephony` (modem task: UART1/RI/DTR, CMUX, data DLCI dial), `DataLink` (PPP into
+  lwIP), `WifiLink` (Wi-Fi station, D29: saved networks, scan; uplink chosen by `src/net/LinkPolicy.h`),
   `FirmwareBackend` (Backend.h for the UI; drives the LTE data link with `src/net/DataPolicy.h`, on demand by
   default, D25), `EpdPanel`. Flags: `BOTHY_CELLULAR` (0, D24: SMS/calls off, 112 kept),
   `BOTHY_LTE_DATA` (1: CMUX at modem boot). USB console: `mesh`, `nodes`, `announce`, `send <hex> <text>`, `hub`,
   `hub <host> <port>` (saved like the Settings page, applied live), `ifac <lora|hub> <network_name> <passphrase>` /
-  `ifac <lora|hub> off` (never echoed), `gps`, `lte`, `lte up` / `lte down` (hold /
+  `ifac <lora|hub> off` (never echoed), `gps`, `wifi`, `wifi scan` (D29; state and counts only, no network names), `lte`, `lte up` / `lte down` (hold /
   release the link through the on-demand policy), `apn`, `apn <name>` (NV write: owner only), `audio`, `haptic`, `memo <hash>`, `memo send`, `memo discard`,
   `inbox`, `read` (the last two print message text: only on the owner's explicit request).
 - Settings (D25) are grouped by Reticulum interface: Interfaces (LoRa; LTE with data mode and the hub), Reticulum
   (name, announces, propagation node, Advanced = IFAC/stamps/ratchets, D8), Privacy (radio silence), Security,
   Display, About. Hub, IFAC and policy live in `app/Mesh` `NetSettings` (NVS `bothy_lte`, `bothy_net`); IFAC runs
   in the LoRa/TCP drivers through `src/core/transport/Ifac.h`.
-- Module map: `src/modem/` telephony core (portable C++, A6; `ModemCmux` 27.010 decoder for D24), `src/entropy/` key material (A7), `src/net/` LTE data policy (D25, header-only, host-tested), `src/ui/` + `src/epd/`
+- Module map: `src/modem/` telephony core (portable C++, A6; `ModemCmux` 27.010 decoder for D24), `src/entropy/` key material (A7), `src/net/` LTE data policy (D25) and Wi-Fi/LTE uplink policy (D29), header-only, host-tested, `src/ui/` + `src/epd/`
   UI and refresh policy, `src/boards/tdeckmax/` board config, HAL, firmware backend and `compat/NoVoice.cpp` (inert
   live-call stubs, D22), `src/audio/` Codec2 700C adapter for voice notes (library built from `third_party/codec2`
   via `src/audio/codec2.cmake`, D21), `src/core/` ratspeak's runtime (Wi-Fi/TCP and its UI glue removed, D23;

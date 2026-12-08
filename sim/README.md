@@ -115,6 +115,9 @@ Deterministic and scripted; timings only aim to feel plausible and are **not** m
   Sync now also brings it up.
 - Voice notes record until Send or the 15 s limit; a sent note goes through the LXMF delivery states, playback lasts
   as long as the note.
+- Wi-Fi (D29): a scan finds "Casa", "Rifugio" (secured) and "Guest" (open); a saved network among them joins in
+  1.5 s (a password containing "wrong" fails). The uplink priority from Settings decides whether the hub goes over
+  Wi-Fi or LTE; a change of uplink reconnects the hub (2 s).
 - Pulling the tray removes both SIM and SD card (`docs/08`, inferred).
 - Logs follow the firmware rule: no phone numbers, no message text.
 

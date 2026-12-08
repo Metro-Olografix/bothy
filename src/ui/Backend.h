@@ -80,6 +80,9 @@ public:
     virtual void announce() = 0;
     virtual void syncPropagation() = 0;  // over whatever link Reticulum has (LoRa first)
 
+    // ---- Wi-Fi (D29): results land in model.wifi_scan (Change::Status)
+    virtual void wifiScan() = 0;
+
     // ---- persistence
     virtual void saveSettings(const model::Settings& s) = 0;  // applies them too (power rails, modem)
     virtual void saveContact(const model::Contact& c) = 0;

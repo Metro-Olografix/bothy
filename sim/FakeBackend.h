@@ -17,6 +17,7 @@
 
 #include "Backend.h"
 #include "net/DataPolicy.h"
+#include "net/LinkPolicy.h"
 
 class FakeBackend final : public bothy::ui::Backend {
 public:
@@ -61,6 +62,7 @@ public:
     void syncPropagation() override;
     void saveSettings(const bothy::model::Settings& s) override;
     void saveContact(const bothy::model::Contact& c) override;
+    void wifiScan() override;
     void restart() override;
     void powerOff() override;
     bool takeRestart() {  // sim/main: reboot like F5
@@ -89,6 +91,7 @@ private:
     void endCall(bool missed);
     void modemOn();
     void pollData(uint32_t now_ms);
+    void pollWifi(bool allowed);
     void dataDown();
     void flushQueued();
 
@@ -117,4 +120,5 @@ private:
     uint32_t memo_gen_ = 0;  // invalidates timers of a take or playback that already ended
     bothy::net::DataPolicy data_;
     uint32_t data_gen_ = 0;  // invalidates link timers after a down
+    uint32_t wifi_gen_ = 0, hub_gen_ = 0;
 };
