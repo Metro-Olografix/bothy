@@ -6,6 +6,8 @@
 #include <ArduinoJson.h>
 #include <Preferences.h>
 #include <SD.h>
+
+#include <cctype>
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
 
@@ -42,7 +44,7 @@ Modem* theModem = nullptr;  // set by taskMain; the mux sink feeds it
 
 class Uart final : public ModemTransport, public Cmux::Sink {
 public:
-    enum class Data : uint8_t { Idle, Dialing, Ppp };
+    enum class Data : uint8_t { Idle, Dialing, Ppp, Command };
 
     void write(const uint8_t* data, size_t len) override {
         if (!mux_) {
@@ -112,8 +114,9 @@ public:
         }
     }
 
-    // ---- data DLCI (D24): ATD*99# on it, then PPP. No AT+CGDCONT: the LTE attach's default bearer (context 1)
-    // is used, so nothing is written to the modem's NV (CLAUDE.md asks the owner before AT+CGDCONT-type writes).
+    // ---- data DLCI (D24): ATD*99# on it, then PPP. The LTE attach's default bearer (context 1, APN given by the
+    // network) is used; `apn <name>` can set context 1 (NV write, owner-approved). The modem must be held awake
+    // (Modem::holdAwake, DTR LOW) while this DLCI is used: asleep it ignores input on every DLCI (2026-12-08).
     bool dataUp(bool registered) {
         if (!mux_ || !(open_ & (1u << kDataDlci)) || data_ != Data::Idle) return false;
         if (!registered) {
@@ -135,6 +138,20 @@ public:
         Serial.println("[lte] dialling the data DLCI");
         return true;
     }
+    // AT+CGDCONT on the data DLCI while it is in command mode (the write is an NV write, AUTO_SAVE: approved by the
+    // owner 2026-12-08, not needed with TIM, whose default bearer works). Syntax: A76XX AT Command Manual, AT+CGDCONT (references/_txt).
+    // `apn` empty = read only (AT+CGDCONT?). The APN is not sensitive; the response lines are logged.
+    bool pdpCommand(const std::string& apn) {
+        if (!mux_ || !(open_ & (1u << kDataDlci)) || data_ != Data::Idle) return false;
+        const std::string cmd = apn.empty() ? "AT+CGDCONT?\r" : "AT+CGDCONT=1,\"IP\",\"" + apn + "\"\r";
+        line_.clear();
+        data_ = Data::Command;
+        dial_at_ = millis();
+        std::lock_guard<std::mutex> g(tx_);
+        cmux_.send(kDataDlci, reinterpret_cast<const uint8_t*>(cmd.data()), cmd.size());
+        Serial.printf("[lte] %s\n", apn.empty() ? "reading PDP contexts" : ("setting APN of context 1 to " + apn).c_str());
+        return true;
+    }
     void dataDown() {
         if (data_ == Data::Ppp) datalink::stop();
         data_ = Data::Idle;
@@ -142,6 +159,10 @@ public:
     void dataTick() {
         if (data_ == Data::Dialing && millis() - dial_at_ > 30000) {
             Serial.println("[lte] no CONNECT within 30 s");
+            data_ = Data::Idle;
+        }
+        if (data_ == Data::Command && millis() - dial_at_ > 10000) {
+            Serial.println("[lte] no answer to AT+CGDCONT within 10 s");
             data_ = Data::Idle;
         }
         if (data_ == Data::Ppp && datalink::state() != datalink::State::Up &&
@@ -164,7 +185,10 @@ private:
                 continue;
             }
             if (line_.empty()) continue;
-            if (data_ == Data::Dialing) {
+            if (data_ == Data::Command) {
+                Serial.printf("[lte] < %s\n", line_.c_str());
+                if (line_ == "OK" || line_ == "ERROR" || line_.rfind("+CME ERROR", 0) == 0) data_ = Data::Idle;
+            } else if (data_ == Data::Dialing) {
                 if (line_.rfind("CONNECT", 0) == 0) {
                     data_ = Data::Ppp;
                     Serial.println("[lte] CONNECT: starting PPP");
@@ -298,7 +322,7 @@ public:
 // ---------------------------------------------------------------- queues between the UI task and the modem task
 
 struct Request {
-    enum class Op : uint8_t { Dial, Answer, HangUp, Dtmf, Mute, Volume, Sms, Power, DataUp, DataDown } op;
+    enum class Op : uint8_t { Dial, Answer, HangUp, Dtmf, Mute, Volume, Sms, Power, DataUp, DataDown, Pdp } op;
     std::string a, b;
     uint32_t id = 0;
     int value = 0;
@@ -345,6 +369,13 @@ bool push(Request r) {
 }
 
 Uart* theUart = nullptr;
+bool holdingAwake = false;  // the data DLCI is in use: DTR held LOW (Modem::holdAwake)
+
+// The data DLCI is only heard while the modem is awake (DTR LOW). Wait out the wake delay (dtr_wake_ms, 100 ms).
+void wakeForData(Modem& m) {
+    holdingAwake = true;
+    for (int i = 0; i < 50 && !m.holdAwake(true); ++i) vTaskDelay(pdMS_TO_TICKS(10));
+}
 
 void apply(Modem& m, const Request& r) {
     switch (r.op) {
@@ -360,10 +391,15 @@ void apply(Modem& m, const Request& r) {
             else m.powerOff();
             break;
         case Request::Op::DataUp:
+            wakeForData(m);
             if (theUart) theUart->dataUp(m.registered());
             break;
         case Request::Op::DataDown:
             if (theUart) theUart->dataDown();
+            break;
+        case Request::Op::Pdp:
+            wakeForData(m);
+            if (!theUart || !theUart->pdpCommand(r.a)) Serial.println("[lte] APN command refused (data DLCI busy or closed)");
             break;
     }
 }
@@ -407,6 +443,10 @@ void taskMain(void* arg) {
         }
         modem.tick();
         uart.dataTick();
+        if (holdingAwake && uart.data() == Uart::Data::Idle) {  // command answered, dial failed or PPP ended
+            holdingAwake = false;
+            modem.holdAwake(false);
+        }
         if (millis() - lastStats >= 60000) {
             lastStats = millis();
             uart.stats();
@@ -461,5 +501,10 @@ bool sendSms(const std::string& number, const std::string& text, uint32_t client
 bool setPower(bool on) { return push({Request::Op::Power, {}, {}, 0, on ? 1 : 0}); }
 bool dataUp() { return push({Request::Op::DataUp, {}, {}, 0, 0}); }
 bool dataDown() { return push({Request::Op::DataDown, {}, {}, 0, 0}); }
+bool pdp(const std::string& apn) {
+    for (char c : apn)  // APN labels: letters, digits, '-' and '.' (3GPP TS 23.003 9.1)
+        if (!(std::isalnum(static_cast<unsigned char>(c)) || c == '-' || c == '.')) return false;
+    return apn.size() <= 62 && push({Request::Op::Pdp, apn, {}, 0, 0});
+}
 
 }  // namespace bothy::fw::phone

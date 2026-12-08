@@ -431,8 +431,26 @@ void Modem::tick() {
     maybeSleep();
 }
 
+bool Modem::holdAwake(bool hold) {
+    now_ = d_.clock.nowMs();
+    hold_awake_ = hold;
+    if (!hold) {
+        last_activity_ = now_;  // the usual idle time before sleeping again
+        return false;
+    }
+    if (dtr_high_) {
+        d_.uart.setDtr(false);
+        dtr_high_ = false;
+        waking_ = true;
+        wake_at_ = now_ + cfg_.dtr_wake_ms;
+    }
+    if (waking_ && !due(wake_at_)) return false;
+    waking_ = false;
+    return true;
+}
+
 void Modem::maybeSleep() {
-    if (dtr_high_ || !csclk_ok_ || pending_.active || !queue_.empty() || waking_) return;
+    if (dtr_high_ || hold_awake_ || !csclk_ok_ || pending_.active || !queue_.empty() || waking_) return;
     if (state_ != ModemState::Idle && state_ != ModemState::NoSim) return;
     if (static_cast<uint32_t>(now_ - last_activity_) < cfg_.idle_before_sleep_ms) return;
     d_.uart.setDtr(true);  // with AT+CSCLK=1 the modem sleeps when idle (§10.2.7, sleep app note §2)
@@ -465,7 +483,7 @@ uint32_t Modem::msUntilNextWork() {
     uint32_t c;
     if (concat_.nextDeadline(c)) until(c);
     if (cb_.nextDeadline(c)) until(c);
-    if (!dtr_high_ && csclk_ok_ && (state_ == ModemState::Idle || state_ == ModemState::NoSim))
+    if (!dtr_high_ && !hold_awake_ && csclk_ok_ && (state_ == ModemState::Idle || state_ == ModemState::NoSim))
         until(last_activity_ + cfg_.idle_before_sleep_ms);
     return best;
 }

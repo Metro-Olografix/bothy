@@ -122,6 +122,10 @@ public:
     bool setVolume(uint8_t level);  // clamped to the AT+CLVL=? range
     bool sendSms(std::string_view number, std::string_view utf8_text, uint32_t client_id);
     void acknowledgeSimChange();    // store the current SIM digest as the trusted one
+    // Keep the modem awake (DTR LOW, no CSCLK sleep) while another CMUX channel is in use: the data DLCI's AT
+    // commands and PPP. With DTR HIGH the A7682E ignores UART input on every DLCI but still sends URCs (measured
+    // 2026-12-08). Returns true once the DTR wake time has passed and the modem can be talked to.
+    bool holdAwake(bool hold);
 
     // ---- status
     ModemState state() const { return state_; }
@@ -249,6 +253,7 @@ private:
     uint32_t wake_at_ = 0;
     uint32_t last_activity_ = 0;
     bool csclk_ok_ = false;
+    bool hold_awake_ = false;
     uint32_t ri_window_start_ = 0;
     uint16_t ri_count_ = 0;
 

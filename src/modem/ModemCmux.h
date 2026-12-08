@@ -36,6 +36,7 @@ public:
         virtual ~Sink() = default;
         virtual void onCmuxData(uint8_t dlci, const uint8_t* data, size_t len) = 0;  // UIH payload, DLCI >= 1
         virtual void onCmuxControl(uint8_t dlci, uint8_t type) = 0;  // UA / DM / DISC / SABM (P/F removed)
+        virtual void onCmuxMuxMessage(const uint8_t* /*info*/, size_t /*len*/) {}  // DLCI 0 UIH (MSC, ...)
     };
     using Writer = std::function<void(const uint8_t*, size_t)>;
 

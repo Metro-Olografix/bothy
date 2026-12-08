@@ -18,14 +18,23 @@ Items marked *inferred*, *estimate* or *unverified* are not facts yet (see CLAUD
   `no_sim`), 26 frames, 0 bad. DLCI 2 received 44 bytes of unsolicited AT text before any dial (URCs appear to be
   copied to every AT port). Bothy's own decoder `src/modem/ModemCmux.*` (host tests, fuzz target `fuzz_cmux`),
   not `esp_modem`: the modem task already owns the UART and the AT state machine.
-- **PPP is written, not yet run:** `ATD*99#` on DLCI 2 (no `AT+CGDCONT`: it is **AUTO_SAVE**, manual V1.09 §5.2.5,
-  so writing an APN needs the owner first), `CONNECT` hands DLCI 2 to `esp_netif` PPP (`src/boards/tdeckmax/app/
-  DataLink.*`). Needs a SIM. Console: `lte up`, `lte down`, `lte`.
+- **PPP runs on the device** (2026-12-08 evening, owner's TIM SIM): `ATD*99#` on DLCI 2 → `CONNECT` → `esp_netif`
+  PPP (`src/boards/tdeckmax/app/DataLink.*`) → IPv4 assigned; `lte down` ends it cleanly. **No APN write was
+  needed:** the LTE attach's default bearer is context 1 with the APN the network gave
+  (`AT+CGDCONT?` → `1,"IP","lte.tim.it.mnc001.mcc222.gprs",...`). `AT+CGDCONT` is **AUTO_SAVE** (manual V1.09
+  §5.2.5); the console has `apn` (read) and `apn <name>` (write context 1, owner-approved; for TIM routers the
+  guides give `ibox.tim.it`, not written). Console: `lte up`, `lte down`, `lte`, `apn`.
+- **The modem must be held awake while DLCI 2 is used.** With `AT+CSCLK=1` and DTR HIGH the A7682E ignores UART input
+  on **every** DLCI but still sends URCs: AT text on DLCI 2 got no answer whenever the telephony core had raised DTR
+  after its 2 s idle time, and was answered when DLCI 1 happened to be busy. `Modem::holdAwake()` keeps DTR LOW
+  from the first data-DLCI command until PPP ends (host test `hold_awake_wakes_and_keeps_dtr_low_for_the_data_dlci`).
+  So while PPP is up the modem does not sleep: on-demand data (§5) matters for power (Q19).
+- UIH frames now carry C/R = 1 as TS 27.010 asks for the initiator (esp_modem sends 0; the A7682E accepts both).
 - **Reticulum over LTE:** ratspeak's `TCPClientInterface` is back (`NetworkClient` instead of `WiFiClient`), attached to
   the pump as a TCP interface, connecting only while PPP is up. The transport node is set with `hub <host> <port>`
   (NVS `bothy_lte`). Needs the owner's node address.
-- Still open: Q17 second half (AT + PPP at the same time), Q18-Q20, the APN question, and whether the modem's sleep
-  (`AT+CSCLK`, DTR) behaves with CMUX up.
+- Still open: Reticulum over the PPP link (hub address), Q17 second half (one `AT+CMGL` of the D14 SMS sweep timed
+  out right after PPP came up: AT on DLCI 1 during PPP needs a closer look), Q18-Q20.
 
 ## 1. What changes compared to phase 1
 

@@ -896,6 +896,23 @@ TEST(dtr_stays_low_during_a_call) {
     CHECK_EQ(r.tr.find("DTR HIGH", tr_mark), -1L);
 }
 
+TEST(hold_awake_wakes_and_keeps_dtr_low_for_the_data_dlci) {
+    Rig r;
+    CHECK(r.bootToIdle());
+    r.step(2500);
+    CHECK(r.uart.dtr);                // asleep
+    CHECK(!r.m->holdAwake(true));     // DTR LOW now, not usable before the wake delay
+    CHECK(!r.uart.dtr);
+    r.step(150);
+    CHECK(r.m->holdAwake(true));      // awake
+    const size_t tr_mark = r.tr.ev.size();
+    r.step(20000, 50);
+    CHECK_EQ(r.tr.find("DTR HIGH", tr_mark), -1L);  // held: no sleep while PPP / data DLCI commands run
+    CHECK(!r.m->holdAwake(false));
+    r.step(2500);
+    CHECK(r.uart.dtr);                // released: sleeps again after the idle time
+}
+
 TEST(no_dtr_sleep_without_csclk) {
     Rig r;
     r.resp["AT+CSCLK=1"] = L("ERROR");

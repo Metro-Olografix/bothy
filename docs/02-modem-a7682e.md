@@ -127,6 +127,9 @@ There is no earpiece → calls are speakerphone. Echo cancellation: no dedicated
 - Conditions to enter sleep: CSCLK enabled + DTR high (mode 1) + USB disconnected/suspended (USB is not wired on this
   board) + module idle (no data, no audio, no AT in progress). Entering sleep takes **~10–20 s**.
 - **In sleep the module still receives paging, SMS and incoming calls.**
+- **Measured 2026-12-08 (CMUX up):** with CSCLK=1 and DTR HIGH the module ignores UART input on every CMUX DLCI
+  (no echo, no answer) while still sending URCs on them. Pull DTR LOW before writing on any DLCI and keep it LOW for
+  the whole PPP session (`Modem::holdAwake`, `docs/14` "Status").
 - RI behaviour (UART): normally HIGH.
   - URC: LOW ~60 ms (only if `AT+CFGRI=1`).
   - SMS: LOW ~120 ms.

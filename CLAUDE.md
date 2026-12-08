@@ -52,7 +52,8 @@ for the area you are touching. Upstream code and datasheets are fetched with `sc
 - **Modem UART**: `Serial1`, `begin(115200, SERIAL_8N1, rx=11, tx=10)`; RI = GPIO7, DTR = GPIO8 (through a 1.8 V level
   shifter). Power-up: P10 LOW, P00 HIGH, wait 1.5 s, try `AT`; if silent pulse PWRKEY (P10 HIGH 1.1 s). Off: `AT+CPOF`.
 - **Modem sleep**: `AT+CSCLK=1` + DTR HIGH → ~2 mA LTE sleep, still receives calls/SMS; RI pulses LOW (SMS 120 ms; call 5.9 s
-  repeating). Pull DTR LOW before talking to it. CSCLK/CFGRI are not saved — set them after every modem boot
+  repeating). Pull DTR LOW before talking to it — on **every** CMUX DLCI: asleep it ignores input but still sends
+  URCs; hold DTR LOW for the whole PPP session (`Modem::holdAwake`). CSCLK/CFGRI are not saved — set them after every modem boot
   (`AT+CFGRI=1`, so every URC pulses RI).
 - **RI (GPIO7) floats when the modem rail is off** (level shifter unpowered): use `INPUT_PULLUP` and disable RI wake
   while the modem is off (measured 2026-12-08, `docs/02`).
@@ -126,7 +127,7 @@ for the area you are touching. Upstream code and datasheets are fetched with `sc
   TCP hub over LTE), `Telephony` (modem task: UART1/RI/DTR, CMUX, data DLCI dial), `DataLink` (PPP into lwIP),
   `FirmwareBackend` (Backend.h for the UI), `EpdPanel`. Flags: `BOTHY_CELLULAR` (0, D24: SMS/calls off, 112 kept),
   `BOTHY_LTE_DATA` (1: CMUX at modem boot). USB console: `mesh`, `nodes`, `announce`, `send <hex> <text>`, `hub`,
-  `hub <host> <port>`, `gps`, `lte`, `lte up`, `lte down`, `audio`, `haptic`, `memo <hash>`, `memo discard`,
+  `hub <host> <port>`, `gps`, `lte`, `lte up`, `lte down`, `apn`, `apn <name>` (NV write: owner only), `audio`, `haptic`, `memo <hash>`, `memo discard`,
   `inbox`, `read` (the last two print message text: only on the owner's explicit request).
 - Module map: `src/modem/` telephony core (portable C++, A6; `ModemCmux` 27.010 decoder for D24), `src/entropy/` key material (A7), `src/ui/` + `src/epd/`
   UI and refresh policy, `src/boards/tdeckmax/` board config, HAL, firmware backend and `compat/NoVoice.cpp` (inert

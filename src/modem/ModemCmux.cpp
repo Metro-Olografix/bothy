@@ -24,8 +24,9 @@ void Cmux::disc(uint8_t dlci) { control(dlci, kDisc); }
 void Cmux::send(uint8_t dlci, const uint8_t* data, size_t len) {
     while (len > 0) {
         const size_t n = len < kTxChunk ? len : kTxChunk;
-        // esp_modem write(): address (dlci << 2) + 1, plain UIH, one length byte.
-        uint8_t h[4] = {kFlag, uint8_t(dlci << 2 | kEa), kUih, uint8_t(n << 1 | kEa)};
+        // Address with C/R = 1, as TS 27.010 5.2.1.2 asks for frames from the initiator (esp_modem write() sends
+        // C/R = 0; the A7682E accepts both, checked 2026-12-08). Plain UIH, one length byte.
+        uint8_t h[4] = {kFlag, uint8_t(dlci << 2 | kCr | kEa), kUih, uint8_t(n << 1 | kEa)};
         const uint8_t t[2] = {fcs(h + 1, 3), kFlag};
         write_(h, sizeof h);
         write_(data, n);
@@ -52,6 +53,7 @@ void Cmux::finish() {
     const uint8_t type = uint8_t(hdr_[1] & ~kPf);
     if (type == kUih) {
         if (dlci > 0 && !info_.empty()) sink_.onCmuxData(dlci, info_.data(), info_.size());
+        else if (dlci == 0 && !info_.empty()) sink_.onCmuxMuxMessage(info_.data(), info_.size());
         // DLCI 0 UIH = multiplexer control messages (MSC, ...): nothing Bothy needs to answer for basic AT/PPP use.
     } else {
         sink_.onCmuxControl(dlci, type);

@@ -60,6 +60,15 @@ TEST(sabm_and_disc_frames) {
     CHECK(r.wire == want);
 }
 
+TEST(send_sets_cr_as_initiator) {
+    // TS 27.010 5.2.1.2: the initiator's frames carry C/R = 1.
+    Rig r;
+    r.mux.send(2, reinterpret_cast<const uint8_t*>("AT\r"), 3);
+    const uint8_t h[3] = {0x0B, 0xEF, 0x07};
+    const std::vector<uint8_t> want = {0xF9, 0x0B, 0xEF, 0x07, 'A', 'T', '\r', Cmux::fcs(h, 3), 0xF9};
+    CHECK(r.wire == want);
+}
+
 TEST(send_splits_into_127_byte_uih_frames_and_round_trips) {
     Rig tx, rx;
     std::string payload(300, 'x');

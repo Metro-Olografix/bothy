@@ -43,5 +43,7 @@ bool setPower(bool on);  // kill switch (docs/13 §9): AT+CPOF + rail off / powe
 // Needs a registered modem. The link state is datalink::state().
 bool dataUp();
 bool dataDown();
+// AT+CGDCONT on the data DLCI: set context 1's APN (NV write, owner-approved), or read all contexts when empty.
+bool pdp(const std::string& apn);
 
 }  // namespace bothy::fw::phone

@@ -259,6 +259,10 @@ void pollConsole() {
             if (!len) {
             } else if (!std::strcmp(line, "lte up")) {
                 bothy::fw::phone::dataUp();
+            } else if (!std::strcmp(line, "apn")) {
+                bothy::fw::phone::pdp("");
+            } else if (!std::strncmp(line, "apn ", 4)) {
+                if (!bothy::fw::phone::pdp(line + 4)) Serial.println("[lte] invalid APN or modem busy");
             } else if (!std::strcmp(line, "lte down")) {
                 bothy::fw::phone::dataDown();
             } else if (!std::strncmp(line, "memo ", 5) && std::strlen(line) == 5 + 32) {
@@ -307,7 +311,7 @@ void pollConsole() {
                 Serial.printf("[lte] data link state %d (0 down, 1 starting, 2 up, 3 failed)\n",
                               int(bothy::fw::datalink::state()));
             } else if (!bothy::fw::mesh::command(line)) {
-                Serial.println("[con] commands: mesh, announce, nodes, send <hex> <text>, hub, gps, lte, lte up, lte down, audio, haptic, inbox, read");
+                Serial.println("[con] commands: mesh, announce, nodes, send <hex> <text>, hub, gps, lte, lte up, lte down, apn [name], audio, haptic, inbox, read");
             }
             len = 0;
         } else if (len < sizeof(line) - 1) {
