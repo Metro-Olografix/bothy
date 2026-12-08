@@ -132,7 +132,7 @@ for the area you are touching. Upstream code and datasheets are fetched with `sc
   `BOTHY_LTE_DATA` (1: CMUX at modem boot). USB console: `mesh`, `nodes`, `announce`, `send <hex> <text>`, `hub`,
   `hub <host> <port>` (saved like the Settings page, applied live), `ifac <lora|hub> <network_name> <passphrase>` /
   `ifac <lora|hub> off` (never echoed), `gps`, `lte`, `lte up` / `lte down` (hold /
-  release the link through the on-demand policy), `apn`, `apn <name>` (NV write: owner only), `audio`, `haptic`, `memo <hash>`, `memo discard`,
+  release the link through the on-demand policy), `apn`, `apn <name>` (NV write: owner only), `audio`, `haptic`, `memo <hash>`, `memo send`, `memo discard`,
   `inbox`, `read` (the last two print message text: only on the owner's explicit request).
 - Settings (D25) are grouped by Reticulum interface: Interfaces (LoRa; LTE with data mode and the hub), Reticulum
   (name, announces, propagation node, Advanced = IFAC/stamps/ratchets, D8), Privacy (radio silence), Security,

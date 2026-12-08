@@ -322,6 +322,8 @@ void pollConsole() {
                 }
             } else if (!std::strcmp(line, "memo discard")) {
                 backend.stopMemo(false);
+            } else if (!std::strcmp(line, "memo send")) {
+                backend.stopMemo(true);
             } else if (!std::strcmp(line, "haptic")) {
                 // Plays "Strong Buzz" and checks the chip ran it: GO self-clears at the end (drv2605.txt reg 0x0C).
                 const uint32_t t0 = millis();

@@ -492,7 +492,10 @@ void FirmwareBackend::pollMemo(model::Model& m, std::vector<ui::Change>& out) {
     switch (st.phase) {
         case Phase::Starting:
         case Phase::Recording:
-        case Phase::Stopping: ms.phase = model::MemoState::Phase::Recording; break;
+        case Phase::Stopping:
+        case Phase::Saving:  // between the stop and the review: still the same take (was "idle": the panel blinked)
+            ms.phase = model::MemoState::Phase::Recording;
+            break;
         case Phase::Review:
         case Phase::Paused: ms.phase = st.fromMessage ? model::MemoState::Phase::Idle : model::MemoState::Phase::Recorded; break;
         case Phase::Playing:
@@ -506,21 +509,32 @@ void FirmwareBackend::pollMemo(model::Model& m, std::vector<ui::Change>& out) {
         ms.length_ms = uint16_t(std::min<uint32_t>(std::max(memo_ui_.elapsedFrames(), st.frames) * 40u,
                                                    model::kMemoMaxMs));
     }
-    if (ms.phase != m.memo.phase || ms.conv != m.memo.conv || ms.msg != m.memo.msg ||
-        (ms.phase == model::MemoState::Phase::Recording && ms.length_ms / 1000 != m.memo.length_ms / 1000)) {
+    // Phase, conversation or message changes only: a running second counter would rebuild the thread (an e-paper
+    // refresh) every second while recording, and taps on Send / Discard got lost in those refreshes.
+    if (ms.phase == m.memo.phase && ms.phase == model::MemoState::Phase::Recording) m.memo.length_ms = ms.length_ms;
+    if (ms.phase != m.memo.phase || ms.conv != m.memo.conv || ms.msg != m.memo.msg) {
         if (ms.phase != m.memo.phase)
             Serial.printf("[memo] phase %d (0 idle, 1 recording, 2 recorded, 3 playing), %u ms, controller phase %d\n",
                           int(ms.phase), unsigned(ms.length_ms), int(st.phase));
         m.memo = ms;
         out.push_back({ui::Change::Memo});
     }
-    if (memo_ui_.error() != handheld::memo::Code::Ok) {
+    // Feedback on screen, not only on the console: errors (no microphone, too short, audio busy...) used to be
+    // logged only, so on the device a voice note looked as if nothing happened.
+    {
         static handheld::memo::Code last = handheld::memo::Code::Ok;
-        if (memo_ui_.error() != last)
+        const auto err = memo_ui_.error();
+        if (err != last && err != handheld::memo::Code::Ok) {
             Serial.printf("[memo] %s (frames %lu, max encode %lu us, max decode %lu us, audio error %u)\n",
                           handheld::memo::description(st), (unsigned long)st.frames, (unsigned long)st.encodeUs,
                           (unsigned long)st.decodeUs, unsigned(st.audioError));
-        last = memo_ui_.error();
+            ui::shell::toast(LV_SYMBOL_AUDIO " Voice note", handheld::memo::description(st));
+        }
+        last = err;
+        static Phase lastPhase = Phase::Idle;
+        if (st.phase != lastPhase && st.phase == Phase::Sent)
+            ui::shell::toast(LV_SYMBOL_AUDIO " Voice note sent", "It goes out like a message: see its ticks");
+        lastPhase = st.phase;
     }
 }
 
