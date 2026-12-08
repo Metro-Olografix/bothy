@@ -25,6 +25,7 @@
 #include <deque>
 #include <lvgl.h>
 
+#include "BootScreen.h"
 #include "Shell.h"
 #include "Theme.h"
 #include "app/EpdPanel.h"
@@ -179,27 +180,23 @@ void pollKeyboard() {
     }
 }
 
-// Expander first: it gates every other peripheral, and it is the only way to be sure the modem rail is off
-// (the schematic suggests the rail may be enabled from power-on until this write, docs/09 Q23).
-void startHardware() {
-    Wire.begin(I2C_SDA, I2C_SCL, I2C_FREQUENCY);
-    const bool io = bothy::hal::expanderSafeDefaults(expander);
-    Serial.printf("[io] XL9555 safe defaults %s\n", io ? "applied" : "FAILED");
-    delay(50);  // rails settle before the devices behind them are touched
-    Serial.printf("[kbd] TCA8418 %s\n", keyboard.begin() ? "ready" : "not found");
-    touch.begin(expander);
-    haptics.begin(expander);
-    if (!bothy::fw::mesh::begin()) Serial.println("[mesh] not running");
-    // After the mesh: the SD card (SMS store, D14) is mounted by then. D13: the phone starts at boot.
-    bothy::fw::phone::begin(expander);
-    panel.begin();
-}
-
 }  // namespace
 
 // Amplifier for the ES8311 speaker path (voice/AudioDevice.cpp): XL9555 P06. P12 stays LOW (ES8311 route, the safe
 // default); a cellular call switches it to the modem (app/Telephony) and is not mixed with voice notes.
 void bothyAudioSpeaker(bool on) { expander.set(XL9555_AMP_EN, on); }
+// Power menu (FirmwareBackend::restart / powerOff). `ready` = the mesh reported it is quiesced; without that answer
+// the shutdown goes ahead after 8 s anyway. The loop runs it once the panel has drawn the last frame.
+namespace {
+uint8_t shutdownKind = 0;  // 0 none, 1 restart, 2 power off
+uint32_t shutdownAt = 0;
+}  // namespace
+void bothyShutdown(bool off, bool ready) {
+    if (!shutdownKind) shutdownAt = millis() + 8000;
+    shutdownKind = off ? 2 : 1;
+    if (ready) shutdownAt = millis();
+}
+
 // FirmwareBackend::alert(): one DRV2605 effect (hal/Haptics.h). UI task only.
 void bothyHaptic(uint8_t effect) { haptics.play(effect); }
 void bothyAudioSlotEnergy(double& left, double& right);  // DIAG, voice/AudioDevice.cpp
@@ -356,7 +353,8 @@ void pollConsole() {
 void requestFullRefresh() { panel.requestFull(millis()); }
 void typing(bool word_end) { panel.typing(word_end, millis()); }
 
-void startUi() {
+// LVGL and the panel, before the other peripherals so the boot screen can show their progress.
+bool startDisplay() {
     lv_init();
 
     static lv_disp_draw_buf_t draw_buf;
@@ -365,7 +363,7 @@ void startUi() {
     ink = static_cast<uint8_t*>(heap_caps_malloc(px, MALLOC_CAP_SPIRAM));
     if (!buf || !ink) {
         Serial.println("[ui] cannot allocate the frame buffers in PSRAM; UI not started");
-        return;
+        return false;
     }
     lv_disp_draw_buf_init(&draw_buf, buf, nullptr, px);
 
@@ -377,7 +375,24 @@ void startUi() {
     disp_drv.draw_buf = &draw_buf;
     disp_drv.full_refresh = 1;
     lv_disp_t* disp = lv_disp_drv_register(&disp_drv);
+    bothy::ui::theme::init(disp);
+    // A fresh panel holds unknown content: the first refresh is always full.
+    panel.requestFull(millis());
+    return true;
+}
 
+// Draw what changed and wait until the panel has shown it: the policy's settle time, then the refresh itself
+// (~0.7 s partial, ~1.2 s full). At most 3 s.
+void pumpDisplay() {
+    const uint32_t t0 = millis();
+    do {
+        lv_timer_handler();
+        panel.tick(millis());
+        delay(10);
+    } while (!panel.idle(millis()) && millis() - t0 < 3000);
+}
+
+void startShell() {
     static lv_indev_drv_t key_drv;
     lv_indev_drv_init(&key_drv);
     key_drv.type = LV_INDEV_TYPE_KEYPAD;
@@ -389,11 +404,6 @@ void startUi() {
     ptr_drv.type = LV_INDEV_TYPE_POINTER;
     ptr_drv.read_cb = pointerRead;
     lv_indev_drv_register(&ptr_drv);
-
-    bothy::ui::theme::init(disp);
-
-    // A fresh panel holds unknown content: the first refresh is always full.
-    panel.requestFull(millis());
 
     bothy::ui::shell::Hooks hooks;
     hooks.request_full_refresh = requestFullRefresh;
@@ -415,8 +425,55 @@ void setup() {
     printBuildInfo();
     seedEntropy();
     checkProtocolCore();
-    startHardware();
-    startUi();
+    // Expander first: it gates every other peripheral, and it is the only way to be sure the modem rail is off
+    // (the schematic suggests the rail may be enabled from power-on until this write, docs/09 Q23). The panel does
+    // not hang off it, so the boot screen comes right after and shows the rest (sim/FakeBoot has the same stages).
+    Wire.begin(I2C_SDA, I2C_SCL, I2C_FREQUENCY);
+    const bool io = bothy::hal::expanderSafeDefaults(expander);
+    Serial.printf("[io] XL9555 safe defaults %s\n", io ? "applied" : "FAILED");
+    delay(50);  // rails settle before the devices behind them are touched
+    panel.begin();
+    const bool ui = startDisplay();
+
+    using bothy::ui::boot::StageResult;
+    static const char* const kStages[] = {"I/O expander", "Keyboard & touch", "Mesh (LoRa, Reticulum)", "Modem"};
+    if (ui) {
+        bothy::ui::boot::show(kStages, 4, "bothyOS " BOTHY_VERSION);
+        bothy::ui::boot::stageBegin(0);
+        bothy::ui::boot::stageEnd(0, io ? StageResult::Ok : StageResult::Failed, io ? nullptr : "XL9555 not found");
+    }
+    auto begin = [ui](uint8_t i) {
+        if (!ui) return;
+        bothy::ui::boot::stageBegin(i);
+        pumpDisplay();  // the stage that is about to block is on screen while it runs
+    };
+    auto end = [ui](uint8_t i, bool ok, const char* why) {
+        if (ui) bothy::ui::boot::stageEnd(i, ok ? StageResult::Ok : StageResult::Failed, ok ? nullptr : why);
+    };
+
+    begin(1);
+    const bool kbd = keyboard.begin();
+    Serial.printf("[kbd] TCA8418 %s\n", kbd ? "ready" : "not found");
+    touch.begin(expander);
+    haptics.begin(expander);
+    end(1, kbd, "keyboard not found");
+
+    begin(2);
+    const bool mesh = bothy::fw::mesh::begin();
+    if (!mesh) Serial.println("[mesh] not running");
+    end(2, mesh, "mesh not running");
+
+    // After the mesh: the SD card (SMS store, D14) is mounted by then. D13: the phone starts at boot.
+    begin(3);
+    const bool phone = bothy::fw::phone::begin(expander);
+    end(3, phone, "modem task not started");
+
+    if (ui) {
+        bothy::ui::boot::finish();
+        pumpDisplay();
+        delay(600);  // the result stays readable for a moment
+        startShell();
+    }
 }
 
 // The two side buttons are RST (hardware reset, not readable) and BOOT (GPIO0, docs/01 "BOOT button GPIO0";
@@ -446,8 +503,64 @@ void pollBootButton(uint32_t now) {
     }
 }
 
+// Charger REG09 bit 5 = BATFET_DIS on both the SY6970 and the BQ25896 (XPowersLib PowersSY6970.tpp:846,
+// PowersBQ25896.tpp:923; LilyGO factory ui_shutdown_on() calls PPM.shutdown()). It cuts the battery path, so it only
+// switches the device off when it runs from the battery; power comes back with USB (XPowersLib comment, :835-837).
+bool chargerBatfet(bool off) {
+    for (const uint8_t addr : {uint8_t(CHARGER_ADDR_SY6970), uint8_t(CHARGER_ADDR_BQ25896)}) {
+        Wire.beginTransmission(addr);
+        Wire.write(0x09);
+        if (Wire.endTransmission(false) != 0 || Wire.requestFrom(addr, uint8_t(1)) != 1) continue;
+        const uint8_t v = uint8_t(Wire.read());
+        Wire.beginTransmission(addr);
+        Wire.write(0x09);
+        Wire.write(off ? uint8_t(v | 0x20) : uint8_t(v & ~0x20));
+        if (Wire.endTransmission() == 0) return true;
+    }
+    return false;
+}
+
+// Charger REG0B bits 7:5 = VBUS status, 0 = no input (XPowersLib PowersSY6970.tpp:421-425 getBusStatus,
+// BUS_STATE_NOINPUT first in its enum). True if USB powers the device, or if the charger cannot be read (then
+// cutting the battery is not attempted).
+bool bothyOnUsb() {
+    for (const uint8_t addr : {uint8_t(CHARGER_ADDR_SY6970), uint8_t(CHARGER_ADDR_BQ25896)}) {
+        Wire.beginTransmission(addr);
+        Wire.write(0x0B);
+        if (Wire.endTransmission(false) != 0 || Wire.requestFrom(addr, uint8_t(1)) != 1) continue;
+        return ((uint8_t(Wire.read()) >> 5) & 0x07) != 0;
+    }
+    return true;
+}
+
+void runShutdown(uint32_t now) {
+    if (!shutdownKind || int32_t(now - shutdownAt) < 0 || !panel.idle(now)) return;
+    const bool off = shutdownKind == 2;
+    shutdownKind = 0;
+    if (!off) {
+        Serial.println("[pwr] restarting");
+        Serial.flush();
+        esp_restart();
+    }
+    Serial.println("[pwr] power off: modem off (AT+CPOF), touch in reset, battery path off");
+    bothy::fw::phone::setPower(false);
+    for (uint32_t t0 = millis(); millis() - t0 < 4000;) delay(20);  // the modem task sends AT+CPOF, then cuts its rail
+    expander.set(XL9555_TOUCH_RST, false);  // LilyGO: the touch controller is held in reset before the rails go
+    delay(20);
+    Serial.flush();
+    if (!chargerBatfet(true)) Serial.println("[pwr] charger not answering");
+    delay(3000);
+    // Still here (USB plugged in meanwhile): undo, so unplugging USB later does not cut the power without warning,
+    // and restart: the mesh was quiesced for the power off.
+    chargerBatfet(false);
+    Serial.println("[pwr] still powered: power off cancelled, restarting");
+    Serial.flush();
+    esp_restart();
+}
+
 void loop() {
     const uint32_t now = millis();
+    runShutdown(now);
     pollBootButton(now);
     pollConsole();
     bothy::fw::mesh::loop();

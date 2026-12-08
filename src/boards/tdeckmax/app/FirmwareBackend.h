@@ -48,6 +48,8 @@ public:
     void saveSettings(const model::Settings& s) override;
     void saveContact(const model::Contact& c) override;
 
+    void restart() override;
+    void powerOff() override;
     void alert(ui::Alert a) override;
     void setFrontlight(uint8_t level) override;
 

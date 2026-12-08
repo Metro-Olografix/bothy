@@ -1,4 +1,5 @@
 #include "FakeBackend.h"
+#include "Shell.h"
 
 
 #include <algorithm>
@@ -613,6 +614,25 @@ void FakeBackend::pollData(uint32_t now_ms) {
 
 void FakeBackend::saveContact(const Contact& c) {
     std::printf("[store] %u ms: contact %u saved (/bothy/contacts, encrypted on the device)\n", unsigned(now_ms_), unsigned(c.id));
+}
+
+void FakeBackend::restart() {
+    std::printf("[pwr] %u ms: restart requested (mesh quiesced)\n", unsigned(now_ms_));
+    after(800, [this] { restart_ = true; });
+}
+
+// The simulated battery path is cut once the off picture is drawn; the window keeps showing it (as e-paper does).
+// With the "charge" event active the device is on USB, where cutting the battery cannot switch it off.
+void FakeBackend::powerOff() {
+    std::printf("[pwr] %u ms: power off requested\n", unsigned(now_ms_));
+    after(2500, [this] {
+        if (m_->status.charging) {
+            std::printf("[pwr] %u ms: still powered by USB\n", unsigned(now_ms_));
+            bothy::ui::shell::powerOffFailed("USB is connected. Unplug it, then power off.");
+        } else {
+            std::printf("[pwr] %u ms: BATFET off (simulated): Bothy is off\n", unsigned(now_ms_));
+        }
+    });
 }
 
 void FakeBackend::alert(Alert a) {

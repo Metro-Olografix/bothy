@@ -69,6 +69,10 @@ void toast(const std::string& title, const std::string& text);
 void sync();  // "sync now": asks to enable on-demand data first if it is off
 const char* version();
 void requestFullRefresh();
-void settingsChanged();  // after an app edited model().settings: saves them and redraws the status bar
+void settingsChanged();
+// The power menu (app list > Power): restart or power off. powerOffFailed() brings the UI back after the backend
+// could not cut the power (USB connected) and says why.
+void powerMenu();
+void powerOffFailed(const std::string& why);  // after an app edited model().settings: saves them and redraws the status bar
 
 }  // namespace bothy::ui::shell

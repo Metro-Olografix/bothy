@@ -26,6 +26,8 @@ public:
     void requestFull(uint32_t now_ms) { policy_.requestFull(now_ms); }
     void typing(bool word_end, uint32_t now_ms) { policy_.typing(now_ms, word_end); }
     void tick(uint32_t now_ms);
+    // Nothing left to draw and no refresh running (the screen shows the last frame).
+    bool idle(uint32_t now_ms) const { return !policy_.pending() && int32_t(busy_until_ - now_ms) <= 0; }
 
     const epd::EpdRefreshPolicy& policy() const { return policy_; }
 

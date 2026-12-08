@@ -62,6 +62,7 @@ public:
     // `panel_busy` = a refresh is still in progress (BUSY pin high / simulated timer running).
     RefreshRequest poll(uint32_t now_ms, bool panel_busy);
 
+    bool pending() const { return pending_; }  // changes waiting for a refresh
     uint32_t partialCount() const { return partial_total_; }
     uint32_t fullCount() const { return full_total_; }
     const Config& config() const { return cfg_; }

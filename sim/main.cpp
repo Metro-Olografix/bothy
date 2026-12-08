@@ -606,6 +606,12 @@ int main(int argc, char** argv) {
                 runEvent(g.opt.events[g.next_event++]);
             }
             bothy::ui::shell::tick(g.now);
+            if (g.backend && g.backend->takeRestart()) {  // Power > Restart: reboot like F5
+                bothy::ui::shell::stop();
+                g.backend.reset();
+                panel.requestFull(g.now);
+                boot.start(g.now, "bothyOS " BOTHY_VERSION);
+            }
         }
         if (g.release_at && g.now >= g.release_at) {
             g.mouse_down = false;

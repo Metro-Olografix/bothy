@@ -84,6 +84,13 @@ public:
     virtual void saveSettings(const model::Settings& s) = 0;  // applies them too (power rails, modem)
     virtual void saveContact(const model::Contact& c) = 0;
 
+    // ---- power
+    // Both quiesce the mesh first (flash writes done, radio idle). restart() reboots. powerOff() cuts the battery
+    // path once the screen shows the "off" picture; with USB connected that cannot work, and the backend reports it
+    // through shell::powerOffFailed().
+    virtual void restart() = 0;
+    virtual void powerOff() = 0;
+
     // ---- feedback
     virtual void alert(Alert a) = 0;  // haptics/beep; ringing is the modem task's job
     virtual void setFrontlight(uint8_t level) = 0;

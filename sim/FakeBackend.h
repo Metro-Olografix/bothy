@@ -61,6 +61,13 @@ public:
     void syncPropagation() override;
     void saveSettings(const bothy::model::Settings& s) override;
     void saveContact(const bothy::model::Contact& c) override;
+    void restart() override;
+    void powerOff() override;
+    bool takeRestart() {  // sim/main: reboot like F5
+        const bool r = restart_;
+        restart_ = false;
+        return r;
+    }
     void alert(bothy::ui::Alert a) override;
     void setFrontlight(uint8_t level) override;
 
@@ -105,6 +112,7 @@ private:
     bool tray_out_ = false;
     bool pn_delivered_ = false;
     bool started_ = false;
+    bool restart_ = false;
     uint32_t memo_started_ms_ = 0;
     uint32_t memo_gen_ = 0;  // invalidates timers of a take or playback that already ended
     bothy::net::DataPolicy data_;

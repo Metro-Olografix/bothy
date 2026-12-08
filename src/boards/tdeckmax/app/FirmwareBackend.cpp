@@ -5,6 +5,7 @@
 
 #include <cstdio>
 
+#include "Shell.h"
 #include "Text.h"
 #include "app/DataLink.h"
 #include "app/Mesh.h"
@@ -20,6 +21,8 @@
 #include "voice/AudioCoordinator.h"
 
 void bothyHaptic(uint8_t effect);  // main.cpp: one DRV2605 effect
+void bothyShutdown(bool off, bool ready);  // main.cpp: restart / power off once the panel is idle
+bool bothyOnUsb();                         // main.cpp: VBUS present (charger REG0B)
 
 // D24: cellular voice calls and SMS are frozen behind this flag (off). 112 always works.
 #ifndef BOTHY_CELLULAR
@@ -850,6 +853,31 @@ void FirmwareBackend::saveContact(const model::Contact& ct) {
     } else {
         nodes.addManualContact(ct.lxmf, name);
     }
+}
+
+// Power menu: the core's maintenance barrier (Operation::Restart / PowerOff) quiesces the radio and finishes the
+// storage writes, then main.cpp restarts or cuts the battery path. main.cpp also proceeds after 8 s without an answer.
+void FirmwareBackend::restart() {
+    bothyShutdown(false, !mesh::running());
+    if (mesh::running())
+        mesh::client().action(handheld::Operation::Restart, "", "", 0, [](const handheld::Result& r) {
+            Serial.printf("[pwr] mesh quiesced for restart: outcome %d\n", int(r.outcome));
+            bothyShutdown(false, true);
+        });
+}
+void FirmwareBackend::powerOff() {
+    // Cutting the battery path does nothing while USB powers the device: say so before stopping anything.
+    if (bothyOnUsb()) {
+        Serial.println("[pwr] power off refused: USB connected");
+        ui::shell::powerOffFailed("USB is connected. Unplug it, then power off.");
+        return;
+    }
+    bothyShutdown(true, !mesh::running());
+    if (mesh::running())
+        mesh::client().action(handheld::Operation::PowerOff, "", "", 0, [](const handheld::Result& r) {
+            Serial.printf("[pwr] mesh quiesced for power off: outcome %d\n", int(r.outcome));
+            bothyShutdown(true, true);
+        });
 }
 
 // Haptics (DRV2605, main.cpp bothyHaptic). Effects from the datasheet table (hal/Haptics.h); ringing is the modem's.

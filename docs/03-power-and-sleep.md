@@ -67,3 +67,13 @@ their state during ESP32 light sleep (it's an external I2C chip).
 9. Battery telemetry from BQ27220 (read only in the firmware, 2026-12-08); charger control/status via SY6970 (0x6A,
    the owner's unit) or BQ25896 (0x6B) — detect at boot.
 10. Use the shared-SPI mutex so e-paper updates never block LoRa reads (see `04`).
+
+## Power off and restart (2026-12-08)
+
+App list > Power: **Restart** or **Power off**. Both first run the core's maintenance barrier (`Operation::Restart` /
+`PowerOff`: radio quiesced, storage writes finished; 8 s fallback). Power off draws an "off" picture (e-paper keeps it),
+turns the modem off (`AT+CPOF`), holds the touch controller in reset (as LilyGO's `ui_shutdown_on()`), then sets
+BATFET_DIS (charger REG09 bit 5, SY6970 and BQ25896, XPowersLib) to cut the battery path. With USB connected (REG0B
+VBUS status not 0) that cannot switch the device off, so Bothy refuses before stopping anything. Turning it back on:
+plug in USB (XPowersLib: "powered on by pressing the PWR button or by connecting the power supply"; which physical
+button is PWR/QON on the Max is not confirmed, the two side buttons are RST and BOOT).

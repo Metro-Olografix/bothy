@@ -67,7 +67,7 @@ for the area you are touching. Upstream code and datasheets are fetched with `sc
 - Touch is the **CST66xx** family (CST3530; I2C 0x1A, INT 12; identified 2026-12-08, `hal/Touch`); charger may be
   **SY6970 (0x6A) or BQ25896 (0x6B)** (this unit: SY6970). Haptics: DRV2605L (0x5A, P05).
 - The two side buttons are RST (hardware reset) and BOOT (GPIO0): BOOT scrolls pages (short = down, hold = up).
-  There are no volume keys.
+  There are no volume keys. Power off / restart: app list > Power (BATFET_DIS on the charger; not on USB).
 - Wake GPIOs (all RTC-capable): LoRa DIO1 5, modem RI 7, keyboard INT 15, touch INT 12, IMU INT 21, BOOT 0.
 - SIM (nano, inferred) shares a tray with the microSD → handle SD removal gracefully.
 

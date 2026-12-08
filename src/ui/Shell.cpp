@@ -26,6 +26,8 @@ enum class Screen : uint8_t { None, Face, Pin, Menu, App, Call, Warning };
 
 struct State {
     bool running = false;
+    bool off = false;  // the "off" picture is on screen; the backend is cutting the power
+    lv_obj_t* off_scr = nullptr;
     Backend* be = nullptr;
     Model m;
     Hooks hooks;
@@ -510,6 +512,7 @@ void buildMenu() {
         w::row(body, std::string(app->icon()) + "   " + app->name(), "", right, [app] { openApp(app->id()); });
     }
     w::row(body, LV_SYMBOL_EYE_CLOSE "   Lock", "", "", [] { lock(); });
+    w::row(body, LV_SYMBOL_POWER "   Power", "restart, power off", "", [] { powerMenu(); });
     if (!m.status.storage_ok) w::label(body, "No SD card: messages are not saved.", theme::kFontSmall);
     w::focusIndex(focus);
     s.menu_dirty = false;
@@ -838,6 +841,11 @@ bool running() { return s.running; }
 void tick(uint32_t now_ms) {
     if (!s.running) return;
     s.now_ms = now_ms;
+    if (s.off) {  // only the backend runs: it finishes the shutdown
+        s.changes.clear();
+        s.be->poll(s.m, now_ms, s.changes);
+        return;
+    }
 
     auto pending = std::move(s.deferred);
     s.deferred.clear();
@@ -874,6 +882,7 @@ void tick(uint32_t now_ms) {
 
 bool key(uint32_t k) {
     if (!s.running) return false;
+    if (s.off) return true;
     activity();
     // Refresh a word at a time while typing (CLAUDE.md: never per keystroke).
     if (s.hooks.typing) {
@@ -958,7 +967,7 @@ bool key(uint32_t k) {
 }
 
 void touchKey(TouchKey k) {
-    if (!s.running) return;
+    if (!s.running || s.off) return;
     activity();
     if (w::modalOpen()) {
         w::closeModal();
@@ -1083,7 +1092,7 @@ lv_obj_t* findScroller(lv_obj_t* o, lv_obj_t* best = nullptr) {
 }  // namespace
 
 void scrollPage(int dir) {
-    if (!s.running || dir == 0) return;
+    if (!s.running || s.off || dir == 0) return;
     activity();
     if (w::modalOpen()) return;
     lv_obj_t* sc = findScroller(lv_scr_act());
@@ -1141,6 +1150,57 @@ const char* version() { return s.opt.version ? s.opt.version : ""; }
 
 void requestFullRefresh() {
     if (s.hooks.request_full_refresh) s.hooks.request_full_refresh();
+}
+
+namespace {
+// What stays on the e-paper after the power is cut: e-paper keeps its image without power, so the device must not
+// look as if it were on (or show messages, docs/13 §10).
+void showOff() {
+    w::closeModal();
+    hideToast();
+    if (s.bar) lv_obj_add_flag(s.bar, LV_OBJ_FLAG_HIDDEN);
+    s.off_scr = theme::createScreen();
+    lv_obj_t* c = lv_obj_create(s.off_scr);
+    lv_obj_remove_style_all(c);
+    lv_obj_set_size(c, LV_PCT(100), LV_PCT(100));
+    lv_obj_set_flex_flow(c, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_flex_align(c, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_row(c, 10, 0);
+    lv_obj_t* img = lv_img_create(c);
+    lv_img_set_src(img, &img_bothy_house);
+    w::label(c, "Bothy is off", theme::kFontTitle, false);
+    w::label(c, "Plug in USB to turn it on.", theme::kFontSmall, false);
+    lv_scr_load(s.off_scr);
+    s.off = true;
+    requestFullRefresh();
+}
+}  // namespace
+
+void powerMenu() {
+    w::choose("Power", {{LV_SYMBOL_REFRESH " Restart", [] {
+                             showToast(LV_SYMBOL_REFRESH " Restarting", "Saving and stopping the radio", 0);
+                             s.be->restart();
+                         }},
+                        {LV_SYMBOL_POWER " Power off", [] {
+                             defer([] {
+                                 showOff();
+                                 s.be->powerOff();
+                             });
+                         }}});
+}
+
+void powerOffFailed(const std::string& why) {
+    if (!s.off) return;
+    s.off = false;
+    if (s.off_scr) {
+        lv_obj_t* o = s.off_scr;
+        s.off_scr = nullptr;
+        s.shown = Screen::None;  // present() loads a real screen again
+        present();
+        lv_obj_del(o);
+    }
+    updateBar();
+    showToast(LV_SYMBOL_POWER " Still on", why, 0);
 }
 
 void settingsChanged() {
