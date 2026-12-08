@@ -83,7 +83,7 @@ private:
     static constexpr unsigned long PERSIST_INTERVAL_MS = 300000;     // Persist to NVS every 5 min
     static constexpr unsigned long FIX_TIMEOUT_MS = 10000;           // Fix stale after 10s
 
-    static constexpr const char* NVS_NAMESPACE = "gps";
+    static constexpr const char* NVS_NAMESPACE = "bothy_gps";  // Bothy: own NVS namespaces only (CLAUDE.md)
 };
 
 #endif // HAS_GPS

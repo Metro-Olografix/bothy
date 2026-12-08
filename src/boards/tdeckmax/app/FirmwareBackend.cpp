@@ -9,11 +9,15 @@
 #include "app/Mesh.h"
 #include "app/Telephony.h"
 #include "config/BoardConfig.h"
+#include "hal/ClockConfidence.h"
 #include "hal/FuelGauge.h"
+#include "hal/Haptics.h"
 #include "reticulum/LXMFStatus.h"
 #include "runtime/ServiceClient.h"
 #include "storage/Hex.h"
 #include "voice/AudioCoordinator.h"
+
+void bothyHaptic(uint8_t effect);  // main.cpp: one DRV2605 effect
 
 // D24: cellular voice calls and SMS are frozen behind this flag (off). 112 always works.
 #ifndef BOTHY_CELLULAR
@@ -512,7 +516,11 @@ void FirmwareBackend::poll(model::Model& m, uint32_t now_ms, std::vector<ui::Cha
 }
 
 // Network time (D17) once the modem reported it; GNSS replaces it in M5. 0 = unknown.
-int64_t FirmwareBackend::now() { return clock_set_ ? clock_offset_s_ + int64_t(millis() / 1000) : 0; }
+// D17: GNSS time once it set the system clock (GPSManager, ClockConfidence), else network time from the modem.
+int64_t FirmwareBackend::now() {
+    if (handheld::ClockConfidence::synchronized()) return int64_t(time(nullptr));
+    return clock_set_ ? clock_offset_s_ + int64_t(millis() / 1000) : 0;
+}
 
 // No real lock until phase C (D13): the screen PIN only exists so the UI flow can be exercised.
 // TODO(phase C): replace with the KDF-backed check in docs/13-security.md section 6.
@@ -746,7 +754,15 @@ void FirmwareBackend::saveContact(const model::Contact& ct) {
     }
 }
 
-void FirmwareBackend::alert(ui::Alert) { stub("pwr", "alert (haptics)"); }
+// Haptics (DRV2605, main.cpp bothyHaptic). Effects from the datasheet table (hal/Haptics.h); ringing is the modem's.
+void FirmwareBackend::alert(ui::Alert a) {
+    switch (a) {
+        case ui::Alert::Message: bothyHaptic(hal::Haptics::DoubleClick); break;
+        case ui::Alert::MissedCall: bothyHaptic(hal::Haptics::TripleClick); break;
+        case ui::Alert::LowBattery: bothyHaptic(hal::Haptics::StrongClick); break;
+        case ui::Alert::PublicWarning: bothyHaptic(hal::Haptics::StrongBuzz); break;
+    }
+}
 // Front light PWM on GPIO41 (BoardConfig.h EPD_FRONTLIGHT_PWM). Levels 0..3 from Settings > Display; the duty
 // values are a first guess, tuned in M0 (docs/09 Q9: PWM ranges).
 void FirmwareBackend::setFrontlight(uint8_t level) {

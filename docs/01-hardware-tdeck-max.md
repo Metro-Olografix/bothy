@@ -149,6 +149,10 @@ Radio init values used by LilyGO examples and Meck for this board:
 
 Serial name in LilyGO code: `SerialGPS = Serial2`.
 
+**On the device (2026-12-08):** the module answers at 38400 baud right after the safe defaults (P02 HIGH); indoors it
+reports 0 satellites but sends NMEA with a plausible time. Haptics: the part is a **DRV2605L** (STATUS device id 7).
+Touch: **CST66xx** family (Hynitron), 3 touch keys, 240 x 320 (`09` Q1).
+
 ### Modem A7682E (via RS0104 level shifter; VCCA = modem VDD_EXT 1.8 V)
 
 | Function | GPIO / mapping | Notes |

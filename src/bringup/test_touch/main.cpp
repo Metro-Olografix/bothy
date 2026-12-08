@@ -19,7 +19,8 @@ void IRAM_ATTR onInt() { ++int_edges; }
 bool wr(uint32_t reg, uint8_t reg_len, uint8_t* out, size_t n) {
     Wire.beginTransmission(TOUCH_I2C_ADDR_1);
     for (int i = reg_len - 1; i >= 0; --i) Wire.write(uint8_t(reg >> (8 * i)));
-    if (Wire.endTransmission(n == 0) != 0) return false;
+    // STOP after the register address, then a separate read: hyn_i2c.c:53-56 (write_to_device, read_from_device).
+    if (Wire.endTransmission(true) != 0) return false;
     if (!n) return true;
     if (Wire.requestFrom(uint8_t(TOUCH_I2C_ADDR_1), uint8_t(n)) != n) return false;
     for (size_t i = 0; i < n; ++i) out[i] = Wire.read();
@@ -48,6 +49,35 @@ void setup() {
         return;
     }
     Serial.println("[touch] chip answers at 0x1A");
+
+    // cst66xx info (hyn_cst66xx.c:224-258 cst66xx_updata_tpinfo, set_workmode NOMAL_MODE :139-153): write
+    // 0xD0000400 twice, normal-mode commands 0xD0000000 / 0xD0000C00 / 0xD0000100, read 50 bytes at 0xD0030000; valid
+    // when bytes 2 and 3 are 0xCA. LilyGO's HynTouch tries this family first (HynTouch.cpp:158).
+    {
+        uint8_t b[50] = {};
+        bool ok = false;
+        for (int retry = 0; retry < 4 && !ok; ++retry) {
+            wr(0xD0000400, 4, nullptr, 0);
+            delay(1);
+            wr(0xD0000400, 4, nullptr, 0);
+            wr(0xD0000000, 4, nullptr, 0);
+            wr(0xD0000C00, 4, nullptr, 0);
+            wr(0xD0000100, 4, nullptr, 0);
+            ok = wr(0xD0030000, 4, b, sizeof b) && b[2] == 0xCA && b[3] == 0xCA;
+            if (!ok) delay(10);
+        }
+        dump("cst66xx info @D0030000", b, sizeof b);
+        if (ok) {
+            Serial.printf("[touch] cst66xx: chip type 0x%08lX, fw 0x%08lX, project 0x%08lX, tx %u rx %u keys %u, "
+                          "res %ux%u\n",
+                          (unsigned long)(uint32_t(b[3]) << 24 | uint32_t(b[2]) << 16 | uint32_t(b[1]) << 8 | b[0]),
+                          (unsigned long)(uint32_t(b[35]) << 24 | uint32_t(b[34]) << 16 | uint32_t(b[33]) << 8 | b[32]),
+                          (unsigned long)(uint32_t(b[39]) << 24 | uint32_t(b[38]) << 16 | uint32_t(b[37]) << 8 | b[36]),
+                          b[48], b[49], b[27], unsigned(b[29] << 8 | b[28]), unsigned(b[31] << 8 | b[30]));
+        } else {
+            Serial.println("[touch] cst66xx info not valid (no 0xCA 0xCA marker)");
+        }
+    }
 
     // cst3xx info mode (hyn_cst3xx.c cst3xx_updata_tpinfo): write 0xD101, read 28 bytes at 0xD1F4.
     uint8_t info[28] = {};

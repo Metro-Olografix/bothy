@@ -60,7 +60,8 @@ for the area you are touching. Upstream code and datasheets are fetched with `sc
   SMS on SD, then delete it from the SIM; clock from network time, replaced by GNSS time when there is a fix.
 - **E-paper** GDEQ031T10 (UC8253) via GxEPD2: measured 705 ms partial / 1207 ms full (2026-12-08). Batch updates; never
   refresh per keystroke. Front light PWM GPIO41, keyboard backlight PWM GPIO42.
-- Touch may be **CST328 or CST3530** (I2C 0x1A, INT 12); charger may be **SY6970 (0x6A) or BQ25896 (0x6B)**. Detect at runtime.
+- Touch is the **CST66xx** family (CST3530; I2C 0x1A, INT 12; identified 2026-12-08, `hal/Touch`); charger may be
+  **SY6970 (0x6A) or BQ25896 (0x6B)** (this unit: SY6970). Haptics: DRV2605L (0x5A, P05).
 - Wake GPIOs (all RTC-capable): LoRa DIO1 5, modem RI 7, keyboard INT 15, touch INT 12, IMU INT 21, BOOT 0.
 - SIM (nano, inferred) shares a tray with the microSD → handle SD removal gracefully.
 
@@ -120,7 +121,8 @@ for the area you are touching. Upstream code and datasheets are fetched with `sc
   TCP hub over LTE), `Telephony` (modem task: UART1/RI/DTR, CMUX, data DLCI dial), `DataLink` (PPP into lwIP),
   `FirmwareBackend` (Backend.h for the UI), `EpdPanel`. Flags: `BOTHY_CELLULAR` (0, D24: SMS/calls off, 112 kept),
   `BOTHY_LTE_DATA` (1: CMUX at modem boot). USB console: `mesh`, `nodes`, `announce`, `send <hex> <text>`, `hub`,
-  `hub <host> <port>`, `lte`, `lte up`, `lte down`.
+  `hub <host> <port>`, `gps`, `lte`, `lte up`, `lte down`, `audio`, `haptic`, `memo <hash>`, `memo discard`,
+  `inbox`, `read` (the last two print message text: only on the owner's explicit request).
 - Module map: `src/modem/` telephony core (portable C++, A6; `ModemCmux` 27.010 decoder for D24), `src/entropy/` key material (A7), `src/ui/` + `src/epd/`
   UI and refresh policy, `src/boards/tdeckmax/` board config, HAL, firmware backend and `compat/NoVoice.cpp` (inert
   live-call stubs, D22), `src/audio/` Codec2 700C adapter for voice notes (library built from `third_party/codec2`

@@ -8,7 +8,7 @@
 //      before the panel like ratspeak (radio and SD init first on the shared SPI bus)
 //   4. e-paper (GxEPD2) and the Bothy UI (src/ui) on LVGL
 //   then the modem task (app/Telephony, M3): powers the A7682E up and registers (no SIM PIN, D14; no AT+CNMP, D15)
-// Not yet: touch (driver chosen from test_touch dumps, M0), power manager (M4).
+// Touch: CST66xx (hal/Touch, identified 2026-12-08). Not yet: power manager (M4).
 // LoRa transmits announces (D9 parameters).
 
 #include <Arduino.h>
@@ -34,6 +34,8 @@
 #include "config/BoardConfig.h"
 #include "entropy/EspEntropySource.h"
 #include "hal/Keyboard.h"
+#include "hal/Haptics.h"
+#include "hal/Touch.h"
 #include "hal/Xl9555.h"
 #include "voice/AudioDevice.h"
 #include "ratspeak_protocol.h"  // Rust core, built without rsLXST (A3)
@@ -54,6 +56,9 @@ bothy::fw::FirmwareBackend backend;
 uint8_t* ink = nullptr;  // whole-frame ink mask handed to the panel, in PSRAM
 bothy::hal::Xl9555 expander;
 bothy::hal::Keyboard keyboard;
+bothy::hal::Touch touch;
+bothy::hal::Haptics haptics;
+bothy::hal::TouchReport lastTouch;  // pointer state for LVGL
 std::deque<uint32_t> lvKeys;  // keys the shell did not consume, for LVGL's keypad driver
 bothy::entropy::EspEntropySource entropySource;
 bothy::entropy::Entropy entropy(entropySource);
@@ -135,6 +140,36 @@ void keypadRead(lv_indev_drv_t*, lv_indev_data_t* data) {
     }
 }
 
+// Touch (hal/Touch, CST66xx): screen coordinates to LVGL's pointer; the three touch keys to the shell.
+// Raw coordinates are used as-is (controller resolution 240 x 320 = the panel): orientation and the key-id order
+// (heart / circle / send, docs/09 Q9) are logged on every press until the owner confirms them.
+void pointerRead(lv_indev_drv_t*, lv_indev_data_t* data) {
+    data->point.x = lv_coord_t(lastTouch.x < kW ? lastTouch.x : kW - 1);
+    data->point.y = lv_coord_t(lastTouch.y < kH ? lastTouch.y : kH - 1);
+    data->state = lastTouch.down ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
+}
+
+void pollTouch() {
+    static uint32_t lastReport = 0;
+    bothy::hal::TouchReport r;
+    // Missed release report: no data for 300 ms while "down" means the finger is gone.
+    if (lastTouch.down && millis() - lastReport > 300) lastTouch.down = false;
+    while (touch.poll(r)) {
+        lastReport = millis();
+        bothy::ui::shell::activity();
+        if (r.key) {
+            Serial.printf("[touch] key id %u %s\n", unsigned(r.key_id), r.key_down ? "down" : "up");
+            if (r.key_down && bothy::ui::shell::running()) {
+                using K = bothy::ui::shell::TouchKey;
+                bothy::ui::shell::touchKey(r.key_id == 0 ? K::Left : r.key_id == 1 ? K::Center : K::Right);
+            }
+            continue;
+        }
+        if (r.down && !lastTouch.down) Serial.printf("[touch] down at %u,%u\n", unsigned(r.x), unsigned(r.y));
+        lastTouch = r;
+    }
+}
+
 // The shell sees every key first (back, shortcuts, PIN, send), then LVGL (sim/main.cpp sendKey).
 void pollKeyboard() {
     while (const uint32_t k = keyboard.poll()) {
@@ -151,6 +186,8 @@ void startHardware() {
     Serial.printf("[io] XL9555 safe defaults %s\n", io ? "applied" : "FAILED");
     delay(50);  // rails settle before the devices behind them are touched
     Serial.printf("[kbd] TCA8418 %s\n", keyboard.begin() ? "ready" : "not found");
+    touch.begin(expander);
+    haptics.begin(expander);
     if (!bothy::fw::mesh::begin()) Serial.println("[mesh] not running");
     // After the mesh: the SD card (SMS store, D14) is mounted by then. D13: the phone starts at boot.
     bothy::fw::phone::begin(expander);
@@ -162,6 +199,8 @@ void startHardware() {
 // Amplifier for the ES8311 speaker path (voice/AudioDevice.cpp): XL9555 P06. P12 stays LOW (ES8311 route, the safe
 // default); a cellular call switches it to the modem (app/Telephony) and is not mixed with voice notes.
 void bothyAudioSpeaker(bool on) { expander.set(XL9555_AMP_EN, on); }
+// FirmwareBackend::alert(): one DRV2605 effect (hal/Haptics.h). UI task only.
+void bothyHaptic(uint8_t effect) { haptics.play(effect); }
 void bothyAudioSlotEnergy(double& left, double& right);  // DIAG, voice/AudioDevice.cpp
 
 namespace {
@@ -249,13 +288,26 @@ void pollConsole() {
                 }
             } else if (!std::strcmp(line, "memo discard")) {
                 backend.stopMemo(false);
+            } else if (!std::strcmp(line, "haptic")) {
+                // Plays "Strong Buzz" and checks the chip ran it: GO self-clears at the end (drv2605.txt reg 0x0C).
+                const uint32_t t0 = millis();
+                const bool started = haptics.play(bothy::hal::Haptics::StrongBuzz);
+                bool seenBusy = false;
+                while (millis() - t0 < 2000) {
+                    const bool b = haptics.busy();
+                    seenBusy |= b;
+                    if (!b && millis() - t0 > 20) break;
+                    delay(5);
+                }
+                Serial.printf("[haptic] effect started %d, GO seen set %d, cleared after %lu ms\n", started, seenBusy,
+                              (unsigned long)(millis() - t0));
             } else if (!std::strcmp(line, "audio")) {
                 audioTest();
             } else if (!std::strcmp(line, "lte")) {
                 Serial.printf("[lte] data link state %d (0 down, 1 starting, 2 up, 3 failed)\n",
                               int(bothy::fw::datalink::state()));
             } else if (!bothy::fw::mesh::command(line)) {
-                Serial.println("[con] commands: mesh, announce, nodes, send <hex> <text>, hub, lte, lte up, lte down, audio, inbox, read");
+                Serial.println("[con] commands: mesh, announce, nodes, send <hex> <text>, hub, gps, lte, lte up, lte down, audio, haptic, inbox, read");
             }
             len = 0;
         } else if (len < sizeof(line) - 1) {
@@ -294,6 +346,12 @@ void startUi() {
     key_drv.read_cb = keypadRead;
     lv_indev_t* keypad = lv_indev_drv_register(&key_drv);
 
+    static lv_indev_drv_t ptr_drv;
+    lv_indev_drv_init(&ptr_drv);
+    ptr_drv.type = LV_INDEV_TYPE_POINTER;
+    ptr_drv.read_cb = pointerRead;
+    lv_indev_drv_register(&ptr_drv);
+
     bothy::ui::theme::init(disp);
 
     // A fresh panel holds unknown content: the first refresh is always full.
@@ -327,6 +385,7 @@ void loop() {
     pollConsole();
     bothy::fw::mesh::loop();
     pollKeyboard();
+    pollTouch();
     if (bothy::ui::shell::running()) bothy::ui::shell::tick(now);
     lv_timer_handler();
     panel.tick(now);

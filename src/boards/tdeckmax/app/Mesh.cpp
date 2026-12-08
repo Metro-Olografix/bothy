@@ -30,6 +30,8 @@
 #include "storage/MessageStore.h"
 #include "storage/SDStore.h"
 #include "app/DataLink.h"
+#include "config/Timezones.h"
+#include "hal/GPSManager.h"
 #include "transport/LoRaInterface.h"
 #include "transport/TCPClientInterface.h"
 #include "util/AnnounceData.h"
@@ -76,6 +78,17 @@ void startHub() {
     const bool ok = id >= 0 && hub->start();
     Serial.printf("[lte] Reticulum TCP interface %s (connects while the LTE data link is up)\n",
                   ok ? "ready" : "FAILED");
+}
+
+// GNSS (u-blox MIA-M10Q on UART2, power XL9555 P02 from the safe defaults): system time from the fix (D17; the
+// modem's network time is the fallback, FirmwareBackend::now()). Position stays off unless the user enables it.
+GPSManager gps;
+
+const char* posixTz() {
+    const auto& s = userConfig.settings();
+    // ratspeak's default index is New York; Bothy's owner is in Italy: Central European time until the user picks one.
+    if (s.timezoneSet && s.timezoneIdx < TIMEZONE_COUNT) return TIMEZONE_TABLE[s.timezoneIdx].posixTZ;
+    return "CET-1CEST,M3.5.0,M10.5.0/3";  // Timezones.h "Paris"
 }
 
 bool radioOnline = false;
@@ -155,6 +168,14 @@ void networkPoll() {
         backend->loop();
     }
     if (hub) hub->loop();
+    const auto& us = userConfig.settings();
+    if (!gps.isRunning() && (us.gpsTimeEnabled || us.gpsLocationEnabled)) {
+        gps.setPosixTZ(posixTz());
+        gps.setTimeEnabled(us.gpsTimeEnabled);
+        gps.setLocationEnabled(us.gpsLocationEnabled);
+        gps.begin();
+    }
+    if (gps.isRunning()) gps.loop();
     if (backend->pollRadioBeforeBlockingWork()) pollScheduledAnnounces();
     if (announceRequested && backend->pollRadioBeforeBlockingWork()) {
         announceRequested = false;
@@ -206,6 +227,8 @@ void installHooks() {
 
 bool begin() {
     initializeSharedSPIBus();
+    setenv("TZ", "CET-1CEST,M3.5.0,M10.5.0/3", 1);  // until the settings are loaded (posixTz())
+    tzset();
     SPI.begin(SPI_SCK, SPI_MISO, SPI_MOSI);
     pinMode(LORA_CS, OUTPUT);
     digitalWrite(LORA_CS, HIGH);
@@ -218,6 +241,8 @@ bool begin() {
     const bool flashOk = flash.begin();
     if (flashOk) userConfig.load(flash);
     Serial.printf("[mesh] flash %s\n", flashOk ? "mounted" : "FAILED (defaults)");
+    setenv("TZ", posixTz(), 1);
+    tzset();
 
     if (flash.resetState() == FlashStore::ResetState::Clear && radio.begin(userConfig.settings().loraFrequency)) {
         radioOnline = true;
@@ -326,6 +351,16 @@ bool command(const char* line) {
             p.end();
             Serial.println("[lte] hub saved; reboot to use it");
         }
+        return true;
+    }
+    if (std::strcmp(line, "gps") == 0) {
+        // No coordinates on the console: fix state only.
+        Serial.printf("[gps] running %d, baud %lu (detected %d), chars %lu, sentences %lu, sats %d, fix quality %u, "
+                      "time fix %d, location fix %d, time syncs %lu\n",
+                      gps.isRunning(), (unsigned long)gps.baudRate(), gps.baudDetected(),
+                      (unsigned long)gps.charsProcessed(), (unsigned long)gps.sentencesParsed(), gps.satellites(),
+                      unsigned(gps.fixQuality()), gps.hasTimeFix(), gps.hasLocationFix(),
+                      (unsigned long)gps.timeSyncCount());
         return true;
     }
     if (std::strcmp(line, "announce") == 0) {
