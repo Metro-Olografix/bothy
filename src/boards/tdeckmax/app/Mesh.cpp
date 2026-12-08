@@ -62,7 +62,7 @@ TCPClientInterface* hub = nullptr;
 
 void startHub() {
     Preferences p;
-    if (!p.begin("bothy_lte", true)) return;
+    if (!p.begin("bothy_lte", false)) return;  // read-write: no NOT_FOUND error on a fresh device
     const String host = p.getString("host", "");
     const uint16_t port = p.getUShort("port", 0);
     p.end();

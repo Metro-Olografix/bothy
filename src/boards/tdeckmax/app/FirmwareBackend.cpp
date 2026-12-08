@@ -1,6 +1,7 @@
 #include "app/FirmwareBackend.h"
 
 #include <Arduino.h>
+#include <Preferences.h>
 
 #include <cstdio>
 
@@ -112,6 +113,28 @@ void FirmwareBackend::pollMesh(model::Model& m, std::vector<ui::Change>& out) {
             m.mesh.announces.push_back(std::move(a));
         }
         mesh_changed = true;
+        // Saved nodes are the LXMF contacts (saveContact writes them).
+        bool contacts_changed = false;
+        for (const auto& n : c.nodes.nodes()) {
+            if (!n.saved) continue;
+            const std::string hex = n.hash.toHex().c_str();
+            const std::string name = n.name.empty() ? text::shortHash(hex) : text::sanitizeUntrusted(n.name, 64);
+            model::Contact* found = nullptr;
+            for (auto& k : m.contacts)
+                if (k.lxmf == hex) found = &k;
+            if (!found) {
+                model::Contact k;
+                k.id = next_contact_id_++;
+                k.name = name;
+                k.lxmf = hex;
+                m.contacts.push_back(std::move(k));
+                contacts_changed = true;
+            } else if (found->name != name) {
+                found->name = name;
+                contacts_changed = true;
+            }
+        }
+        if (contacts_changed) out.push_back({ui::Change::Settings});
         // Names may have arrived for conversations that showed a short hash.
         for (auto& conv : m.conversations)
             if (conv.kind == model::Kind::Lxmf) conv.title = nodeName(c, conv.address);
@@ -368,7 +391,9 @@ void FirmwareBackend::load(model::Model& m) {
              mesh::running() ? "" : " (mesh not running)");
     m.mesh.lora_summary = summary;
     if (mesh::running()) mesh::client().watchConversations();
-    Serial.printf("[ui] backend: mesh %s; modem, power and GNSS are stubs\n", mesh::running() ? "on" : "OFF");
+    loadSettings(m);
+    Serial.printf("[ui] backend: mesh %s, phone %s, cellular %s; power manager and GNSS are stubs\n",
+                  mesh::running() ? "on" : "OFF", phone::running() ? "on" : "OFF", BOTHY_CELLULAR ? "on" : "off (D24)");
 }
 
 // Battery from the BQ27220 (read only), every 30 s. The first reading also logs the programmed design capacity
@@ -640,8 +665,86 @@ void FirmwareBackend::syncPropagation() {
     mesh::client().action(handheld::Operation::PropagationSync);
 }
 
-void FirmwareBackend::saveSettings(const model::Settings&) { stub("cfg", "saveSettings"); }
-void FirmwareBackend::saveContact(const model::Contact&) { stub("cfg", "saveContact"); }
+namespace {
+// UI-only settings (no core equivalent) live in Bothy's own NVS namespace.
+constexpr const char* kUiNs = "bothy_ui";
+
+void keyboardLight(bool on) {
+    static bool attached = false;
+    if (!attached) {
+        ledcAttach(KB_BACKLIGHT_PWM, 5000, 8);  // GPIO42 (TDeckMaxBoard.h:63 BOARD_KEYBOARD_LED)
+        attached = true;
+    }
+    ledcWrite(KB_BACKLIGHT_PWM, on ? 128 : 0);  // TODO(M2, docs/09 Q9): tune the duty on the device
+}
+}  // namespace
+
+void FirmwareBackend::loadSettings(model::Model& m) {
+    Preferences p;
+    if (p.begin(kUiNs, false)) {  // read-write: creates the namespace instead of logging NOT_FOUND
+        auto& st = m.settings;
+        st.lock_preview = model::LockPreview(p.getUChar("preview", uint8_t(st.lock_preview)));
+        st.banners = p.getBool("banners", st.banners);
+        st.auto_lock_s = p.getUShort("autolock", st.auto_lock_s);
+        st.frontlight = p.getUChar("front", st.frontlight);
+        st.kbd_backlight = p.getBool("kbdlight", st.kbd_backlight);
+        st.mic = p.getBool("mic", st.mic);
+        p.end();
+    }
+    if (mesh::running()) {
+        const auto& u = mesh::client().config.settings();
+        if (u.displayName.length()) m.settings.display_name = u.displayName.c_str();
+        m.settings.lora_tx_power_dbm = u.loraTxPower;
+    }
+    setFrontlight(m.settings.frontlight);
+    keyboardLight(m.settings.kbd_backlight);
+}
+
+void FirmwareBackend::saveSettings(const model::Settings& s) {
+    Preferences p;
+    if (p.begin(kUiNs, false)) {
+        p.putUChar("preview", uint8_t(s.lock_preview));
+        p.putBool("banners", s.banners);
+        p.putUShort("autolock", s.auto_lock_s);
+        p.putUChar("front", s.frontlight);
+        p.putBool("kbdlight", s.kbd_backlight);
+        p.putBool("mic", s.mic);
+        p.end();
+    }
+    setFrontlight(s.frontlight);
+    keyboardLight(s.kbd_backlight);
+    if (!s.lora_tx) stub("cfg", "lora_tx off (RX-only mode is not in the core yet)");
+    if (phone::running() && model_ && s.modem_power != applied_modem_power_) {
+        applied_modem_power_ = s.modem_power;
+        phone::setPower(s.modem_power);  // kill switch (docs/13 §9)
+    }
+    if (!mesh::running()) return;
+    // Name (announce app data, LXMF display name) and TX power go through the core's settings transaction.
+    auto& c = mesh::client();
+    auto& u = c.config.settings();
+    const String name = s.display_name.c_str();
+    const bool changed = u.displayName != name || u.loraTxPower != s.lora_tx_power_dbm;
+    if (!changed) return;
+    u.displayName = name;
+    u.loraTxPower = s.lora_tx_power_dbm;
+    c.applySettings([](const handheld::Result& r) {
+        Serial.printf("[cfg] settings applied: outcome %d\n", int(r.outcome));
+    });
+}
+
+// LXMF contacts are the core's saved nodes (AnnounceManager); phone-only contacts stay in memory while cellular is
+// off (D24).
+void FirmwareBackend::saveContact(const model::Contact& ct) {
+    if (!mesh::running() || ct.lxmf.size() != 32) return;
+    auto& nodes = mesh::client().nodes;
+    const std::string name = ct.name;
+    if (nodes.findNodeByHex(ct.lxmf)) {
+        nodes.saveNode(ct.lxmf);
+        nodes.setContactName(ct.lxmf, name);
+    } else {
+        nodes.addManualContact(ct.lxmf, name);
+    }
+}
 
 void FirmwareBackend::alert(ui::Alert) { stub("pwr", "alert (haptics)"); }
 // Front light PWM on GPIO41 (BoardConfig.h EPD_FRONTLIGHT_PWM). Levels 0..3 from Settings > Display; the duty
