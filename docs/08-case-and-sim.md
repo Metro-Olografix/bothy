@@ -25,7 +25,7 @@ area on the **+X short side** at z ≈ −7.9…−3, y ≈ −6.8…−5.2.
 | −Z long side | x 36…45, y −8…−5 | ~9 × 3.3 mm | **USB-C** |
 | −Z long side | x 10…28, y −7.5…−5 | **~17 × 2.5 mm** | **SIM + microSD tray slot** (see below) |
 | +Z long side | x 8…28 | key strip (`key.stl`) | side buttons |
-| +Z long side | x 33…40 | ~7 × 2.5 mm | another button/switch (likely the power button added on Max) |
+| +Z long side | x 33…40 | ~7 × 2.5 mm | another button/switch (likely the power button added on Max; 2026-12-08: the two side buttons the owner found are RST and BOOT, see `04`) |
 | +Z long side | x ≈ −45 | two tiny holes | LEDs or mic (unverified) |
 | −X short side | z ≈ −18 | round Ø ≈ 6 mm | likely 3.5 mm headphone jack (U23 on schematic) |
 | −X short side | z −8…+7 | 6 small holes in a row | likely speaker grille |

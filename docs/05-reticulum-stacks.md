@@ -123,7 +123,7 @@ rns-embedded-core/runtime, reticulum-rs-*), "awesome-reticulum" list for more.
    GPS/IMU rails as needed), battery via BQ27220, charger detect 0x6A/0x6B.
 4. `hal/Display`: LVGL flush → GxEPD2 1-bit buffer, refresh policy, `SharedSPILock` around transfers, busy callback.
 5. `hal/Keyboard`: TCA8418 + keymap (start from Meck `TCA8418Keyboard.h`); no trackball → focus navigation by keys
-   and touch; map the 3 touch keys.
+   and touch; map the 3 touch keys (done: configurable, Settings > Touch keys, 2026-12-08).
 6. `audio/`: ES8311 (I2S pins in `01`), AUDIO_SEL LOW + amp P06 for notifications and voice messages.
 7. New **telephony module** (not in ratspeak): modem manager task owning UART1 + RI/DTR, state machine
    (off → booting → registering → idle/sleep → incoming/outgoing/active), SMS store on SD, UI screens (dialer, call,

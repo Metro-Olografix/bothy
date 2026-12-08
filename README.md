@@ -5,10 +5,12 @@ data link, over LTE. Messages are LXMF, voice is Codec2 voice notes (live calls 
 and SMS are frozen except 112 (owner decision D24, 2026-12-08). The name comes from the Scottish *bothy*, an always-open mountain
 shelter with no electricity, free for anyone passing by.
 
-Status (2026-12-08): **Phase B** of `docs/10-roadmap.md`. The device arrived; bring-up passed what can be checked
-without someone at it, and the firmware runs the mesh (LXMF in and out over LoRa), the modem task with CMUX, voice
-notes, GNSS time, touch, haptics and the battery gauge. What is open is listed per milestone in `docs/10` and the
-results are in `docs/09` "Results on the owner's unit".
+Status (2026-12-08, evening): **Phase B** of `docs/10-roadmap.md`. The firmware runs the mesh over LoRa and, since
+the evening, over LTE end to end: PPP over CMUX with APN `ibox.tim.it` (D28), the owner's Reticulum hub over TCP with
+an access code (IFAC, D26), data on demand (D25). Also on the device: voice notes, GNSS time, touch with configurable
+touch keys, haptics, battery gauge, the boot screen, and a Power menu (restart, power off). Settings are organised by
+Reticulum interface (D25). What is open is listed per milestone in `docs/10`; results are in `docs/09`. Wi-Fi is
+being evaluated (no decision yet).
 
 ## Where things are
 

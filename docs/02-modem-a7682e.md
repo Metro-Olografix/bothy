@@ -170,6 +170,17 @@ write is an NV write that needs owner approval (CLAUDE.md); Bothy only reads it 
 - Third-party data point: an Iliad Italy **M2M** SIM did not register IMS on a Quectel module (no VoLTE on those M2M
   SIMs, voice needs CS fallback) — avoid M2M SIMs for voice.
 
+## Data bearer and DNS on TIM (measured 2026-12-08)
+
+- The LTE attach bearer is context 1 with the network's APN `lte.tim.it.mnc001.mcc222.gprs`. PPP over it comes up
+  with an IPv4 address, but IPCP brings **no DNS** and no IP packet comes back (TCP to a reachable server by address
+  gets no answer; the data DLCI received only the PPP negotiation).
+- `AT+CDNSCFG?` (manual V1.09 §15.2.20, NO_SAVE) shows only the modem stack's own resolvers: `0.0.0.0` when unset.
+- `AT+CGCONTRDP` (3GPP TS 27.007 §10.1.23; **not in SIMCom's manual**, answers on this firmware) lists one line per
+  active context: cid 1 had empty gateway and DNS fields; cid 8 is IMS (`"IMS"` APN), its addresses are P-CSCF, not DNS.
+- With context 1 set to **`ibox.tim.it`** (D28, `AT+CGDCONT=1,"IP","ibox.tim.it"`, AUTO_SAVE) IPCP brings TIM's DNS
+  and traffic flows (hub reached over TCP). Bothy's DNS order: IPCP, then `AT+CGCONTRDP`, then Quad9 (D27).
+
 ## SIM
 
 - Nano-SIM (inferred — combo socket, see `08`). SIM1 interface with detect line (`USIM_DET`) wired → hot-swap

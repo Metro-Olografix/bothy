@@ -69,10 +69,12 @@ Offline: after `scripts/fetch-references.sh`, add
 ### Keys and mouse
 
 The mouse is the touch screen. The three capacitive keys under the display (heart, circle, send, as in
-LilyGO's product photo) are drawn below the panel and can be clicked, or pressed with **F1** heart = back,
-**F2** circle = face ↔ app list, **F3** send = the screen's main action (send, call, answer, unlock). The
-device's controller (CST66xx) reports three keys, ids 0..2; the firmware maps them to heart / circle / send in that
-order, still to be confirmed by touching them (`docs/09` Q9).
+LilyGO's product photo) are drawn below the panel and can be clicked, or pressed with **F1** heart, **F2** circle,
+**F3** send. By default heart = back, circle = face ↔ app list, send = the screen's main action (send, call, answer,
+unlock); Settings > Touch keys changes them. The device's controller (CST66xx) reports three keys, ids 0..2; the
+firmware maps them to heart / circle / send in that order, still to be confirmed by touching them (`docs/09` Q9).
+App list > Power: Restart reboots the simulator like F5; Power off shows the "off" picture, and is refused while
+the battery is charging (the `charge` event), as on USB on the device.
 
 | Key | Effect |
 |---|---|

@@ -241,7 +241,7 @@ microReticulum has the same caveat (ChaCha pool stirred from `esp_random()`, see
 
 | Area | Finding | Bothy action |
 |---|---|---|
-| IFAC | Implemented in the Rust Lite core, **not wired** in the firmware ("No handheld IFAC is configured", `src/core/protocol/RustInterfacePump.cpp:343`) | Wire it; required if the owner's network uses IFAC (2026-12-08: no IFAC seen on the owner's network; D8 open) |
+| IFAC | **Wired 2026-12-08 (D25):** masked/unmasked at the LoRa and TCP drivers (`src/core/transport/Ifac.h`); the hub uses it (D26). Before: implemented in the Rust Lite core, **not wired** in the firmware ("No handheld IFAC is configured", `src/core/protocol/RustInterfacePump.cpp:343`) | Wire it; required if the owner's network uses IFAC (2026-12-08: no IFAC seen on the owner's network; D8 open) |
 | Ratchets | Always on, **never enforced**; ring of 64 keys rotating every 12 h (upstream: 512 every 30 min) → ~32-day exposure window | Enforce on Bothy's own LXMF destination after interop tests; shorter rotation |
 | Announces | Always include a display name (device-derived fallback); `stamp_cost` nil; periodic every 30 min | No-name option, manual announce, set an inbound stamp cost |
 | USB console | Always compiled, unauthenticated: set frequency/TX power, send LXMF as the device identity, remote UI that dumps visible labels as JSON (`src/core/diagnostics/DeviceDiagnostics.cpp:385-470`) | **Compile out of release builds** |
@@ -397,6 +397,11 @@ The scope in `14` and `15` adds an IP link and a gateway. Security rules that fo
   baseband (T6). Use PPP over CMUX and mbedTLS on the ESP32, with certificate pinning for the owner's own servers.
 - **Data off by default**, on per request, visible in the status bar while up. The modem kill switch (§9) also
   kills data.
+- **State 2026-12-08:** data on demand by default (D25), shown in the status bar while up; IFAC on the hub
+  interface (D26). The access codes are in NVS in plaintext until phase C (D13), like the identity; the console
+  `ifac` command never echoes them, and `apn` no longer prints the context address (it identifies the subscriber).
+  When the network gives no DNS, lookups (the hub's name) go to Quad9 (D27); with `ibox.tim.it` TIM's DNS is used.
+- **Power off** leaves an "off" picture on the e-paper (it keeps its image without power), not the last screen.
 - **New parsers from the network** (PPP/LCP, DNS, TLS, any HTTP/JSON an app uses) are T4 attack surface: keep them
   in maintained ESP-IDF components, keep versions pinned, and fuzz any parser Bothy writes itself.
 - **Apps:** only built-in apps signed with the firmware in v1. No native code loaded at runtime unless Bothy checks

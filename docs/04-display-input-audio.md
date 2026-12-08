@@ -15,6 +15,12 @@
   ratspeak-handheld also uses **lvgl 8.3.11** → same major/minor. Use a 1-bit (or 8-bit grey → threshold) flush to the
   GxEPD2 framebuffer and a refresh policy (partial for small areas, periodic full refresh for ghosting).
 - Front light: PWM on **GPIO41** (`BOARD_EPD_BL`).
+- **Typing** (2026-12-08): while a key goes into a text field the refresh waits for the end of the word (space,
+  punctuation, Enter), a 1.2 s pause or 8 s at most (`EpdRefreshPolicy::typing`, host tests in `sim/tests`).
+- **Boot screen** (2026-12-08): the panel and LVGL start right after the XL9555, before the other peripherals, and
+  `src/ui/BootScreen` shows each stage (keyboard & touch, mesh, modem); a stage is drawn before it blocks.
+- A refresh **blocks the UI loop** for its BUSY wait (0.7-1.5 s). Anything that needs a heartbeat from the UI has to
+  be kept alive from GxEPD2's busy callback (`EpdPanel::setWhileBusy`; the voice-note worker needs one every 1 s).
 - Other e-paper libs mentioned around T-Deck Pro: `bb_epaper` (listed in LilyGO T-Deck-Pro README as "frustration-free
   e-paper library"). LovyanGFX (used by ratspeak for ST7789) does not target UC8253 as far as known — plan on GxEPD2.
 
@@ -34,6 +40,17 @@ Identified 2026-12-08 (`09` Q1): CST66xx family, 3 touch keys, 240 x 320; driver
 (protocol of LilyGO's `hyn_cst66xx.c`). Earlier research: see `01`, the chip could be either; LilyGO `HynTouch` library and `touch_hyn_core` example. Meck describes the Max as
 "CST328 capacitive touch + 3 capacitive buttons" (the three touch keys under the screen: heart / circle / send icons in
 LilyGO renders).
+
+**Touch keys** (2026-12-08): configurable in Settings > Touch keys (back, home, main action, page down/up, Messages,
+Mesh, sync, lock, voice note, nothing); defaults heart = back, circle = home / app list, send = main action. Back /
+Home / Main action keep their meaning on every screen (answer, unlock, acknowledge use the key set to Main action).
+The physical order of the controller's key ids 0..2 is Q9.
+
+## Side buttons: RST and BOOT (confirmed 2026-12-08)
+
+The two side buttons are **RST** (chip reset, not readable) and **BOOT** (GPIO0). There are no volume keys. After
+boot GPIO0 is an ordinary input (active LOW, internal pull-up): Bothy pages the screen with it, short press = down,
+hold 600 ms = up, also inside a modal list (`shell::scrollPage`).
 
 ## Keyboard: TCA8418 (I2C 0x34, INT GPIO15, RST XL9555 P11, backlight PWM GPIO42)
 
@@ -71,6 +88,11 @@ TinyGPSPlus used by LilyGO. ratspeak has `GPSManager`/`NMEAParser`. Meck uses GP
 
 
 ## ES8311 on the device (2026-12-08)
+
+Voice-note UI fixes (2026-12-08 evening): takes ended at once with "Recording stopped" because the memo worker
+(`src/core/voice/VoiceWorker.cpp`) stops when the UI heartbeat is older than 1 s and the e-paper refresh that starts a
+take blocks the UI longer; the heartbeat is now kept alive during refreshes. The controller's `Saving` phase keeps
+the panel as it is, the thread no longer redraws every second while recording, and memo errors show as toasts.
 
 - I2S on `I2S_NUM_0`, 16 kHz, MCLK = 256 x fs, one direction at a time; ESP32 TX on GPIO40, RX on GPIO17 (LilyGO's
   mapping, confirmed by recording: `09` Q7). The microphone sits on the **left** slot; the right slot reads 0.

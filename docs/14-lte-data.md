@@ -19,11 +19,13 @@ Items marked *inferred*, *estimate* or *unverified* are not facts yet (see CLAUD
   copied to every AT port). Bothy's own decoder `src/modem/ModemCmux.*` (host tests, fuzz target `fuzz_cmux`),
   not `esp_modem`: the modem task already owns the UART and the AT state machine.
 - **PPP runs on the device** (2026-12-08 evening, owner's TIM SIM): `ATD*99#` on DLCI 2 → `CONNECT` → `esp_netif`
-  PPP (`src/boards/tdeckmax/app/DataLink.*`) → IPv4 assigned; `lte down` ends it cleanly. **No APN write was
-  needed:** the LTE attach's default bearer is context 1 with the APN the network gave
-  (`AT+CGDCONT?` → `1,"IP","lte.tim.it.mnc001.mcc222.gprs",...`). `AT+CGDCONT` is **AUTO_SAVE** (manual V1.09
-  §5.2.5); the console has `apn` (read) and `apn <name>` (write context 1, owner-approved; for TIM routers the
-  guides give `ibox.tim.it`, not written). Console: `lte up`, `lte down`, `lte`, `apn`.
+  PPP (`src/boards/tdeckmax/app/DataLink.*`) → IPv4 assigned; `lte down` ends it cleanly. At first no APN was
+  written: the LTE attach's default bearer is context 1 with the APN the network gave
+  (`AT+CGDCONT?` → `1,"IP","lte.tim.it.mnc001.mcc222.gprs",...`). **Later the same day that bearer turned out to
+  carry no DNS, no gateway and no IP traffic**, so context 1 was set to `ibox.tim.it` (D28, below). `AT+CGDCONT` is
+  **AUTO_SAVE** (manual V1.09 §5.2.5). Console: `lte`, `lte up` / `lte down` (hold / release through the on-demand
+  policy), `apn` (read; the context address is not printed), `apn <name>` (NV write, owner only), `hub`,
+  `hub <host> <port>`, `ifac hub|lora ...`.
 - **The modem must be held awake while DLCI 2 is used.** With `AT+CSCLK=1` and DTR HIGH the A7682E ignores UART input
   on **every** DLCI but still sends URCs: AT text on DLCI 2 got no answer whenever the telephony core had raised DTR
   after its 2 s idle time, and was answered when DLCI 1 happened to be busy. `Modem::holdAwake()` keeps DTR LOW

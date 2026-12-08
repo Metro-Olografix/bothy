@@ -120,13 +120,25 @@ Findings that change the plan:
 - **`+CME ERROR: 13` (SIM failure) right after a cold modem boot**, with an empty tray; minutes later the same query
   answers 10 (not inserted). The core treated 13 as fatal; it now retries it while booting
   (`ModemConfig::sim_failure_boot_retries`, host test `sim_failure_after_cold_boot_settles_to_no_sim`).
-- **No IFAC on the owner's network** as heard from this location (every received packet has bit 7 of the flags
-  byte clear). D8 is still the owner's call; Bothy's IFAC setting stays off.
+- **No IFAC on the owner's network** as heard over LoRa from this location (every received packet has bit 7 of the
+  flags byte clear). LoRa IFAC stays off; the hub interface uses one (D26, evening).
 - PlatformIO's SCons build drops a two-token `-include FILE` from CMake compile options: Codec2's allocator redirect
   never reached the firmware build until the mesh runtime referenced `codec2_create` (link error). Fixed with
   `--include=FILE` in `src/audio/codec2.cmake`.
 - Any other host program that grabs Espressif `303a` ACM ports (the owner's companion daemon does) breaks flashing
   and resets the board; stop it during bring-up.
+
+### Results, second session (2026-12-08 evening)
+
+| Area | Result |
+|---|---|
+| LTE data (D24-D28) | With APN `ibox.tim.it`: PPP up with TIM's DNS from IPCP, `hubrns...:4242` resolved, TCP connected, one announce per hub connection. The attach APN `lte.tim.it...` carried no DNS, gateway or traffic (`02` "Data bearer and DNS on TIM") |
+| Hub IFAC (D26) | 13 frames from the hub in 3 min, all unmasked, none dropped; hub transport id learned from the unmasked header; 5 paths, 1 link. Q28 partly answered |
+| Side buttons | RST (reset) and BOOT (GPIO0); no volume keys. The TCA8418 reports nothing for them (logged unmapped events: none) |
+| Boot watchdog | `task_wdt` on IDLE1 at boot: `MessageStore::loadStartupMetadata` and WriteQueue's scan read LittleFS for > 5 s without blocking (decoded backtraces). Fixed in `MessageTransactions::nextRecord` (one tick every 100 ms); 60 s boot capture clean |
+| Boot screen | Drawn on the device: one full refresh, then one partial per stage, then the shell |
+| Voice notes | "Recording stopped" at once: e-paper refresh starved the memo heartbeat (`04`). Console record 6 s → ready → discard with clean phases after the fix; sending to a peer: owner's test |
+| Power menu | Built; power off is refused on USB (charger REG0B VBUS status). Power off on battery and the way to turn the device back on (USB, or a PWR button if `08`'s "+Z" switch is one) are still to be tried |
 
 Not yet covered by an env: ES8311, haptics, GNSS, fuel gauge (step 12) and the power profile (step 13); they come
 with M4/M5. Driver notes found while writing them:
