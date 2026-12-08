@@ -38,8 +38,9 @@ Items marked *inferred*, *estimate* or *unverified* are not facts yet (see CLAUD
 
 **DNS and reachability (2026-12-08, D27):** TIM's attach bearer (cid 1, APN `lte.tim.it...`) brings no DNS in IPCP
 nor in `AT+CGCONTRDP`; Bothy falls back to Quad9. Even by address, TCP to the hub got no answer: after PPP came up
-the data DLCI received no IP packets. Next suspect: the attach bearer has no internet routing, and `ibox.tim.it`
-(NV write, owner's call) is the test.
+the data DLCI received no IP packets. Cause confirmed the same day: the attach bearer has no internet routing. With
+context 1 set to `ibox.tim.it` (D28, NV write) IPCP brings TIM's DNS, TCP to the hub connects and Reticulum traffic
+flows with the hub IFAC on (D26).
 
 **D25 (2026-12-08):** the data link is driven by `src/net/DataPolicy.h` (on demand by default; Settings > Interfaces >
 LTE: Off / On demand / Always on, optional timed sync), the hub is set in the same page and applied live, and
