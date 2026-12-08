@@ -32,8 +32,8 @@ for the area you are touching. Upstream code and datasheets are fetched with `sc
   `protocol/`, `src/core/` and the Rust core (MIT + no-harm + no-AI-training-dataset clauses) — keep `LICENSE` and
   `NOTICE`. GxEPD2 is GPL-3.0, incompatible with those clauses for distribution: fine only while Bothy is private (D4).
 - Never add `Co-Authored-By` or any AI attribution to commits or PRs (owner instruction).
-- Commits are normally signed (1Password). On 2026-12-08 the owner, away from the PC, asked for unsigned commits
-  (`git -c commit.gpgsign=false`); from `d6ad563` on they are unsigned until the owner re-signs or decides otherwise.
+- Commits are signed (1Password SSH key; the owner approves each signature). The unsigned commits of 2026-12-08 were
+  re-signed the same evening (rebase, content unchanged).
 - Ask the owner before: changing the LoRa frequency plan/TX power defaults, writing modem NV settings
   (`AT*PROD`, IMS XML updates, `AT+IPREX`, `AT+CNMP` saved modes), or any destructive flash/erase operation.
 

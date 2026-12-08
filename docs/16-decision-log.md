@@ -58,4 +58,4 @@ These rows supersede parts of D5, D6, D9 and D11 above; the old rows are kept as
 - 2026-12-08, D8: every packet received from the owner's network had the IFAC bit clear; IFAC stays off until the
   owner decides.
 - 2026-12-08: the owner, away from the PC, asked for unsigned commits (`git -c commit.gpgsign=false`) from `d6ad563`
-  on; to be re-signed or accepted by the owner.
+  on. Re-signed the same evening with the owner at the PC (rebase, content unchanged).
