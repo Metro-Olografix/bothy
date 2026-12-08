@@ -40,6 +40,7 @@
 #include "hal/Touch.h"
 #include "hal/Xl9555.h"
 #include "voice/AudioDevice.h"
+#include "voice/VoiceWorker.h"
 #include "ratspeak_protocol.h"  // Rust core, built without rsLXST (A3)
 
 SET_LOOP_TASK_STACK_SIZE(16384);  // ratspeak's UI loop size: ServiceClient copies history windows on this stack
@@ -47,6 +48,8 @@ SET_LOOP_TASK_STACK_SIZE(16384);  // ratspeak's UI loop size: ServiceClient copi
 #ifndef BOTHY_VERSION
 #define BOTHY_VERSION "0.1.0-dev"
 #endif
+
+bool bothyMemoForeground();  // FirmwareBackend.cpp: a voice note view is recording or playing
 
 namespace {
 
@@ -354,6 +357,9 @@ void pollConsole() {
 
 void requestFullRefresh() { panel.requestFull(millis()); }
 void typing(bool word_end) { panel.typing(word_end, millis()); }
+void keepMemoAliveWhileRefreshing() {
+    if (::bothyMemoForeground()) handheld::voice::VoiceWorker::keepInputAlive();
+}
 
 // LVGL and the panel, before the other peripherals so the boot screen can show their progress.
 bool startDisplay() {
@@ -435,6 +441,7 @@ void setup() {
     Serial.printf("[io] XL9555 safe defaults %s\n", io ? "applied" : "FAILED");
     delay(50);  // rails settle before the devices behind them are touched
     panel.begin();
+    bothy::fw::EpdPanel::setWhileBusy(keepMemoAliveWhileRefreshing);
     const bool ui = startDisplay();
 
     using bothy::ui::boot::StageResult;

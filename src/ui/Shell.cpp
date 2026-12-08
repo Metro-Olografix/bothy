@@ -969,31 +969,49 @@ bool key(uint32_t k) {
 void touchKey(TouchKey k) {
     if (!s.running || s.off) return;
     activity();
+    const KeyAction act = s.m.settings.touch_keys[uint8_t(k) % 3];
     if (w::modalOpen()) {
         w::closeModal();
-        if (k != TouchKey::Center) return;
+        if (act != KeyAction::Home) return;
+    }
+    // The three roles keep their meaning on every screen; the other actions work where the user is free to move.
+    const bool role = act == KeyAction::Back || act == KeyAction::Home || act == KeyAction::Action;
+    if (!role) {
+        const bool free = !s.locked && (s.shown == Screen::Face || s.shown == Screen::Menu || s.shown == Screen::App);
+        if (!free) return;
+        switch (act) {
+            case KeyAction::ScrollDown: scrollPage(+1); break;
+            case KeyAction::ScrollUp: scrollPage(-1); break;
+            case KeyAction::Messages: openApp("messages"); break;
+            case KeyAction::Mesh: openApp("mesh"); break;
+            case KeyAction::Sync: syncRequest(); break;
+            case KeyAction::Lock: lock(); break;
+            case KeyAction::VoiceNote: key(kKeyMic); break;  // starts / sends a voice note in an LXMF thread
+            default: break;
+        }
+        return;
     }
     switch (s.shown) {
         case Screen::Warning:
-            if (k == TouchKey::Right) defer(acknowledgeWarning);
+            if (act == KeyAction::Action) defer(acknowledgeWarning);
             break;
         case Screen::Call:
-            if (k == TouchKey::Right && s.m.call.state == CallState::Incoming) s.be->answer();
+            if (act == KeyAction::Action && s.m.call.state == CallState::Incoming) s.be->answer();
             break;
         case Screen::Face:
-            if (k != TouchKey::Left) defer(faceAction);
+            if (act != KeyAction::Back) defer(faceAction);
             break;
         case Screen::Pin:
-            if (k == TouchKey::Right) tryUnlock();
+            if (act == KeyAction::Action) tryUnlock();
             else s.pin_visible = false;
             break;
         case Screen::Menu:
-            if (k != TouchKey::Right) defer(toFace);
+            if (act != KeyAction::Action) defer(toFace);
             break;
         case Screen::App:
-            if (k == TouchKey::Left) back();
-            else if (k == TouchKey::Center) {
-                // Circle in an app goes to the app list: switching apps is two presses, the face is three.
+            if (act == KeyAction::Back) back();
+            else if (act == KeyAction::Home) {
+                // Home in an app goes to the app list: switching apps is two presses, the face is three.
                 defer([] {
                     s.menu_open = true;
                     closeApp();
@@ -1078,12 +1096,12 @@ void openConversation(uint32_t conv) {
 }
 
 namespace {
-// The tallest scrollable object under `o` that has something to scroll: the page body, a thread, the app list.
+// The scrollable object under `o` with the most to scroll: the page body, a thread, the app list, a modal's list
+// (a few pixels of slack in a container must not win over the real list).
+lv_coord_t scrollRoom(lv_obj_t* o) { return lv_obj_get_scroll_top(o) + lv_obj_get_scroll_bottom(o); }
 lv_obj_t* findScroller(lv_obj_t* o, lv_obj_t* best = nullptr) {
     if (!o || lv_obj_has_flag(o, LV_OBJ_FLAG_HIDDEN)) return best;
-    if (lv_obj_has_flag(o, LV_OBJ_FLAG_SCROLLABLE) &&
-        (lv_obj_get_scroll_top(o) > 0 || lv_obj_get_scroll_bottom(o) > 0) &&
-        (!best || lv_obj_get_height(o) > lv_obj_get_height(best)))
+    if (lv_obj_has_flag(o, LV_OBJ_FLAG_SCROLLABLE) && scrollRoom(o) > 0 && (!best || scrollRoom(o) > scrollRoom(best)))
         best = o;
     const uint32_t n = lv_obj_get_child_cnt(o);
     for (uint32_t i = 0; i < n; ++i) best = findScroller(lv_obj_get_child(o, i), best);
@@ -1094,8 +1112,8 @@ lv_obj_t* findScroller(lv_obj_t* o, lv_obj_t* best = nullptr) {
 void scrollPage(int dir) {
     if (!s.running || s.off || dir == 0) return;
     activity();
-    if (w::modalOpen()) return;
-    lv_obj_t* sc = findScroller(lv_scr_act());
+    // A modal (e.g. a long list of choices) sits on the top layer: page through it instead of the screen below.
+    lv_obj_t* sc = findScroller(w::modalOpen() ? lv_layer_top() : lv_scr_act());
     if (!sc) return;
     const lv_coord_t step = lv_obj_get_height(sc) * 4 / 5;  // keep a line of context between pages
     // lv_obj_scroll_by: a negative y moves the content up, i.e. shows what is further down.

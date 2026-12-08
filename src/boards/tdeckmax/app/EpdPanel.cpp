@@ -22,12 +22,16 @@ GxEPD2_BW<GxEPD2_310_GDEQ031T10, GxEPD2_310_GDEQ031T10::HEIGHT> epd(
 // transfers but not for the 0.7-1.2 s BUSY wait: GxEPD2 calls this callback outside any transaction while it
 // polls BUSY, and the lock is handed back so the radio task can service DIO1 meanwhile.
 std::optional<SharedSPILock> busLock;
+void (*whileBusy)() = nullptr;
 void busyYield(const void*) {
+    if (whileBusy) whileBusy();
     busLock.reset();
     vTaskDelay(pdMS_TO_TICKS(2));
     busLock.emplace();
 }
 }  // namespace
+
+void EpdPanel::setWhileBusy(void (*fn)()) { whileBusy = fn; }
 
 bool EpdPanel::begin() {
     // Deselect the other devices on the shared bus first (LilyGO prepareSharedSpiBus).

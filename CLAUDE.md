@@ -68,6 +68,9 @@ for the area you are touching. Upstream code and datasheets are fetched with `sc
   **SY6970 (0x6A) or BQ25896 (0x6B)** (this unit: SY6970). Haptics: DRV2605L (0x5A, P05).
 - The two side buttons are RST (hardware reset) and BOOT (GPIO0): BOOT scrolls pages (short = down, hold = up).
   There are no volume keys. Power off / restart: app list > Power (BATFET_DIS on the charger; not on USB).
+  The three touch keys are configurable (Settings > Touch keys, NVS `bothy_ui` tk0-tk2).
+- Voice notes: ratspeak's memo worker stops a take when the UI heartbeat is older than 1 s; an e-paper refresh blocks
+  the UI loop for 0.7-1.5 s, so the panel's BUSY wait keeps it alive while a memo is in the foreground.
 - Wake GPIOs (all RTC-capable): LoRa DIO1 5, modem RI 7, keyboard INT 15, touch INT 12, IMU INT 21, BOOT 0.
 - SIM (nano, inferred) shares a tray with the microSD → handle SD removal gracefully.
 

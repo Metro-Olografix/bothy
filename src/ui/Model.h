@@ -166,6 +166,12 @@ struct PublicWarning {
 //   Hidden = no message icons, Count = envelope/phone icons with counts, Full = counts + newest message text
 enum class LockPreview : uint8_t { Hidden, Count, Full };
 
+// What each of the three touch keys under the display does (Settings > Touch keys). Back / Home / Action keep their
+// meaning on every screen (answer a call, unlock, acknowledge a warning); the others act on the face, the app list
+// and inside apps.
+enum class KeyAction : uint8_t { Back, Home, Action, ScrollDown, ScrollUp, Messages, Mesh, Sync, Lock, VoiceNote, None };
+constexpr uint8_t kKeyActionCount = 11;
+
 // When the LTE data link is up (D25; rules in src/net/DataPolicy.h, same order as net::DataMode).
 enum class LteData : uint8_t { Off, OnDemand, Always };
 
@@ -217,6 +223,9 @@ struct Settings {
     // Display
     uint8_t frontlight = 0;  // 0..3
     bool kbd_backlight = false;
+
+    // Touch keys left (heart), centre (circle), right (send): defaults as on LilyGO's product photo.
+    KeyAction touch_keys[3] = {KeyAction::Back, KeyAction::Home, KeyAction::Action};
 
     // What is in effect once radio silence is applied.
     bool loraTransmits() const { return lora_tx && !radio_silence; }

@@ -34,6 +34,7 @@ enum PageKind {
     kName,
     kAdvanced,
     kIfac,  // arg: 0 = LoRa, 1 = LTE hub
+    kKeys,
     kPrivacy,
     kSecurity,
     kDisplay,
@@ -61,6 +62,23 @@ std::string minutesText(uint16_t m) {
     if (m == 0) return "Off";
     if (m % 60 == 0) return std::to_string(m / 60) + " h";
     return std::to_string(m) + " min";
+}
+
+const char* keyActionText(KeyAction a) {
+    switch (a) {
+        case KeyAction::Back: return "Back";
+        case KeyAction::Home: return "Home / apps";
+        case KeyAction::Action: return "Main action";
+        case KeyAction::ScrollDown: return "Page down";
+        case KeyAction::ScrollUp: return "Page up";
+        case KeyAction::Messages: return "Messages";
+        case KeyAction::Mesh: return "Mesh";
+        case KeyAction::Sync: return "Sync now";
+        case KeyAction::Lock: return "Lock";
+        case KeyAction::VoiceNote: return "Voice note";
+        case KeyAction::None: return "Nothing";
+    }
+    return "";
 }
 
 const char* dataModeText(LteData d) {
@@ -138,6 +156,7 @@ protected:
             case kName: buildName(pg); break;
             case kAdvanced: buildAdvanced(pg); break;
             case kIfac: buildIfac(pg, p.arg); break;
+            case kKeys: buildKeys(pg); break;
             case kPrivacy: buildPrivacy(pg); break;
             case kSecurity: buildSecurity(pg); break;
             case kDisplay: buildDisplay(pg); break;
@@ -201,6 +220,10 @@ private:
         link(body_, "Privacy", s.radio_silence ? "radio silence ON" : "radio silence, mic, home screen", kPrivacy);
         link(body_, "Security", "auto-lock " + autoLockText(s.auto_lock_s), kSecurity);
         link(body_, "Display", "light, message banners", kDisplay);
+        link(body_, "Touch keys",
+             std::string(keyActionText(s.touch_keys[0])) + " · " + keyActionText(s.touch_keys[1]) + " · " +
+                 keyActionText(s.touch_keys[2]),
+             kKeys);
         link(body_, "About", shell::version(), kAbout);
     }
 
@@ -436,6 +459,35 @@ private:
             f.passphrase = fieldText(1);
             return true;
         };
+    }
+
+    // ------------------------------------------------------------ touch keys
+    void buildKeys(lv_obj_t* pg) {
+        w::header(pg, "Touch keys");
+        body_ = w::scrollBody(pg);
+        static const char* kNames[3] = {"Left (heart)", "Centre (circle)", "Right (send)"};
+        for (int i = 0; i < 3; ++i) {
+            option(body_, kNames[i], keyActionText(cfg().touch_keys[i]), [i] {
+                std::vector<std::pair<std::string, w::Fn>> opts;
+                for (uint8_t a = 0; a < kKeyActionCount; ++a)
+                    opts.push_back({keyActionText(KeyAction(a)), [i, a] {
+                                        cfg().touch_keys[i] = KeyAction(a);
+                                        changed();
+                                    }});
+                w::choose(kNames[i], opts);
+            });
+        }
+        option(body_, "Restore defaults", "", [] {
+            cfg().touch_keys[0] = KeyAction::Back;
+            cfg().touch_keys[1] = KeyAction::Home;
+            cfg().touch_keys[2] = KeyAction::Action;
+            changed();
+        });
+        note(body_,
+             "Back, Home / apps and Main action keep their meaning everywhere: answering, unlocking and "
+             "acknowledging a warning use the key set to Main action. The other actions work on the home screen, "
+             "the app list and inside apps. Voice note starts and sends one in a mesh conversation. The BOOT side "
+             "button always pages: short press down, hold up.");
     }
 
     // ------------------------------------------------------------ privacy

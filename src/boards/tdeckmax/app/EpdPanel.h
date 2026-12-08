@@ -30,6 +30,9 @@ public:
     bool idle(uint32_t now_ms) const { return !policy_.pending() && int32_t(busy_until_ - now_ms) <= 0; }
 
     const epd::EpdRefreshPolicy& policy() const { return policy_; }
+    // Called every few ms while a refresh waits on BUSY (0.7-1.5 s with the UI loop blocked). main.cpp uses it to
+    // keep the voice-note heartbeat alive during the refresh.
+    static void setWhileBusy(void (*fn)());
 
 private:
     void start(const epd::RefreshRequest& r, uint32_t now_ms);

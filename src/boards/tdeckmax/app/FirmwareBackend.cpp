@@ -3,6 +3,7 @@
 #include <Arduino.h>
 #include <Preferences.h>
 
+#include <atomic>
 #include <cstdio>
 
 #include "Shell.h"
@@ -21,6 +22,13 @@
 #include "voice/AudioCoordinator.h"
 
 void bothyHaptic(uint8_t effect);  // main.cpp: one DRV2605 effect
+
+// A voice note is recording or playing with its view on screen. The memo worker stops a take when the UI heartbeat
+// (MemoUi::update -> VoiceWorker::keepInputAlive) is older than 1 s, and an e-paper refresh blocks the UI loop for
+// 0.7-1.5 s: starting a recording rebuilds the thread, so every take ended at once with "Recording stopped"
+// (owner, 2026-12-08). main.cpp keeps the heartbeat alive from the panel's BUSY wait while this is set.
+static std::atomic<bool> memoForeground{false};
+bool bothyMemoForeground() { return memoForeground.load(); }
 void bothyShutdown(bool off, bool ready);  // main.cpp: restart / power off once the panel is idle
 bool bothyOnUsb();                         // main.cpp: VBUS present (charger REG0B)
 
@@ -488,13 +496,17 @@ void FirmwareBackend::pollMemo(model::Model& m, std::vector<ui::Change>& out) {
         case MemoGoal::None: break;
     }
     const auto& st = memo_ui_.status();
+    memoForeground = st.phase == Phase::Starting || st.phase == Phase::Recording || st.phase == Phase::Stopping ||
+                     st.phase == Phase::Saving || st.phase == Phase::Playing;
     model::MemoState ms;
     switch (st.phase) {
         case Phase::Starting:
         case Phase::Recording:
-        case Phase::Stopping:
-        case Phase::Saving:  // between the stop and the review: still the same take (was "idle": the panel blinked)
-            ms.phase = model::MemoState::Phase::Recording;
+        case Phase::Stopping: ms.phase = model::MemoState::Phase::Recording; break;
+        case Phase::Saving:
+            // Between stop and review, or while a discard / send is written: the panel stays as it is (it was
+            // "idle" and the panel blinked).
+            ms.phase = m.memo.phase;
             break;
         case Phase::Review:
         case Phase::Paused: ms.phase = st.fromMessage ? model::MemoState::Phase::Idle : model::MemoState::Phase::Recorded; break;
@@ -782,6 +794,11 @@ void FirmwareBackend::loadSettings(model::Model& m) {
         st.radio_silence = p.getBool("silence", st.radio_silence);
         st.lte_data = model::LteData(p.getUChar("ltedata", uint8_t(st.lte_data)) % 3);
         st.lte_sync_min = p.getUShort("ltesync", st.lte_sync_min);
+        for (int i = 0; i < 3; ++i) {
+            const char key[4] = {'t', 'k', char('0' + i), 0};
+            const uint8_t a = p.getUChar(key, uint8_t(st.touch_keys[i]));
+            if (a < model::kKeyActionCount) st.touch_keys[i] = model::KeyAction(a);
+        }
         p.end();
     }
     const auto ns = mesh::netSettings();
@@ -816,6 +833,10 @@ void FirmwareBackend::saveSettings(const model::Settings& s) {
         p.putBool("silence", s.radio_silence);
         p.putUChar("ltedata", uint8_t(s.lte_data));
         p.putUShort("ltesync", s.lte_sync_min);
+        for (int i = 0; i < 3; ++i) {
+            const char key[4] = {'t', 'k', char('0' + i), 0};
+            p.putUChar(key, uint8_t(s.touch_keys[i]));
+        }
         p.end();
     }
     setFrontlight(s.frontlight);
