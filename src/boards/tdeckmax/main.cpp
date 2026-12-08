@@ -19,6 +19,7 @@
 #include <esp_idf_version.h>
 #include <esp_psram.h>
 #include <Wire.h>
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -296,7 +297,7 @@ void pollConsole() {
                     st.hub_host = host;
                     st.hub_port = uint16_t(port);
                     bothy::ui::shell::settingsChanged();
-                    Serial.println("[lte] hub saved, applied live");
+                    Serial.println("[net] hub saved, applied live");
                 }
             } else if (!std::strncmp(line, "memo ", 5) && std::strlen(line) == 5 + 32) {
                 backend.startMemo(backend.openConversation(bothy::model::Kind::Lxmf, line + 5, ""));
@@ -342,6 +343,47 @@ void pollConsole() {
                               (unsigned long)(millis() - t0));
             } else if (!std::strcmp(line, "audio")) {
                 audioTest();
+            } else if (!std::strncmp(line, "wifi add ", 9)) {
+                // wifi add "<name>" <password> | wifi add <name> <password>: same path as Settings > Interfaces >
+                // Wi-Fi > Add network (D29): saved on top of the list, Wi-Fi turned on. Never echoes either value.
+                const char* p = line + 9;
+                std::string ssid, pass;
+                if (*p == '"') {
+                    const char* e = std::strchr(p + 1, '"');
+                    if (e) {
+                        ssid.assign(p + 1, e);
+                        p = e + 1;
+                    }
+                } else {
+                    const char* e = std::strchr(p, ' ');
+                    ssid.assign(p, e ? e : p + std::strlen(p));
+                    p = e ? e : p + std::strlen(p);
+                }
+                while (*p == ' ') ++p;
+                pass = p;
+                if (ssid.empty() || ssid.size() > 32 || pass.size() > 63 || (!pass.empty() && pass.size() < 8)) {
+                    Serial.println("[wifi] usage: wifi add \"<name>\" <password> (name 1-32, password 8-63 or none)");
+                } else {
+                    auto& st = bothy::ui::shell::model().settings;
+                    auto& nets = st.wifi_networks;
+                    nets.erase(std::remove_if(nets.begin(), nets.end(),
+                                              [&](const bothy::model::WifiNetwork& w) { return w.ssid == ssid; }),
+                               nets.end());
+                    bothy::model::WifiNetwork w;
+                    w.ssid = ssid;
+                    w.password = pass;
+                    nets.insert(nets.begin(), w);
+                    if (nets.size() > 8) nets.resize(8);
+                    st.wifi_on = true;
+                    bothy::ui::shell::settingsChanged();
+                    Serial.printf("[wifi] network saved on top (%u saved), Wi-Fi on\n", unsigned(nets.size()));
+                }
+                std::fill(pass.begin(), pass.end(), '\0');
+                std::memset(line, 0, sizeof line);
+            } else if (!std::strcmp(line, "wifi on") || !std::strcmp(line, "wifi off")) {
+                bothy::ui::shell::model().settings.wifi_on = line[6] == 'n';
+                bothy::ui::shell::settingsChanged();
+                Serial.printf("[wifi] %s (saved)\n", line[6] == 'n' ? "on" : "off");
             } else if (!std::strcmp(line, "wifi scan")) {
                 backend.wifiScan();  // the count is logged by WifiLink; names only on the screen
             } else if (!std::strcmp(line, "wifi")) {
@@ -357,7 +399,7 @@ void pollConsole() {
                 Serial.printf("[lte] data link state %d (0 down, 1 starting, 2 up, 3 failed)\n",
                               int(bothy::fw::datalink::state()));
             } else if (!bothy::fw::mesh::command(line)) {
-                Serial.println("[con] commands: mesh, announce, nodes, send <hex> <text>, hub, ifac, wifi, gps, lte, lte up, lte down, apn [name], audio, haptic, inbox, read");
+                Serial.println("[con] commands: mesh, announce, nodes, send <hex> <text>, hub, ifac, wifi [scan|on|off|add \"<name>\" <password>], gps, lte, lte up, lte down, apn [name], audio, haptic, inbox, read");
             }
             len = 0;
         } else if (len < sizeof(line) - 1) {

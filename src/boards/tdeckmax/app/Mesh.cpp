@@ -191,7 +191,7 @@ bool applyHub(const NetSettings& ns) {
     protocolRuntime.pump().replaceTcp(size_t(hubId - RustInterfacePump::TCP_IFACE_BASE));
     hubUp = false;
     if (hub->valid()) hub->start();
-    Serial.printf("[lte] hub %s\n", hub->valid() ? "changed (applied live)" : "removed");
+    Serial.printf("[net] hub %s\n", hub->valid() ? "changed (applied live)" : "removed");
     return true;
 }
 
@@ -316,7 +316,7 @@ void networkPoll() {
         // the on-demand link is up.
         const bool up = hub->isConnected();
         if (up && !hubUp) {
-            Serial.println("[lte] hub connected: announcing");
+            Serial.println("[net] hub connected: announcing");
             announceRequested = true;
         }
         hubUp = up;
@@ -508,7 +508,7 @@ bool command(const char* line) {
     }
     if (std::strcmp(line, "hub") == 0) {
         const NetSettings ns = netSettings();
-        Serial.printf("[lte] hub %s, TCP %s; access code (IFAC) hub %s, LoRa %s\n", hubSet ? "set" : "(none)",
+        Serial.printf("[net] hub %s, TCP %s; access code (IFAC) hub %s, LoRa %s\n", hubSet ? "set" : "(none)",
                       hubUp ? "connected" : "not connected",
                       ns.hub_ifac_name.empty() && ns.hub_ifac_pass.empty() ? "off" : "stored",
                       ns.lora_ifac_name.empty() && ns.lora_ifac_pass.empty() ? "off" : "stored");
