@@ -36,6 +36,10 @@ Items marked *inferred*, *estimate* or *unverified* are not facts yet (see CLAUD
 - Still open: Reticulum over the PPP link (hub address), Q17 second half (one `AT+CMGL` of the D14 SMS sweep timed
   out right after PPP came up: AT on DLCI 1 during PPP needs a closer look), Q18-Q20.
 
+**D25 (2026-12-08):** the data link is driven by `src/net/DataPolicy.h` (on demand by default; Settings > Interfaces >
+LTE: Off / On demand / Always on, optional timed sync), the hub is set in the same page and applied live, and
+`lte up` / `lte down` on the console hold / release the link through that policy instead of dialling directly.
+
 ## 1. What changes compared to phase 1
 
 In phase 1 the modem is a phone: one UART, AT commands, SMS and voice, sleeping with `AT+CSCLK=1` between events.
@@ -163,7 +167,8 @@ transport node the owner runs becomes straightforward: ratspeak already has
 
 Caveats: the same keep-alive/power problem as §5; the interface should only be up while data is on. IFAC on that
 interface if the network uses it (`13` §8). It is milestone M3 "LTE data link" in `10` since D24 (it was M6 before the deferral). Built 2026-12-08: the TCP client
-connects only while PPP is up; the hub address is a console setting.
+connects only while PPP is up; the hub address is set in Settings > Interfaces > LTE (or `hub <host> <port>`) and
+applied live (D25). IFAC on the hub interface: Reticulum > Advanced (16-byte tag, the RNS TCP default).
 
 ## 7. Wi-Fi
 

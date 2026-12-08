@@ -10,6 +10,7 @@
 #pragma once
 
 #include <cstdint>
+#include <string>
 
 namespace handheld {
 class ServiceClient;
@@ -25,9 +26,33 @@ void loop();
 bool running();
 handheld::ServiceClient& client();
 
+// Network settings kept below the core's UserConfig (D8, D24, D25): the Reticulum hub reached over LTE, the
+// interface access codes and the stamp / ratchet policy. Stored in NVS "bothy_lte" (host, port) and "bothy_net";
+// applied live by the device-service task (the hub is retargeted without a reboot).
+struct NetSettings {
+    std::string hub_host;
+    uint16_t hub_port = 0;
+    std::string lora_ifac_name, lora_ifac_pass;
+    std::string hub_ifac_name, hub_ifac_pass;
+    bool stamps_enforced = false;
+    bool ratchets_enforced = false;
+    bool operator==(const NetSettings& o) const {
+        return hub_host == o.hub_host && hub_port == o.hub_port && lora_ifac_name == o.lora_ifac_name &&
+               lora_ifac_pass == o.lora_ifac_pass && hub_ifac_name == o.hub_ifac_name &&
+               hub_ifac_pass == o.hub_ifac_pass && stamps_enforced == o.stamps_enforced &&
+               ratchets_enforced == o.ratchets_enforced;
+    }
+    bool operator!=(const NetSettings& o) const { return !(*this == o); }
+};
+NetSettings netSettings();                    // UI task: as stored
+void setNetSettings(const NetSettings& ns);   // UI task: persist and apply live
+bool hubConfigured();
+bool hubConnected();                          // the TCP interface to the hub is connected (updated by the service task)
+
 // Serial console commands for bring-up without the UI (M1 acceptance by hand). Returns true if `line` was one.
 //   mesh            status line         announce        send an announce now
 //   nodes           discovered nodes    send <hex> <t>  LXMF message to a destination hash
+//   hub             hub and TCP state   (hub <host> <port> is handled in main.cpp, through the settings)
 bool command(const char* line);
 
 }  // namespace bothy::fw::mesh

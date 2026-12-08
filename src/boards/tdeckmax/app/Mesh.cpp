@@ -7,8 +7,10 @@
 #include <SPI.h>
 #include <esp_heap_caps.h>
 
+#include <atomic>
 #include <cstdio>
 #include <cstring>
+#include <mutex>
 #include <string>
 
 #include "config/BoardConfig.h"
@@ -33,6 +35,7 @@
 #include "config/Timezones.h"
 #include "hal/GPSManager.h"
 #include "transport/LoRaInterface.h"
+#include "transport/Ifac.h"
 #include "transport/TCPClientInterface.h"
 #include "util/AnnounceData.h"
 
@@ -59,25 +62,150 @@ handheld::ServiceRunner serviceRunner(deviceService);
 handheld::AnnounceScheduler announceScheduler;
 
 // D24: Reticulum over the LTE data link, a TCP client to the owner's transport node. Host and port live in NVS
-// "bothy_lte" (console: hub <host> <port>); without them there is no TCP interface.
+// "bothy_lte" (Settings > Interfaces > LTE, or the console's hub <host> <port>); without them there is no TCP
+// interface until one is set. D25: changes apply live (TCPClientInterface::retarget), no reboot.
 TCPClientInterface* hub = nullptr;
+int hubId = -1;
+std::atomic<bool> hubUp{false};
+std::atomic<bool> hubSet{false};
 
-void startHub() {
+// D8/D25 network settings: `current` is what the service task applied, `pending` what the UI asked for last.
+std::mutex netLock;
+NetSettings pendingNet;
+std::atomic<bool> netPending{false};
+NetSettings current;
+bool ifacOn[RS_HANDHELD_IFAC_SLOTS] = {};
+
+NetSettings loadNet() {
+    NetSettings ns;
     Preferences p;
-    if (!p.begin("bothy_lte", false)) return;  // read-write: no NOT_FOUND error on a fresh device
-    const String host = p.getString("host", "");
-    const uint16_t port = p.getUShort("port", 0);
-    p.end();
-    if (!host.length() || !port) {
-        Serial.println("[lte] no Reticulum hub set (console: hub <host> <port>)");
-        return;
+    if (p.begin("bothy_lte", false)) {  // read-write: no NOT_FOUND error on a fresh device
+        ns.hub_host = p.getString("host", "").c_str();
+        ns.hub_port = p.getUShort("port", 0);
+        p.end();
     }
-    TCPClientInterface::setLinkUp([] { return datalink::state() == datalink::State::Up; });
-    hub = new TCPClientInterface(host.c_str(), port, "LTE hub");
-    const int id = protocolRuntime.pump().attachTcp(hub);
-    const bool ok = id >= 0 && hub->start();
-    Serial.printf("[lte] Reticulum TCP interface %s (connects while the LTE data link is up)\n",
-                  ok ? "ready" : "FAILED");
+    if (p.begin("bothy_net", false)) {
+        ns.lora_ifac_name = p.getString("l_net", "").c_str();
+        ns.lora_ifac_pass = p.getString("l_pass", "").c_str();
+        ns.hub_ifac_name = p.getString("h_net", "").c_str();
+        ns.hub_ifac_pass = p.getString("h_pass", "").c_str();
+        ns.stamps_enforced = p.getBool("stamps", false);
+        ns.ratchets_enforced = p.getBool("ratchets", false);
+        p.end();
+    }
+    return ns;
+}
+
+// Plaintext in NVS until phase C (D13), like the identity.
+void storeNet(const NetSettings& ns) {
+    Preferences p;
+    if (p.begin("bothy_lte", false)) {
+        p.putString("host", ns.hub_host.c_str());
+        p.putUShort("port", ns.hub_port);
+        p.end();
+    }
+    if (p.begin("bothy_net", false)) {
+        p.putString("l_net", ns.lora_ifac_name.c_str());
+        p.putString("l_pass", ns.lora_ifac_pass.c_str());
+        p.putString("h_net", ns.hub_ifac_name.c_str());
+        p.putString("h_pass", ns.hub_ifac_pass.c_str());
+        p.putBool("stamps", ns.stamps_enforced);
+        p.putBool("ratchets", ns.ratchets_enforced);
+        p.end();
+    }
+}
+
+// IFAC hooks for the drivers (transport/Ifac.h), device-service task only. With IFAC off on an interface the mask
+// is a plain copy (also for the 516-byte Header2 frames the TCP hub wrap can produce, which the Rust mask refuses);
+// unmask always goes through Rust, which drops frames that carry the IFAC flag where IFAC is off.
+bool ifacMask(uint8_t id, const uint8_t* in, size_t n, uint8_t* out, size_t cap, size_t* outLen) {
+    rs_handheld_rns_t* ctx = protocolRuntime.context();
+    if (!ctx || id >= RS_HANDHELD_IFAC_SLOTS || !ifacOn[id]) {
+        if (n > cap) return false;
+        std::memcpy(out, in, n);
+        *outLen = n;
+        return true;
+    }
+    return rs_handheld_rns_ifac_mask(ctx, id, in, n, out, cap, outLen) == RS_HANDHELD_OK;
+}
+bool ifacUnmask(uint8_t id, const uint8_t* in, size_t n, uint8_t* out, size_t cap, size_t* outLen) {
+    rs_handheld_rns_t* ctx = protocolRuntime.context();
+    if (!ctx) {
+        if (n > cap) return false;
+        std::memcpy(out, in, n);
+        *outLen = n;
+        return true;
+    }
+    return rs_handheld_rns_ifac_unmask(ctx, id, in, n, out, cap, outLen) == RS_HANDHELD_OK;
+}
+
+void configureIfac(uint8_t id, const std::string& name, const std::string& pass, size_t tag) {
+    rs_handheld_rns_t* ctx = protocolRuntime.context();
+    if (!ctx || id >= RS_HANDHELD_IFAC_SLOTS) return;
+    const auto st = rs_handheld_rns_ifac_configure(ctx, id, reinterpret_cast<const uint8_t*>(name.data()),
+                                                   name.size(), reinterpret_cast<const uint8_t*>(pass.data()),
+                                                   pass.size(), uint8_t(tag));
+    uint8_t size = 0;
+    ifacOn[id] = st == RS_HANDHELD_OK && rs_handheld_rns_ifac_size(ctx, id, &size) == RS_HANDHELD_OK && size > 0;
+    if (st != RS_HANDHELD_OK) Serial.printf("[rns] IFAC on interface %u: configure failed (%d)\n", id, int(st));
+}
+
+// Access codes, stamps and ratchets (D8). Logs switches only, never the network name or passphrase.
+void applyPolicy(const NetSettings& ns) {
+    rs_handheld_rns_t* ctx = protocolRuntime.context();
+    if (!ctx) return;
+    configureIfac(RustInterfacePump::LORA_IFACE_ID, ns.lora_ifac_name, ns.lora_ifac_pass, handheld::ifac::LoraTagBytes);
+    if (hubId >= 0) configureIfac(uint8_t(hubId), ns.hub_ifac_name, ns.hub_ifac_pass, handheld::ifac::TcpTagBytes);
+    rs_handheld_stamp_policy_t sp{};
+    if (rs_handheld_rns_get_stamp_policy(ctx, &sp) == RS_HANDHELD_OK) {
+        sp.stamps_enforced = ns.stamps_enforced ? 1 : 0;
+        if (ns.stamps_enforced) sp.stamps_enabled = 1;
+        rs_handheld_rns_set_stamp_policy(ctx, &sp);
+    }
+    rs_handheld_rns_set_enforce_ratchets(ctx, ns.ratchets_enforced ? 1 : 0);
+    Serial.printf("[rns] network policy: IFAC LoRa %s, hub %s; stamps %senforced; ratchets %senforced\n",
+                  ifacOn[0] ? "on" : "off", hubId >= 0 && ifacOn[hubId] ? "on" : "off",
+                  ns.stamps_enforced ? "" : "not ", ns.ratchets_enforced ? "" : "not ");
+}
+
+// Create or retarget the hub interface. False = try again later (the connect helper still owns the socket).
+bool applyHub(const NetSettings& ns) {
+    hubSet = !ns.hub_host.empty() && ns.hub_port;
+    if (!hub) {
+        if (!hubSet) {
+            Serial.println("[lte] no Reticulum hub set (Settings > Interfaces > LTE, or console: hub <host> <port>)");
+            return true;
+        }
+        TCPClientInterface::setLinkUp([] { return datalink::state() == datalink::State::Up; });
+        hub = new TCPClientInterface(ns.hub_host.c_str(), ns.hub_port, "LTE hub");
+        hubId = protocolRuntime.pump().attachTcp(hub);
+        const bool ok = hubId >= 0 && hub->start();
+        Serial.printf("[lte] Reticulum TCP interface %s (connects while the LTE data link is up)\n",
+                      ok ? "ready" : "FAILED");
+        return true;
+    }
+    if (std::strcmp(hub->host(), ns.hub_host.c_str()) == 0 && hub->port() == ns.hub_port) return true;
+    if (!hub->retarget(ns.hub_host.c_str(), ns.hub_port)) return false;
+    protocolRuntime.pump().replaceTcp(size_t(hubId - RustInterfacePump::TCP_IFACE_BASE));
+    hubUp = false;
+    if (hub->valid()) hub->start();
+    Serial.printf("[lte] hub %s\n", hub->valid() ? "changed (applied live)" : "removed");
+    return true;
+}
+
+// Service task: apply what the UI asked for.
+void pollNetSettings() {
+    if (!netPending) return;
+    NetSettings want;
+    {
+        std::lock_guard<std::mutex> g(netLock);
+        want = pendingNet;
+    }
+    if (!applyHub(want)) return;  // retried next poll
+    applyPolicy(want);
+    current = want;
+    std::lock_guard<std::mutex> g(netLock);
+    if (pendingNet == want) netPending = false;
 }
 
 // GNSS (u-blox MIA-M10Q on UART2, power XL9555 P02 from the safe defaults): system time from the fix (D17; the
@@ -116,8 +244,8 @@ String displayName() {
 
 ProtocolBackend::AnnounceResult announceWithName() {
     if (deviceService.settingsApplyPending() || !backend->protocolReady() || !backend->isTransportActive() ||
-        !protocolRuntime.pump().loraOnline()) {
-        Serial.println("[rns] announce skipped: protocol or LoRa not ready");
+        !(protocolRuntime.pump().loraOnline() || hubUp)) {
+        Serial.println("[rns] announce skipped: protocol not ready, or neither LoRa nor the hub is up");
         return ProtocolBackend::AnnounceResult::Failed;
     }
     const rs::Bytes app = encodeAnnounceName(displayName(), backend->destinationHashHex().c_str());
@@ -167,7 +295,18 @@ void networkPoll() {
         lastRns = now;
         backend->loop();
     }
-    if (hub) hub->loop();
+    pollNetSettings();
+    if (hub) {
+        hub->loop();
+        // D25: announce once per hub connection, so the transport node learns the path back to this device while
+        // the on-demand link is up.
+        const bool up = hub->isConnected();
+        if (up && !hubUp) {
+            Serial.println("[lte] hub connected: announcing");
+            announceRequested = true;
+        }
+        hubUp = up;
+    }
     const auto& us = userConfig.settings();
     if (!gps.isRunning() && (us.gpsTimeEnabled || us.gpsLocationEnabled)) {
         gps.setPosixTZ(posixTz());
@@ -289,7 +428,11 @@ bool begin() {
     applyRadio(userConfig.settings(), "committed");
     protocolRuntime.pump().attachLoRa(&loraIface);
     if (radioOnline && userConfig.settings().loraEnabled) loraIface.start();
-    startHub();
+    current = loadNet();
+    applyHub(current);
+    applyPolicy(current);
+    handheld::ifac::hooks.mask = ifacMask;
+    handheld::ifac::hooks.unmask = ifacUnmask;
     Serial.printf("[rns] transport up, lxmf.delivery %s\n", protocolRuntime.destinationHashHex().c_str());
 
     lxmf.beginStoreOnly(&messageStore);
@@ -321,6 +464,21 @@ void loop() {
 
 bool running() { return started; }
 
+NetSettings netSettings() {
+    std::lock_guard<std::mutex> g(netLock);
+    return netPending ? pendingNet : started ? current : loadNet();
+}
+
+void setNetSettings(const NetSettings& ns) {
+    storeNet(ns);
+    std::lock_guard<std::mutex> g(netLock);
+    pendingNet = ns;
+    netPending = true;
+}
+
+bool hubConfigured() { return hubSet; }
+bool hubConnected() { return hubUp; }
+
 handheld::ServiceClient& client() { return serviceClient; }
 
 bool command(const char* line) {
@@ -333,24 +491,7 @@ bool command(const char* line) {
         return true;
     }
     if (std::strcmp(line, "hub") == 0) {
-        Serial.printf("[lte] hub %s, TCP %s\n", hub ? hub->host() : "(none)",
-                      hub && hub->isConnected() ? "connected" : "not connected");
-        return true;
-    }
-    if (std::strncmp(line, "hub ", 4) == 0) {
-        char host[128];
-        unsigned port = 0;
-        if (std::sscanf(line + 4, "%127s %u", host, &port) != 2 || !port || port > 65535) {
-            Serial.println("[lte] usage: hub <host> <port>  (takes effect after a reboot)");
-            return true;
-        }
-        Preferences p;
-        if (p.begin("bothy_lte", false)) {
-            p.putString("host", host);
-            p.putUShort("port", uint16_t(port));
-            p.end();
-            Serial.println("[lte] hub saved; reboot to use it");
-        }
+        Serial.printf("[lte] hub %s, TCP %s\n", hubSet ? "set" : "(none)", hubUp ? "connected" : "not connected");
         return true;
     }
     if (std::strcmp(line, "gps") == 0) {

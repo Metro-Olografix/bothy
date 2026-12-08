@@ -36,6 +36,7 @@ const char* viaText(Via v) {
         case Via::LoRa: return "LoRa";
         case Via::Cellular: return "SMS";
         case Via::Propagation: return "PN";
+        case Via::Lte: return "LTE";
     }
     return "";
 }
@@ -45,8 +46,15 @@ int64_t lastTime(const Conversation& c) { return c.messages.empty() ? 0 : c.mess
 // How this conversation reaches the other side right now, in a few words.
 std::string linkLine(const Conversation& c, const Model& m) {
     switch (c.kind) {
-        case Kind::Lxmf:
-            return "LXMF " + text::shortHash(c.address) + " · " + (!m.settings.lora_tx ? "LoRa RX only: sends wait" : "LoRa");
+        case Kind::Lxmf: {
+            // The interfaces that can carry it now (D24): LoRa and/or the LTE hub (on demand counts as available).
+            const Settings& set = m.settings;
+            std::string via;
+            if (m.status.lora_ok) via = m.loraTransmits() ? "LoRa" : "LoRa RX only";
+            if (set.lteData() != LteData::Off && !set.hub_host.empty() && m.status.modem != ModemState::Off)
+                via += via.empty() ? "LTE" : " + LTE";
+            return "LXMF " + text::shortHash(c.address) + " · " + (via.empty() ? "no link: sends wait" : via);
+        }
         case Kind::Sms:
             return "SMS " + c.address + (m.status.modem == ModemState::Idle ? "" : " · modem " + modemText(m.status));
     }

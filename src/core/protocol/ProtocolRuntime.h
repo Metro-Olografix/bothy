@@ -55,6 +55,9 @@ public:
     bool maintenanceFailed() const;
 
     RustInterfacePump& pump() { return _pump; }
+    // Bothy (D8, D25): the Rust context, for the network policy (IFAC, stamps, ratchets). Use it only from the
+    // device-service task that owns the protocol, or before that task starts.
+    rs_handheld_rns_t* context() { return _ctx; }
     bool lifecycleReady() const { return _identityLoaded && _nodeOpen; }
     bool transportStats(rs_handheld_transport_stats_t& out) const;
     static const char* versionString() { return rs_handheld_rns_version(); }

@@ -101,6 +101,9 @@ private:
 
     // Reticulum clear-packet MTU (split framing carries up to 2x254 = 508 on air).
     static constexpr size_t RETICULUM_MTU = 500;
+    // Bothy (D8): on-air frames carry the IFAC tag on top of the clear packet (transport/Ifac.h).
+    static constexpr size_t ON_AIR_MTU = 508;
+    void deliver(const uint8_t* frame, size_t len);  // RX hand-up through the IFAC unmask hook
 
     RawSink _rawSink;
 
@@ -115,7 +118,7 @@ private:
 
     BoardRadio* _radio;
     bool _txPending = false;
-    std::array<uint8_t, RETICULUM_MTU> _txData{};
+    std::array<uint8_t, ON_AIR_MTU> _txData{};
     size_t _txLength = 0;
 
     // TX queue: buffer packets when radio is busy instead of dropping
@@ -147,7 +150,7 @@ private:
         handheld::radio_timing::MAX_SPLIT_RX_TIMEOUT_MS;
     bool _splitRxPending = false;
     uint8_t _splitRxSeq = 0;
-    std::array<uint8_t, RETICULUM_MTU> _splitRxBuffer{};
+    std::array<uint8_t, ON_AIR_MTU> _splitRxBuffer{};
     size_t _splitRxLength = 0;
     unsigned long _splitRxTimestamp = 0;
     unsigned long _splitRxTimeoutMs = SPLIT_RX_TIMEOUT_FLOOR_MS;

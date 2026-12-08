@@ -1,5 +1,6 @@
 #include "runtime/TaskOwner.h"
 #include "TCPClientInterface.h"
+#include "Ifac.h"
 #include "config/Config.h"
 #include "config/NetworkTiming.h"
 
@@ -9,6 +10,26 @@
 
 uint8_t TCPClientInterface::_txBuffer[TX_BUFFER_SIZE] = {};
 uint8_t TCPClientInterface::_wrapBuffer[WRAP_BUFFER_SIZE] = {};
+uint8_t TCPClientInterface::_ifacBuffer[WIRE_MAX] = {};
+uint8_t TCPClientInterface::_clearBuffer[CLEAR_MTU] = {};
+
+bool TCPClientInterface::retarget(const char* host, uint16_t port) {
+    handheld::assertDeviceOwner();
+    stop();
+    if (!reapConnectTask()) return false;
+    if (_client.connected()) _client.stop();
+    const size_t length = host ? strnlen(host, sizeof(_host)) : 0;
+    _valid = length > 0 && length < sizeof(_host) && port != 0;
+    memset(_host, 0, sizeof(_host));
+    if (_valid) memcpy(_host, host, length + 1);
+    _port = port;
+    _hubTransportIdKnown = false;
+    _inFrame = _escaped = false;
+    _rxPos = 0;
+    _reconnectBackoff = 1000;
+    _lastAttempt = 0;
+    return true;
+}
 
 TCPClientInterface::TCPClientInterface(const char* host, uint16_t port, const char* name)
     : _port(port)
@@ -169,16 +190,30 @@ void TCPClientInterface::loop(unsigned long budgetMs, size_t byteBudget) {
          (millis() - tcpStart < budgetMs); i++) {
         unsigned long rxStart = millis();
         int len = readFrame(tcpStart, budgetMs, byteBudget);
+        const uint8_t* frame = _rxBuffer;
+        if (len > 0 && handheld::ifac::hooks.unmask) {
+            // Bothy (D8): unmask before anything reads the header (the hub transport id below).
+            size_t n = 0;
+            if (!handheld::ifac::hooks.unmask(_ifaceId, _rxBuffer, size_t(len), _clearBuffer, sizeof _clearBuffer, &n) ||
+                n == 0) {
+                Serial.printf("[TCP] RX %d bytes dropped: IFAC mismatch\n", len);
+                continue;
+            }
+            frame = _clearBuffer;
+            len = int(n);
+        } else if (len > int(CLEAR_MTU)) {
+            continue;  // larger than a clear Reticulum packet: only valid with IFAC
+        }
         if (len > 0) {
             _lastRxTime = millis();
             _hubRxCount++;
 
             // Learn hub transport_id from incoming Header2 packets (once per connection)
             if (len >= 35) {
-                uint8_t flags = _rxBuffer[0];
+                uint8_t flags = frame[0];
                 uint8_t header_type = (flags >> 6) & 0x01;
                 if (header_type == 1 && !_hubTransportIdKnown) {
-                    memcpy(_hubTransportId, _rxBuffer + 2, 16);
+                    memcpy(_hubTransportId, frame + 2, 16);
                     _hubTransportIdKnown = true;
                     char hex[33];
                     for (int j = 0; j < 16; j++) snprintf(hex + j*2, sizeof(hex) - j*2, "%02x", _hubTransportId[j]);
@@ -189,7 +224,7 @@ void TCPClientInterface::loop(unsigned long budgetMs, size_t byteBudget) {
             Serial.printf("[TCP] RX %d bytes from %s:%d (%lums)\n",
                           len, _host, _port, millis() - rxStart);
             if (_rawSink) {
-                _rawSink(_rxBuffer, (size_t)len);
+                _rawSink(frame, (size_t)len);
             }
         } else {
             break;  // Incomplete frame, wait for more data
@@ -201,7 +236,7 @@ bool TCPClientInterface::send_outgoing(const uint8_t* rawData, size_t rawLen) {
     handheld::assertDeviceOwner();
     struct View { const uint8_t* p; size_t n; const uint8_t* data() const { return p; } size_t size() const { return n; } };
     View data{rawData, rawLen};
-    if (!rawData || rawLen == 0 || rawLen > RX_BUFFER_SIZE) return false;
+    if (!rawData || rawLen == 0 || rawLen > CLEAR_MTU) return false;
     if (!_online) {
         Serial.printf("[TCP] TX BLOCKED (offline) %d bytes to %s:%d\n", (int)data.size(), _host, _port);
         return false;
@@ -288,6 +323,17 @@ bool TCPClientInterface::send_outgoing(const uint8_t* rawData, size_t rawLen) {
 // Buffered write — single syscall instead of per-byte writes
 bool TCPClientInterface::sendFrame(const uint8_t* data, size_t len) {
     if (!data || len == 0 || len > WRAP_BUFFER_SIZE) return false;
+    if (handheld::ifac::hooks.mask) {
+        // Bothy (D8): IFAC applies to the packet as it goes on the wire, after the hub wrap.
+        size_t masked = 0;
+        if (!handheld::ifac::hooks.mask(_ifaceId, data, len, _ifacBuffer, sizeof _ifacBuffer, &masked) || !masked) {
+            Serial.printf("[TCP] TX %d bytes dropped: IFAC mask failed\n", (int)len);
+            _txDropCount++;
+            return false;
+        }
+        data = _ifacBuffer;
+        len = masked;
+    }
     // Worst case: every byte escapes (2x) + 2 delimiters
     size_t maxFrameLen = len * 2 + 2;
     if (maxFrameLen > TX_BUFFER_SIZE) {

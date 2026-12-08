@@ -106,7 +106,10 @@ Deterministic and scripted; timings only aim to feel plausible and are **not** m
   "fail" fails.
 - "Base camp" is an echo bot: every LXMF message you send it comes back a few seconds later. LXMF messages go
   sending → sent → delivered (delivery proof).
-- LoRa TX off ("RX only") queues LXMF messages until TX is back on.
+- LoRa TX off ("RX only", radio silence) or LoRa down queues LXMF messages. With a hub set (the seed sets
+  `hub.example.org`) and LTE data on demand, the firmware's `src/net/DataPolicy.h` brings the simulated link up 15 s
+  later (3 s to IP, 2 s to the hub), the queued messages leave "via LTE", and the link goes down after the linger.
+  Sync now also brings it up.
 - Voice notes record until Send or the 15 s limit; a sent note goes through the LXMF delivery states, playback lasts
   as long as the note.
 - Pulling the tray removes both SIM and SD card (`docs/08`, inferred).

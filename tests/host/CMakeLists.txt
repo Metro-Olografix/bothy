@@ -97,6 +97,13 @@ target_compile_options(test_text PRIVATE ${WARN} $<$<BOOL:${BOTHY_SANITIZE}>:${S
 target_link_libraries(test_text PRIVATE bothy_modem)
 add_test(NAME text COMMAND test_text)
 
+# LTE data on demand (D25): header-only policy shared by the firmware and the simulator.
+add_executable(test_data_policy test_data_policy.cpp)
+target_include_directories(test_data_policy PRIVATE ${BOTHY_ROOT}/src)
+target_compile_options(test_data_policy PRIVATE ${WARN} $<$<BOOL:${BOTHY_SANITIZE}>:${SAN}>)
+target_link_options(test_data_policy PRIVATE $<$<BOOL:${BOTHY_SANITIZE}>:${SAN}>)
+add_test(NAME data_policy COMMAND test_data_policy)
+
 # Fuzz entry points replayed over the seed corpus and fixed-seed random inputs.
 foreach(t pdu at modem cbm cmux)
   add_executable(replay_${t} fuzz/fuzz_${t}.cpp fuzz/replay_main.cpp)

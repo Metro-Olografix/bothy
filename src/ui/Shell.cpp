@@ -181,16 +181,18 @@ void updateBar() {
 
     std::string r;
     if (!st.lora_ok) r += "no LoRa ";
-    else if (!set.lora_tx) r += "LoRa RX ";
+    else if (!s.m.loraTransmits()) r += "LoRa RX ";
     bool show_sig = false;
     switch (st.modem) {
-        case ModemState::Off: r += "cell off"; break;
+        case ModemState::Off: r += "LTE off"; break;
         case ModemState::Booting:
-        case ModemState::Registering: r += "cell.."; break;
+        case ModemState::Registering: r += "LTE.."; break;
         case ModemState::NoSim: r += "no SIM"; break;
-        case ModemState::Error: r += "cell!"; break;
+        case ModemState::Error: r += "LTE!"; break;
         case ModemState::Idle:
             r += st.rat;
+            // D24/D25: the data link costs battery, so it shows while it is up (docs/13 §14).
+            if (st.data == DataLink::Up) r += st.hub_up ? " " LV_SYMBOL_SHUFFLE : " IP";
             show_sig = st.signal_bars >= 0;
             break;
     }
@@ -268,14 +270,20 @@ void showToast(const std::string& title, const std::string& body, uint32_t conv)
 
 // ---------------------------------------------------------------- sync (menu, Messages)
 
-// A sync asks the propagation node for waiting messages over LoRa (there is no IP link, D1).
+// A sync asks the propagation node for waiting messages, over LoRa and (D25, on demand) the LTE hub.
 void syncRequest() {
-    if (!s.m.status.lora_ok) {
-        showToast(LV_SYMBOL_REFRESH " Cannot sync", "The mesh radio is not running", 0);
+    const Settings& set = s.m.settings;
+    const bool lte = set.lteData() != LteData::Off && !set.hub_host.empty() && s.m.status.modem != ModemState::Off;
+    if (!set.propagation) {
+        showToast(LV_SYMBOL_REFRESH " Cannot sync", "No propagation node: Settings > Reticulum", 0);
+        return;
+    }
+    if (!s.m.status.lora_ok && !lte) {
+        showToast(LV_SYMBOL_REFRESH " Cannot sync", "Neither LoRa nor the LTE hub is available", 0);
         return;
     }
     s.be->syncPropagation();
-    showToast(LV_SYMBOL_REFRESH " Syncing", "Propagation node over LoRa", 0);
+    showToast(LV_SYMBOL_REFRESH " Syncing", lte ? "Propagation node, LoRa and LTE" : "Propagation node over LoRa", 0);
 }
 
 // ---------------------------------------------------------------- face (home screen)
@@ -342,13 +350,13 @@ void buildStatusRow(lv_obj_t* parent) {
             lv_label_set_text(rat, st.rat.c_str());
             break;
         }
-        case ModemState::Off: indicator(left, "cell off"); break;
+        case ModemState::Off: indicator(left, "LTE off"); break;
         case ModemState::NoSim: indicator(left, "no SIM"); break;
-        case ModemState::Error: indicator(left, "cell !"); break;
-        default: indicator(left, "cell.."); break;
+        case ModemState::Error: indicator(left, "LTE !"); break;
+        default: indicator(left, "LTE.."); break;
     }
     if (!st.lora_ok) indicator(left, LV_SYMBOL_SHUFFLE " off");
-    else indicator(left, m.settings.lora_tx ? LV_SYMBOL_SHUFFLE : LV_SYMBOL_SHUFFLE " RX");
+    else indicator(left, m.loraTransmits() ? LV_SYMBOL_SHUFFLE : LV_SYMBOL_SHUFFLE " RX");
     if (!st.storage_ok) indicator(left, LV_SYMBOL_SD_CARD "!");  // messages are not being saved
 
     const int p = st.battery_pct;

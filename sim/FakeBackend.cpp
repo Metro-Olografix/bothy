@@ -55,6 +55,7 @@ void FakeBackend::load(Model& m) {
     m.mesh.paths = 5;
 
     if (cfg_.seed) {
+        m.settings.hub_host = "hub.example.org";  // the owner's transport node (simulated)
         m.mesh.propagation_node = "Valley PN";
         m.mesh.last_sync = t - 3 * 3600;
 
@@ -128,6 +129,7 @@ void FakeBackend::load(Model& m) {
         };
     }
     applied_ = m.settings;
+    data_.setInterval(m.settings.lte_sync_min, 0);
 
     if (boot_.modem_ok) {
         after(5000, [this] {
@@ -162,6 +164,7 @@ void FakeBackend::poll(Model&, uint32_t now_ms, std::vector<Change>& out) {
         timers_.erase(it);
         fn();
     }
+    pollData(now_ms);
 
     Status& st = m_->status;
     if (now_ms - last_drain_ms_ >= kDrainEveryMs) {
@@ -271,13 +274,12 @@ void FakeBackend::deliverOutgoing(uint32_t conv, uint32_t id) {
             after(1500, [this, conv, id, fail] { setState(conv, id, fail ? Delivery::Failed : Delivery::Sent, Via::Cellular); });
             return;
         case Kind::Lxmf: {
-            const Via via = Via::LoRa;
-            if (!m_->status.lora_ok) {
-                setState(conv, id, Delivery::Failed, Via::LoRa);
-                return;
-            }
-            if (!s.lora_tx) {
-                setState(conv, id, Delivery::Queued, Via::LoRa);  // sent when LoRa TX is back on
+            const bool lora = m_->status.lora_ok && s.loraTransmits();
+            const Via via = lora ? Via::LoRa : Via::Lte;
+            if (!lora && !m_->status.hub_up) {
+                // Waits for LoRa TX or the LTE hub; On demand brings LTE up after the grace period.
+                setState(conv, id, Delivery::Queued, Via::LoRa);
+                data_.request(bothy::net::DataPolicy::Reason::Send, now_ms_);
                 return;
             }
             setState(conv, id, Delivery::Sending, via);
@@ -288,7 +290,7 @@ void FakeBackend::deliverOutgoing(uint32_t conv, uint32_t id) {
             });
             if (c->address == kBase && !fail) {
                 const std::string echo = "Echo: " + x->text.substr(0, 80);
-                after(7000, [this, conv, echo] { receive(conv, echo, Via::LoRa); });
+                after(7000, [this, conv, echo, via] { receive(conv, echo, via); });
             }
             return;
         }
@@ -478,8 +480,12 @@ void FakeBackend::announce() {
 
 void FakeBackend::syncPropagation() {
     std::printf("[lxmf] %u ms: propagation node sync requested\n", unsigned(now_ms_));
+    if (m_->settings.lteData() != LteData::Off) data_.request(bothy::net::DataPolicy::Reason::Sync, now_ms_);
+    m_->mesh.sync_state = "syncing";
+    emit(Change::Mesh);
     after(3000, [this] {
         m_->mesh.last_sync = now();
+        m_->mesh.sync_state = "complete";
         emit(Change::Mesh);
         if (pn_delivered_ || !cfg_.seed) return;
         pn_delivered_ = true;
@@ -520,18 +526,89 @@ void FakeBackend::saveSettings(const Settings& s) {
             if (m_->call.state != CallState::Idle) endCall(false);
             st.modem = ModemState::Off;
             st.signal_bars = -1;
+            dataDown();
             std::printf("[modem] %u ms: AT+CPOF, rail off (kill switch)\n", unsigned(now_ms_));
         } else if (boot_.modem_ok) {
             modemOn();
         }
     }
-    if (!old.lora_tx && s.lora_tx) {
-        for (auto& c : m_->conversations)
-            for (auto& x : c.messages)
-                if (x.outgoing && x.state == Delivery::Queued && x.via == Via::LoRa) deliverOutgoing(c.id, x.id);
+    if (!old.loraTransmits() && s.loraTransmits()) flushQueued();
+    if (old.lte_sync_min != s.lte_sync_min) data_.setInterval(s.lte_sync_min, now_ms_);
+    if (old.hub_host != s.hub_host || old.hub_port != s.hub_port) {
+        std::printf("[lte] %u ms: hub %s:%u (applied live)\n", unsigned(now_ms_), s.hub_host.c_str(), unsigned(s.hub_port));
+        st.hub_up = false;
+        if (st.data == DataLink::Up && !s.hub_host.empty()) after(2000, [this, g = data_gen_] {
+            if (g == data_gen_ && m_->status.data == DataLink::Up) {
+                m_->status.hub_up = true;
+                emit(Change::Status);
+                flushQueued();
+            }
+        });
     }
+    if (old.lora_ifac != s.lora_ifac || old.hub_ifac != s.hub_ifac || old.stamps_enforced != s.stamps_enforced ||
+        old.ratchets_enforced != s.ratchets_enforced)
+        std::printf("[rns] %u ms: network policy: IFAC LoRa %s, hub %s; stamps %s, ratchets %s enforced\n",
+                    unsigned(now_ms_), s.lora_ifac.on() ? "on" : "off", s.hub_ifac.on() ? "on" : "off",
+                    s.stamps_enforced ? "" : "not", s.ratchets_enforced ? "" : "not");
     if (old.frontlight != s.frontlight) setFrontlight(s.frontlight);
     emit(Change::Status);
+}
+
+// ---------------------------------------------------------------- LTE data link (D24, D25)
+
+void FakeBackend::flushQueued() {
+    for (auto& c : m_->conversations)
+        if (c.kind == Kind::Lxmf)
+            for (auto& x : c.messages)
+                if (x.outgoing && x.state == Delivery::Queued) deliverOutgoing(c.id, x.id);
+}
+
+void FakeBackend::dataDown() {
+    Status& st = m_->status;
+    if (st.data == DataLink::Down && !st.hub_up) return;
+    ++data_gen_;
+    st.data = DataLink::Down;
+    st.hub_up = false;
+    std::printf("[lte] %u ms: data link down\n", unsigned(now_ms_));
+    emit(Change::Status);
+}
+
+void FakeBackend::pollData(uint32_t now_ms) {
+    Status& st = m_->status;
+    const Settings& s = m_->settings;
+    bothy::net::DataInputs in;
+    in.mode = bothy::net::DataMode(uint8_t(s.lteData()));
+    in.registered = st.modem == ModemState::Idle;
+    in.link = bothy::net::LinkState(uint8_t(st.data));
+    in.hub_set = !s.hub_host.empty();
+    for (const auto& c : m_->conversations)
+        if (c.kind == Kind::Lxmf)
+            for (const auto& x : c.messages)
+                if (x.outgoing && (x.state == Delivery::Queued || x.state == Delivery::Sending)) ++in.queued;
+    in.sync_busy = m_->mesh.sync_state == "syncing";
+    switch (data_.step(in, now_ms)) {
+        case bothy::net::DataPolicy::Action::Up:
+            std::printf("[lte] %u ms: data link up requested (ATD*99#)\n", unsigned(now_ms));
+            st.data = DataLink::Starting;
+            emit(Change::Status);
+            after(3000, [this, g = data_gen_] {
+                if (g != data_gen_ || m_->status.data != DataLink::Starting) return;
+                m_->status.data = DataLink::Up;
+                emit(Change::Status);
+                if (m_->settings.hub_host.empty()) return;
+                after(2000, [this, g] {
+                    if (g != data_gen_ || m_->status.data != DataLink::Up) return;
+                    m_->status.hub_up = true;
+                    std::printf("[lte] %u ms: hub connected\n", unsigned(now_ms_));
+                    emit(Change::Status);
+                    flushQueued();
+                    if (data_.takeSyncOnConnect()) syncPropagation();
+                });
+            });
+            break;
+        case bothy::net::DataPolicy::Action::Down: dataDown(); break;
+        case bothy::net::DataPolicy::Action::None: break;
+    }
 }
 
 void FakeBackend::saveContact(const Contact& c) {

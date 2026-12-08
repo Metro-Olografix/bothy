@@ -4,9 +4,9 @@
 // directly; the Backend (Backend.h) applies their results to the Model from inside Backend::poll(), which the UI task
 // calls. The simulator's FakeBackend follows the same contract, so screens behave the same on the desktop.
 //
-// Scope: only features implemented below the UI (Rust core, modem core, voice notes). Deferred scope (LTE data, Wi-Fi,
-// messenger gateway, D1) and features with nothing behind them yet (notes, GNSS) were removed; git history keeps the
-// earlier designs (docs/14, docs/15).
+// Scope: only features implemented below the UI (Rust core, modem core, voice notes, the LTE data link of D24).
+// Deferred scope (Wi-Fi, messenger gateway, D1) and features with nothing behind them yet (notes, GNSS) were removed;
+// git history keeps the earlier designs (docs/15).
 #pragma once
 
 #include <cstdint>
@@ -24,11 +24,11 @@ enum class Kind : uint8_t {
 };
 
 // Link that carried (or will carry) a message.
-enum class Via : uint8_t { LoRa, Cellular, Propagation };
+enum class Via : uint8_t { LoRa, Cellular, Propagation, Lte };  // Lte: the Reticulum hub over LTE (D24)
 
 enum class Delivery : uint8_t {
     Received,
-    Queued,     // waiting for a link (LoRa TX off, modem off, no path yet)
+    Queued,     // waiting for a link (LoRa TX off, LTE on demand not up yet, no path yet)
     Sending,
     Sent,       // left the device (LXMF: packet sent / SMS: +CMGS ok)
     Delivered,  // LXMF delivery proof received
@@ -90,6 +90,9 @@ struct Call {
 
 enum class ModemState : uint8_t { Off, Booting, Registering, Idle, NoSim, Error };
 
+// PPP over the modem's data DLCI (D24, docs/14 option B). Same order as firmware datalink::State.
+enum class DataLink : uint8_t { Down, Starting, Up, Failed };
+
 struct Status {
     bool storage_ok = true;  // microSD mounted (shares the tray with the SIM, docs/08)
 
@@ -99,6 +102,9 @@ struct Status {
     std::string operator_name;  // "TIM"
     std::string rat;            // "4G", "2G"
     int8_t signal_bars = -1;    // 0..4, -1 unknown
+
+    DataLink data = DataLink::Down;  // LTE data link (D24)
+    bool hub_up = false;             // Reticulum TCP interface to the hub connected (over the data link)
 
     int8_t battery_pct = -1;  // -1 unknown
     bool charging = false;
@@ -119,8 +125,9 @@ struct Announce {
 struct Mesh {
     std::string identity_hash;  // own LXMF delivery destination, hex
     std::string lora_summary;   // "EU868 · network profile": the real parameters come from the owner's network (docs/05)
-    std::string propagation_node;
-    int64_t last_sync = 0;      // propagation node, unix seconds; 0 = never
+    std::string propagation_node;  // name or short hash of the node in use, empty = none known
+    std::string sync_state;        // last propagation sync result in words, empty = never synced this boot
+    int64_t last_sync = 0;         // propagation node, unix seconds; 0 = never
     int64_t last_announce = 0;
     uint32_t paths = 0;
     std::vector<Announce> announces;
@@ -159,6 +166,18 @@ struct PublicWarning {
 //   Hidden = no message icons, Count = envelope/phone icons with counts, Full = counts + newest message text
 enum class LockPreview : uint8_t { Hidden, Count, Full };
 
+// When the LTE data link is up (D25; rules in src/net/DataPolicy.h, same order as net::DataMode).
+enum class LteData : uint8_t { Off, OnDemand, Always };
+
+// Interface access code (Reticulum IFAC, D8): network name and/or passphrase; both empty = IFAC off.
+struct Ifac {
+    std::string network;
+    std::string passphrase;
+    bool on() const { return !network.empty() || !passphrase.empty(); }
+    bool operator==(const Ifac& o) const { return network == o.network && passphrase == o.passphrase; }
+    bool operator!=(const Ifac& o) const { return !(*this == o); }
+};
+
 struct Settings {
     // Mesh
     std::string display_name = "Bothy";
@@ -167,10 +186,27 @@ struct Settings {
     // lower it here. Frequency, bandwidth, SF and CR are the network's and are not editable (D9/D16).
     int8_t lora_tx_power_dbm = 22;
 
-    // Mobile network
-    bool modem_power = true;  // kill switch (docs/13 §9)
+    // Reticulum
+    uint16_t announce_min = 30;  // automatic announces: 0 = off, else 30..360 minutes (core AnnounceInterval.h)
+    bool propagation = true;     // use a propagation node (automatic choice) for sync and offline delivery
+
+    // LTE interface (D24, D25)
+    bool modem_power = true;  // kill switch (docs/13 §9); also ends 112 and Reticulum over LTE
+    LteData lte_data = LteData::OnDemand;
+    uint16_t lte_sync_min = 0;  // On demand: a timed session (announce + sync) every N minutes, 0 = none
+    std::string hub_host;       // Reticulum transport node reached over TCP; empty = no TCP interface
+    uint16_t hub_port = 4242;   // RNS TCPServerInterface's usual port
+
+    // Advanced network policy (D8): defaults until the owner's network answers
+    Ifac lora_ifac, hub_ifac;
+    bool stamps_enforced = false;    // drop announces / path requests without a valid RNS 1.6 stamp
+    bool ratchets_enforced = false;  // refuse opportunistic LXMF not encrypted to a ratchet
 
     // Privacy
+    // Radio silence (D25): one switch that stops every transmission (LoRa RX only, LTE data off) without touching the
+    // interface settings; the modem stays registered for 112. Backends apply lora_tx && !radio_silence and
+    // radio_silence ? Off : lte_data.
+    bool radio_silence = false;
     bool mic = true;  // ES8311 mic path (voice notes, D21); the call mic is wired to the modem
     LockPreview lock_preview = LockPreview::Count;
     bool banners = false;  // pop-up banner for new messages; off = a buzz only (less distraction)
@@ -181,6 +217,10 @@ struct Settings {
     // Display
     uint8_t frontlight = 0;  // 0..3
     bool kbd_backlight = false;
+
+    // What is in effect once radio silence is applied.
+    bool loraTransmits() const { return lora_tx && !radio_silence; }
+    LteData lteData() const { return radio_silence ? LteData::Off : lte_data; }
 };
 
 // ---------------------------------------------------------------- the whole thing
@@ -189,6 +229,7 @@ struct Settings {
 // frozen behind a flag that is off, and only 112 stays callable.
 struct Features {
     bool cellular = false;  // cellular voice calls and SMS
+    bool lora_rx_only = true;  // LoRa "RX only" exists below the UI (not in the firmware's core yet)
 };
 
 struct Model {
@@ -213,6 +254,8 @@ struct Model {
             if (c.id == id) return &c;
         return nullptr;
     }
+    // LoRa transmits unless RX only (or radio silence) is set and the backend can do it.
+    bool loraTransmits() const { return !features.lora_rx_only || settings.loraTransmits(); }
     uint32_t unreadTotal() const {
         uint32_t n = 0;
         for (const auto& c : conversations) n += c.unread;

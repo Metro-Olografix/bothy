@@ -12,6 +12,7 @@
 #include <string>
 
 #include "Backend.h"
+#include "net/DataPolicy.h"
 #include "voice/MemoUi.h"
 
 namespace bothy::fw {
@@ -50,6 +51,9 @@ public:
     void alert(ui::Alert a) override;
     void setFrontlight(uint8_t level) override;
 
+    // Console `lte up` / `lte down`: hold the data link up until released (D25 DataPolicy Manual).
+    void consoleData(bool up);
+
 private:
     model::Conversation* find(uint32_t conv);
     model::Conversation& lxmfConversation(const std::string& hex, const std::string& title);
@@ -59,6 +63,7 @@ private:
     void pollPhone(model::Model& m, std::vector<ui::Change>& out);
     void pollBattery(model::Model& m, uint32_t now_ms, std::vector<ui::Change>& out);
     void pollMemo(model::Model& m, std::vector<ui::Change>& out);
+    void pollData(model::Model& m, uint32_t now_ms, std::vector<ui::Change>& out);
     void loadSettings(model::Model& m);
     bool memoOffers(handheld::memo::Ui::Choice c) const;
     model::Conversation& smsConversation(const std::string& number);
@@ -92,6 +97,10 @@ private:
     bool applied_modem_power_ = true;
     uint32_t next_contact_id_ = 1;
     uint32_t battery_at_ = 0;  // the current call started as an incoming one (for the call log)
+    // D25: LTE data on demand.
+    net::DataPolicy data_;
+    uint16_t sync_min_ = 0;
+    uint8_t sync_status_ = 0;  // last propagation SyncStatus seen
 };
 
 }  // namespace bothy::fw

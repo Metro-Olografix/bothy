@@ -98,6 +98,7 @@ int RustInterfacePump::attachTcp(TCPClientInterface* tcp) {
     uint8_t id = TCP_IFACE_BASE + (uint8_t)_tcpCount;
     invalidateInterface(id);
     _tcp[_tcpCount++] = tcp;
+    tcp->setInterfaceId(id);  // Bothy (D8): IFAC hooks are per interface id
     _driverGenerations[id] = tcp->generation();
     tcp->setRawSink([this, id](const uint8_t* data, size_t len) {
         ingest(data, len, id);

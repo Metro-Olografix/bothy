@@ -39,6 +39,13 @@ public:
     // Reconnect attempts run only while this returns true (default: always). Bothy: the LTE PPP link is up.
     using LinkUp = bool (*)();
     static void setLinkUp(LinkUp f) { _linkUp = f; }
+    // Bothy (D25): point the interface at another hub without destroying it (the pump keeps its slot). Returns false
+    // while the connect helper task still owns the socket; call again later. The caller then drops the slot's
+    // routes (RustInterfacePump::replaceTcp) and calls start().
+    bool retarget(const char* host, uint16_t port);
+    // Bothy (D8): the pump's interface id, passed to the IFAC hooks (transport/Ifac.h).
+    void setInterfaceId(uint8_t id) { _ifaceId = id; }
+    bool valid() const { return _valid; }
 
 private:
     bool send_outgoing(const uint8_t* data, size_t len);
@@ -73,12 +80,19 @@ private:
     unsigned long _lastRxTime = 0;
     // The Rust pump accepts a 500-byte RNS frame. Each connection owns its
     // partial frame; only synchronous TX scratch is shared by the protocol owner.
-    static constexpr size_t RX_BUFFER_SIZE = 500;
-    static constexpr size_t WRAP_BUFFER_SIZE = RX_BUFFER_SIZE + 16;
-    static constexpr size_t TX_BUFFER_SIZE = WRAP_BUFFER_SIZE * 2 + 2;
+    // Bothy (D8): frames on the wire may carry an IFAC tag of up to 16 bytes on top.
+    static constexpr size_t CLEAR_MTU = 500;
+    static constexpr size_t IFAC_MAX = 16;
+    static constexpr size_t RX_BUFFER_SIZE = CLEAR_MTU + IFAC_MAX;
+    static constexpr size_t WRAP_BUFFER_SIZE = CLEAR_MTU + 16;
+    static constexpr size_t WIRE_MAX = WRAP_BUFFER_SIZE + IFAC_MAX;
+    static constexpr size_t TX_BUFFER_SIZE = WIRE_MAX * 2 + 2;
     uint8_t _rxBuffer[RX_BUFFER_SIZE] = {};
     static uint8_t _txBuffer[TX_BUFFER_SIZE];
     static uint8_t _wrapBuffer[WRAP_BUFFER_SIZE];
+    static uint8_t _ifacBuffer[WIRE_MAX];   // masked TX frame
+    static uint8_t _clearBuffer[CLEAR_MTU]; // unmasked RX frame
+    uint8_t _ifaceId = 1;
 
     // Exponential reconnect backoff: 1s → ×2 (+0-20% jitter) → 1min cap
     unsigned long _reconnectBackoff = 1000;

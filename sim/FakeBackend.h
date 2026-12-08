@@ -1,7 +1,8 @@
 // FakeBackend — stands in for the modem task, the Reticulum/LXMF core, the voice-note pipeline and the power manager,
 // so every screen in src/ui can be exercised on the desktop. It simulates only features that are implemented below
-// the UI (docs/10); deferred scope (LTE data, Wi-Fi, gateway) and features with nothing behind them (notes, GNSS) are
-// not simulated.
+// the UI (docs/10); deferred scope (Wi-Fi, gateway) and features with nothing behind them (notes, GNSS) are not
+// simulated. The LTE data link follows the firmware's on-demand rules (src/net/DataPolicy.h, D25): a message LoRa
+// cannot send (LoRa down or RX only) brings LTE up after the grace period and leaves over the simulated hub.
 //
 // Behaviour is scripted and deterministic (no randomness), with timings that only aim to feel plausible. Nothing
 // here is a measurement; see docs/09 for what still has to be verified on hardware.
@@ -15,6 +16,7 @@
 #include <vector>
 
 #include "Backend.h"
+#include "net/DataPolicy.h"
 
 class FakeBackend final : public bothy::ui::Backend {
 public:
@@ -79,6 +81,9 @@ private:
     std::string nameForNumber(const std::string& number) const;
     void endCall(bool missed);
     void modemOn();
+    void pollData(uint32_t now_ms);
+    void dataDown();
+    void flushQueued();
 
     Config cfg_;
     Boot boot_;
@@ -102,4 +107,6 @@ private:
     bool started_ = false;
     uint32_t memo_started_ms_ = 0;
     uint32_t memo_gen_ = 0;  // invalidates timers of a take or playback that already ended
+    bothy::net::DataPolicy data_;
+    uint32_t data_gen_ = 0;  // invalidates link timers after a down
 };

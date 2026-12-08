@@ -1,4 +1,5 @@
 #include "LoRaInterface.h"
+#include "Ifac.h"
 #include "runtime/ResourceBudget.h"
 #include "config/BoardConfig.h"
 #include <Arduino.h>
@@ -208,6 +209,21 @@ handheld::TxOffer LoRaInterface::send_outgoing(const uint8_t* rawData, size_t ra
     return TxOffer::Started;
 }
 
+void LoRaInterface::deliver(const uint8_t* frame, size_t len) {
+    if (!_rawSink) return;
+    if (!handheld::ifac::hooks.unmask) {
+        if (len <= RETICULUM_MTU) _rawSink(frame, len);
+        return;
+    }
+    static uint8_t clear[RETICULUM_MTU];  // device-service task only
+    size_t n = 0;
+    if (!handheld::ifac::hooks.unmask(0, frame, len, clear, sizeof clear, &n) || n == 0) {
+        Serial.printf("[LORA_IF] RX %d bytes dropped: IFAC mismatch\n", (int)len);
+        return;
+    }
+    _rawSink(clear, n);
+}
+
 bool LoRaInterface::pacingReady() const {
     return !_pacingActive || (int32_t)((uint32_t)millis() - _nextTxMs) >= 0;
 }
@@ -250,7 +266,17 @@ bool LoRaInterface::transmitNow(const uint8_t* data, size_t len) {
     refreshRadioTiming();
     // Copy before touching the radio; split frame two never allocates or depends
     // on a queue slot that can be compacted during the active burst.
-    memcpy(_txData.data(), data, len);
+    // Bothy (D8): the IFAC hook writes the masked frame (clear packet + tag) instead of a plain copy.
+    if (handheld::ifac::hooks.mask) {
+        size_t masked = 0;
+        if (!handheld::ifac::hooks.mask(0, data, len, _txData.data(), _txData.size(), &masked) || masked == 0) {
+            Serial.printf("[LORA_IF] TX DROPPED: IFAC mask failed (%d bytes)\n", (int)len);
+            return false;
+        }
+        len = masked;
+    } else {
+        memcpy(_txData.data(), data, len);
+    }
     _txLength = len;
     uint8_t header = (uint8_t)(random(256)) & RNODE_NIBBLE_SEQ;
     bool needsSplit = (len > RNODE_SINGLE_MTU);
@@ -450,8 +476,8 @@ void LoRaInterface::loop() {
             Serial.printf("[LORA_IF] RX SPLIT reassembled: %d bytes total\n", (int)totalSize);
 
             // RX-side MTU cap (mirrors the TX-side check): two adversarial 255-byte
-            // frames can reassemble past the Reticulum MTU — drop, don't hand up.
-            if (totalSize > RETICULUM_MTU) {
+            // frames can reassemble past the on-air MTU — drop, don't hand up.
+            if (totalSize > ON_AIR_MTU) {
                 Serial.printf("[LORA_IF] RX SPLIT over MTU (%d) — dropped\n", (int)totalSize);
                 _splitRxLength = 0;
                 if (!drainTx() && !_txPending) _radio->receive();
@@ -459,9 +485,7 @@ void LoRaInterface::loop() {
             }
             memcpy(_splitRxBuffer.data() + _splitRxLength, raw + RNODE_HEADER_L, payloadSize);
 
-            if (_rawSink) {
-                _rawSink(_splitRxBuffer.data(), totalSize);
-            }
+            deliver(_splitRxBuffer.data(), totalSize);
             _splitRxLength = 0;
 
             // Drain any TX that was deferred during split RX hold
@@ -494,9 +518,7 @@ void LoRaInterface::loop() {
                   packetSize, header, payloadSize, payloadSize > 0 ? raw[RNODE_HEADER_L] : 0,
                   payloadSize > 1 ? unsigned(raw[RNODE_HEADER_L + 1]) : 0u, _lastRxRssi, _lastRxSnr);
 
-    if (_rawSink) {
-        _rawSink(raw + RNODE_HEADER_L, payloadSize);
-    }
+    deliver(raw + RNODE_HEADER_L, payloadSize);
 
     if (!_txPending) {
         _radio->receive();

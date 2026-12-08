@@ -20,6 +20,7 @@
 #include <esp_psram.h>
 #include <Wire.h>
 #include <cmath>
+#include <cstdio>
 #include <cstring>
 #include <deque>
 #include <lvgl.h>
@@ -258,13 +259,26 @@ void pollConsole() {
             line[len] = 0;
             if (!len) {
             } else if (!std::strcmp(line, "lte up")) {
-                bothy::fw::phone::dataUp();
+                backend.consoleData(true);  // held up until "lte down" (D25 on-demand policy)
             } else if (!std::strcmp(line, "apn")) {
                 bothy::fw::phone::pdp("");
             } else if (!std::strncmp(line, "apn ", 4)) {
                 if (!bothy::fw::phone::pdp(line + 4)) Serial.println("[lte] invalid APN or modem busy");
             } else if (!std::strcmp(line, "lte down")) {
-                bothy::fw::phone::dataDown();
+                backend.consoleData(false);
+            } else if (!std::strncmp(line, "hub ", 4)) {
+                // Same path as Settings > Interfaces > LTE > Hub: saved and applied live (D25).
+                char host[128];
+                unsigned port = 0;
+                if (std::sscanf(line + 4, "%127s %u", host, &port) != 2 || !port || port > 65535) {
+                    Serial.println("[lte] usage: hub <host> <port>");
+                } else {
+                    auto& st = bothy::ui::shell::model().settings;
+                    st.hub_host = host;
+                    st.hub_port = uint16_t(port);
+                    bothy::ui::shell::settingsChanged();
+                    Serial.println("[lte] hub saved, applied live");
+                }
             } else if (!std::strncmp(line, "memo ", 5) && std::strlen(line) == 5 + 32) {
                 backend.startMemo(backend.openConversation(bothy::model::Kind::Lxmf, line + 5, ""));
             } else if (!std::strcmp(line, "inbox")) {

@@ -6,8 +6,10 @@
 #include <cstdio>
 
 #include "Text.h"
+#include "app/DataLink.h"
 #include "app/Mesh.h"
 #include "app/Telephony.h"
+#include "config/AnnounceInterval.h"
 #include "config/BoardConfig.h"
 #include "hal/ClockConfidence.h"
 #include "hal/FuelGauge.h"
@@ -99,6 +101,19 @@ void FirmwareBackend::pollMesh(model::Model& m, std::vector<ui::Change>& out) {
     }
     if (st.paths != paths_) {
         paths_ = m.mesh.paths = st.paths;
+        mesh_changed = true;
+    }
+    // Propagation node in use and the last sync result (core SyncView).
+    if (uint8_t(st.propagation.status) != sync_status_) {
+        using handheld::propagation::SyncStatus;
+        sync_status_ = uint8_t(st.propagation.status);
+        std::string label = handheld::propagation::syncLabel(st.propagation.status);
+        for (auto& ch : label) ch = char(tolower(uint8_t(ch)));
+        m.mesh.sync_state = st.propagation.status == SyncStatus::Off ? "" : label;
+        if (st.propagation.status == SyncStatus::Complete) m.mesh.last_sync = now();
+        bool any = false;
+        for (uint8_t b : st.propagation.node) any |= b != 0;
+        if (any) m.mesh.propagation_node = nodeName(c, peerHex(st.propagation.node));
         mesh_changed = true;
     }
     if (c.nodes.revision() != node_revision_) {
@@ -384,6 +399,7 @@ void FirmwareBackend::pollPhone(model::Model& m, std::vector<ui::Change>& out) {
 void FirmwareBackend::load(model::Model& m) {
     model_ = &m;
     m.features.cellular = BOTHY_CELLULAR;
+    m.features.lora_rx_only = false;  // TODO(core): LoRa RX-only has no equivalent in the runtime yet
     m.status.storage_ok = false;          // set from the mesh service status (SD card)
     m.status.lora_ok = false;             // set from the mesh service status (M1)
     m.status.modem = model::ModemState::Off;  // modem task comes in M3
@@ -505,9 +521,55 @@ void FirmwareBackend::pollMemo(model::Model& m, std::vector<ui::Change>& out) {
     }
 }
 
+// D25: bring the LTE data link up and down by net::DataPolicy, and mirror link and hub state into the model.
+void FirmwareBackend::pollData(model::Model& m, uint32_t now_ms, std::vector<ui::Change>& out) {
+    const auto& set = m.settings;
+    if (set.lte_sync_min != sync_min_) {
+        sync_min_ = set.lte_sync_min;
+        data_.setInterval(sync_min_, now_ms);
+    }
+    net::DataInputs in;
+    in.mode = net::DataMode(uint8_t(set.lteData()));
+    in.registered = m.status.modem == model::ModemState::Idle;
+    in.link = net::LinkState(uint8_t(datalink::state()));
+    in.hub_set = mesh::running() && mesh::hubConfigured();
+    if (mesh::running()) {
+        const auto& st = mesh::client().status();
+        in.queued = st.queued > 0 ? uint32_t(st.queued) : 0;
+        in.sync_busy = st.propagation.busy;
+    }
+    switch (data_.step(in, now_ms)) {
+        case net::DataPolicy::Action::Up:
+            Serial.println("[lte] data link up (on demand policy)");
+            phone::dataUp();
+            break;
+        case net::DataPolicy::Action::Down:
+            Serial.println("[lte] data link down (on demand policy)");
+            phone::dataDown();
+            break;
+        case net::DataPolicy::Action::None: break;
+    }
+    const auto link = model::DataLink(uint8_t(datalink::state()));
+    const bool hub = mesh::running() && mesh::hubConnected();
+    if (link != m.status.data || hub != m.status.hub_up) {
+        if (hub && !m.status.hub_up && data_.takeSyncOnConnect() && mesh::running() && set.propagation)
+            mesh::client().action(handheld::Operation::PropagationSync);  // a Sync or the timer asked for it
+        m.status.data = link;
+        m.status.hub_up = hub;
+        out.push_back({ui::Change::Status});
+    }
+}
+
+void FirmwareBackend::consoleData(bool up) {
+    if (up) data_.request(net::DataPolicy::Reason::Manual, millis());
+    else data_.release();
+    Serial.printf("[lte] console: data link %s\n", up ? "held up" : "released");
+}
+
 void FirmwareBackend::poll(model::Model& m, uint32_t now_ms, std::vector<ui::Change>& out) {
     pollBattery(m, now_ms, out);
     if (phone::running()) pollPhone(m, out);
+    if (phone::running()) pollData(m, now_ms, out);
     if (!mesh::running()) return;
     pollMesh(m, out);
     pollConversationList(m, out);
@@ -581,6 +643,7 @@ void FirmwareBackend::sendMessage(uint32_t id, const std::string& text) {
     msg.time = now();
     msg.state = model::Delivery::Queued;
     conv->messages.push_back(std::move(msg));
+    data_.request(net::DataPolicy::Reason::Send, millis());  // LTE if LoRa has not sent it within the grace period
     mesh::client().action(handheld::Operation::Send, conv->address, text, 0, [](const handheld::Result& r) {
         Serial.printf("[lxmf] send: outcome %d\n", int(r.outcome));  // never the text (CLAUDE.md)
     });
@@ -670,6 +733,8 @@ void FirmwareBackend::announce() {
 }
 void FirmwareBackend::syncPropagation() {
     if (!mesh::running()) return stub("rns", "syncPropagation");
+    if (model_ && model_->settings.lteData() != model::LteData::Off)
+        data_.request(net::DataPolicy::Reason::Sync, millis());  // and again once the hub is connected
     mesh::client().action(handheld::Operation::PropagationSync);
 }
 
@@ -697,13 +762,27 @@ void FirmwareBackend::loadSettings(model::Model& m) {
         st.frontlight = p.getUChar("front", st.frontlight);
         st.kbd_backlight = p.getBool("kbdlight", st.kbd_backlight);
         st.mic = p.getBool("mic", st.mic);
+        st.radio_silence = p.getBool("silence", st.radio_silence);
+        st.lte_data = model::LteData(p.getUChar("ltedata", uint8_t(st.lte_data)) % 3);
+        st.lte_sync_min = p.getUShort("ltesync", st.lte_sync_min);
         p.end();
     }
+    const auto ns = mesh::netSettings();
+    m.settings.hub_host = ns.hub_host;
+    if (ns.hub_port) m.settings.hub_port = ns.hub_port;
+    m.settings.lora_ifac = {ns.lora_ifac_name, ns.lora_ifac_pass};
+    m.settings.hub_ifac = {ns.hub_ifac_name, ns.hub_ifac_pass};
+    m.settings.stamps_enforced = ns.stamps_enforced;
+    m.settings.ratchets_enforced = ns.ratchets_enforced;
     if (mesh::running()) {
         const auto& u = mesh::client().config.settings();
         if (u.displayName.length()) m.settings.display_name = u.displayName.c_str();
         m.settings.lora_tx_power_dbm = u.loraTxPower;
+        m.settings.announce_min = u.announceInterval;
+        m.settings.propagation = u.propagation.enabled;
     }
+    data_.setInterval(m.settings.lte_sync_min, millis());
+    sync_min_ = m.settings.lte_sync_min;
     setFrontlight(m.settings.frontlight);
     keyboardLight(m.settings.kbd_backlight);
 }
@@ -717,11 +796,25 @@ void FirmwareBackend::saveSettings(const model::Settings& s) {
         p.putUChar("front", s.frontlight);
         p.putBool("kbdlight", s.kbd_backlight);
         p.putBool("mic", s.mic);
+        p.putBool("silence", s.radio_silence);
+        p.putUChar("ltedata", uint8_t(s.lte_data));
+        p.putUShort("ltesync", s.lte_sync_min);
         p.end();
     }
     setFrontlight(s.frontlight);
     keyboardLight(s.kbd_backlight);
-    if (!s.lora_tx) stub("cfg", "lora_tx off (RX-only mode is not in the core yet)");
+    if (!s.lora_tx || s.radio_silence) stub("cfg", "LoRa RX only (radio silence) is not in the core yet");
+    // Hub, access codes, stamps and ratchets (D8, D25): app/Mesh applies them live.
+    mesh::NetSettings ns;
+    ns.hub_host = s.hub_host;
+    ns.hub_port = s.hub_host.empty() ? 0 : s.hub_port;
+    ns.lora_ifac_name = s.lora_ifac.network;
+    ns.lora_ifac_pass = s.lora_ifac.passphrase;
+    ns.hub_ifac_name = s.hub_ifac.network;
+    ns.hub_ifac_pass = s.hub_ifac.passphrase;
+    ns.stamps_enforced = s.stamps_enforced;
+    ns.ratchets_enforced = s.ratchets_enforced;
+    if (mesh::running() && ns != mesh::netSettings()) mesh::setNetSettings(ns);
     if (phone::running() && model_ && s.modem_power != applied_modem_power_) {
         applied_modem_power_ = s.modem_power;
         phone::setPower(s.modem_power);  // kill switch (docs/13 §9)
@@ -731,10 +824,15 @@ void FirmwareBackend::saveSettings(const model::Settings& s) {
     auto& c = mesh::client();
     auto& u = c.config.settings();
     const String name = s.display_name.c_str();
-    const bool changed = u.displayName != name || u.loraTxPower != s.lora_tx_power_dbm;
+    const uint16_t announce = handheld::announce::normalizeMinutes(s.announce_min);
+    const bool changed = u.displayName != name || u.loraTxPower != s.lora_tx_power_dbm ||
+                         u.announceInterval != announce || u.propagation.enabled != s.propagation;
     if (!changed) return;
     u.displayName = name;
     u.loraTxPower = s.lora_tx_power_dbm;
+    u.announceInterval = announce;
+    u.propagation.enabled = s.propagation;
+    u.propagation.selection = handheld::propagation::Selection::Auto;
     c.applySettings([](const handheld::Result& r) {
         Serial.printf("[cfg] settings applied: outcome %d\n", int(r.outcome));
     });

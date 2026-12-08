@@ -1,4 +1,5 @@
-// Mesh: the Reticulum node — identity, interfaces, propagation node, announces heard on LoRa.
+// Mesh: the Reticulum node live — identity, interface state, propagation node, heard nodes. Configuration lives in
+// Settings (Interfaces, Reticulum).
 #include <algorithm>
 #include <cstdio>
 
@@ -48,7 +49,7 @@ private:
         const int64_t now = shell::now();
         w::header(pg, "Mesh", "Announce", [] {
             shell::backend().announce();
-            shell::toast("Announce sent", "Your node announced itself on LoRa");
+            shell::toast("Announce sent", "On every interface that is up");
         });
         body_ = w::scrollBody(pg);
 
@@ -56,16 +57,29 @@ private:
         w::row(body_, m.settings.display_name, "LXMF " + m.mesh.identity_hash, "", {});
         w::row(body_, "Last announce", "", text::ago(m.mesh.last_announce, now), {});
 
+        // Live state only; the configuration is in Settings > Interfaces.
         w::section(body_, "Interfaces");
-        const char* lora = !m.status.lora_ok ? "down" : m.settings.lora_tx ? "RX/TX" : "RX only";
+        const char* lora = !m.status.lora_ok ? "down" : m.loraTransmits() ? "RX/TX" : "RX only";
         w::row(body_, "LoRa", m.mesh.lora_summary, lora, {});
+        const Settings& set = m.settings;
+        std::string lte;
+        if (set.hub_host.empty()) lte = "no hub";
+        else if (!set.modem_power || m.status.modem == ModemState::Off) lte = "modem off";
+        else if (set.lteData() == LteData::Off) lte = set.radio_silence ? "silenced" : "data off";
+        else if (m.status.hub_up) lte = "connected";
+        else if (m.status.data == DataLink::Up || m.status.data == DataLink::Starting) lte = "connecting";
+        else lte = set.lteData() == LteData::OnDemand ? "on demand" : "down";
+        w::row(body_, "LTE hub", set.hub_host.empty() ? "Settings > Interfaces > LTE" : set.hub_host, lte, {});
 
         w::section(body_, "Propagation node");
-        w::row(body_, m.mesh.propagation_node.empty() ? "none selected" : m.mesh.propagation_node,
-               "last sync " + text::ago(m.mesh.last_sync, now), "Sync", [] {
-                   shell::backend().syncPropagation();
-                   shell::toast("Propagation node", "Asking for stored messages");
-               });
+        if (!m.settings.propagation) {
+            w::row(body_, "off", "Settings > Reticulum", "", {});
+        } else {
+            std::string sub = "last sync " + text::ago(m.mesh.last_sync, now);
+            if (!m.mesh.sync_state.empty()) sub += " · " + m.mesh.sync_state;
+            w::row(body_, m.mesh.propagation_node.empty() ? "none heard yet" : m.mesh.propagation_node, sub, "Sync",
+                   [] { shell::sync(); });
+        }
 
         w::section(body_, "Network");
         w::row(body_, "Heard nodes", "", std::to_string(m.mesh.announces.size()), [this] { push(kHeard); });
