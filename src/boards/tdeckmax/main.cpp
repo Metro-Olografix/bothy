@@ -335,6 +335,7 @@ void pollConsole() {
 }
 
 void requestFullRefresh() { panel.requestFull(millis()); }
+void typing(bool word_end) { panel.typing(word_end, millis()); }
 
 void startUi() {
     lv_init();
@@ -377,6 +378,7 @@ void startUi() {
 
     bothy::ui::shell::Hooks hooks;
     hooks.request_full_refresh = requestFullRefresh;
+    hooks.typing = typing;
     bothy::ui::shell::Options so;
     // D13: no boot passphrase and no lock with real effect until phase C, so the device starts unlocked.
     so.start_locked = false;
@@ -398,8 +400,36 @@ void setup() {
     startUi();
 }
 
+// The two side buttons are RST (hardware reset, not readable) and BOOT (GPIO0, docs/01 "BOOT button GPIO0";
+// TDeckMaxBoard.h BOARD_BOOT_PIN 0), found 2026-12-08. After boot GPIO0 is an ordinary input with the button to
+// ground: a short press scrolls the page down, a hold of 600 ms scrolls it up (touch drags are slow on e-paper).
+void pollBootButton(uint32_t now) {
+    static bool init = false, down = false, longDone = false;
+    static uint32_t since = 0, lastChange = 0;
+    if (!init) {
+        pinMode(0, INPUT_PULLUP);
+        init = true;
+    }
+    const bool pressed = digitalRead(0) == LOW;
+    if (pressed != down && now - lastChange >= 30) {  // 30 ms debounce
+        lastChange = now;
+        down = pressed;
+        if (pressed) {
+            since = now;
+            longDone = false;
+        } else if (!longDone && bothy::ui::shell::running()) {
+            bothy::ui::shell::scrollPage(+1);
+        }
+    }
+    if (down && !longDone && now - since >= 600) {
+        longDone = true;
+        if (bothy::ui::shell::running()) bothy::ui::shell::scrollPage(-1);
+    }
+}
+
 void loop() {
     const uint32_t now = millis();
+    pollBootButton(now);
     pollConsole();
     bothy::fw::mesh::loop();
     pollKeyboard();

@@ -351,6 +351,8 @@ void runEvent(const TimedEvent& e) {
         if (uint32_t k = keyByName(e.arg)) sendKey(k);
     } else if (e.name == "touch") {
         shell::touchKey(e.arg == "left" ? TouchKey::Left : e.arg == "center" ? TouchKey::Center : TouchKey::Right);
+    } else if (e.name == "scroll") {  // the device's BOOT button: scroll=down (short press) / scroll=up (hold)
+        bothy::ui::shell::scrollPage(e.arg == "up" ? -1 : +1);
     } else if (e.name == "lock") {
         shell::lock();
     } else if (e.name == "open") {
@@ -361,6 +363,7 @@ void runEvent(const TimedEvent& e) {
 }
 
 void requestFullRefresh() { g.panel->requestFull(g.now); }
+void typing(bool word_end) { g.panel->typing(word_end, g.now); }
 
 // ---- output ----
 
@@ -494,6 +497,7 @@ int main(int argc, char** argv) {
         g.backend = std::make_unique<FakeBackend>(cfg, b);
         bothy::ui::shell::Hooks hooks;
         hooks.request_full_refresh = requestFullRefresh;
+        hooks.typing = typing;
         bothy::ui::shell::Options so;
         so.start_locked = g.opt.start_locked && !g.opt.no_lock;
         so.auto_lock = !g.opt.no_lock;
@@ -570,6 +574,8 @@ int main(int argc, char** argv) {
                         else if (k == SDLK_F2) bothy::ui::shell::touchKey(TouchKey::Center);
                         else if (k == SDLK_F3) bothy::ui::shell::touchKey(TouchKey::Right);
                         else if (k == SDLK_F9) bothy::ui::shell::lock();
+                        else if (k == SDLK_PAGEDOWN) bothy::ui::shell::scrollPage(+1);  // BOOT button, short
+                        else if (k == SDLK_PAGEUP) bothy::ui::shell::scrollPage(-1);    // BOOT button, held
                         else if (k == SDLK_F5) {
                             bothy::ui::shell::stop();
                             g.backend.reset();

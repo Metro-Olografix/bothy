@@ -63,9 +63,11 @@ for the area you are touching. Upstream code and datasheets are fetched with `sc
 - **Modem policy during testing** (D14, D15, D17): no SIM PIN; never write `AT+CNMP` (automatic mode stays); store each
   SMS on SD, then delete it from the SIM; clock from network time, replaced by GNSS time when there is a fix.
 - **E-paper** GDEQ031T10 (UC8253) via GxEPD2: measured 705 ms partial / 1207 ms full (2026-12-08). Batch updates; never
-  refresh per keystroke. Front light PWM GPIO41, keyboard backlight PWM GPIO42.
+  refresh per keystroke: while typing the panel refreshes a word at a time (`EpdRefreshPolicy::typing`). Front light PWM GPIO41, keyboard backlight PWM GPIO42.
 - Touch is the **CST66xx** family (CST3530; I2C 0x1A, INT 12; identified 2026-12-08, `hal/Touch`); charger may be
   **SY6970 (0x6A) or BQ25896 (0x6B)** (this unit: SY6970). Haptics: DRV2605L (0x5A, P05).
+- The two side buttons are RST (hardware reset) and BOOT (GPIO0): BOOT scrolls pages (short = down, hold = up).
+  There are no volume keys.
 - Wake GPIOs (all RTC-capable): LoRa DIO1 5, modem RI 7, keyboard INT 15, touch INT 12, IMU INT 21, BOOT 0.
 - SIM (nano, inferred) shares a tray with the microSD → handle SD removal gracefully.
 

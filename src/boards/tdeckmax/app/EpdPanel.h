@@ -24,6 +24,7 @@ public:
     // the bounding box of the pixels that differ from the previous frame; the first frame counts as all changed.
     void setFrame(const uint8_t* ink, uint32_t now_ms);
     void requestFull(uint32_t now_ms) { policy_.requestFull(now_ms); }
+    void typing(bool word_end, uint32_t now_ms) { policy_.typing(now_ms, word_end); }
     void tick(uint32_t now_ms);
 
     const epd::EpdRefreshPolicy& policy() const { return policy_; }

@@ -1,5 +1,6 @@
 #include "Shell.h"
 
+#include <algorithm>
 #include <cctype>
 #include <cstdio>
 #include <ctime>
@@ -176,7 +177,6 @@ void updateBar() {
     }
     lv_obj_clear_flag(s.bar, LV_OBJ_FLAG_HIDDEN);
     const Status& st = s.m.status;
-    const Settings& set = s.m.settings;
     lv_label_set_text(s.bar_time, clockText().c_str());
 
     std::string r;
@@ -875,6 +875,13 @@ void tick(uint32_t now_ms) {
 bool key(uint32_t k) {
     if (!s.running) return false;
     activity();
+    // Refresh a word at a time while typing (CLAUDE.md: never per keystroke).
+    if (s.hooks.typing) {
+        lv_obj_t* f = w::focused();
+        const bool text = (k >= 0x20 && k < 0x7F) || k == LV_KEY_BACKSPACE || k == LV_KEY_ENTER;
+        if (f && text && lv_obj_check_type(f, &lv_textarea_class))
+            s.hooks.typing(k == ' ' || k == LV_KEY_ENTER || (k < 0x7F && std::ispunct(int(k))));
+    }
     if (w::modalOpen()) {
         if (k == LV_KEY_ESC) {
             w::closeModal();
@@ -1058,6 +1065,40 @@ void openConversation(uint32_t conv) {
     if (App* a = findApp("messages")) {
         a->openItem(conv);
         openApp("messages");
+    }
+}
+
+namespace {
+// The tallest scrollable object under `o` that has something to scroll: the page body, a thread, the app list.
+lv_obj_t* findScroller(lv_obj_t* o, lv_obj_t* best = nullptr) {
+    if (!o || lv_obj_has_flag(o, LV_OBJ_FLAG_HIDDEN)) return best;
+    if (lv_obj_has_flag(o, LV_OBJ_FLAG_SCROLLABLE) &&
+        (lv_obj_get_scroll_top(o) > 0 || lv_obj_get_scroll_bottom(o) > 0) &&
+        (!best || lv_obj_get_height(o) > lv_obj_get_height(best)))
+        best = o;
+    const uint32_t n = lv_obj_get_child_cnt(o);
+    for (uint32_t i = 0; i < n; ++i) best = findScroller(lv_obj_get_child(o, i), best);
+    return best;
+}
+}  // namespace
+
+void scrollPage(int dir) {
+    if (!s.running || dir == 0) return;
+    activity();
+    if (w::modalOpen()) return;
+    lv_obj_t* sc = findScroller(lv_scr_act());
+    if (!sc) return;
+    const lv_coord_t step = lv_obj_get_height(sc) * 4 / 5;  // keep a line of context between pages
+    // lv_obj_scroll_by: a negative y moves the content up, i.e. shows what is further down.
+    const lv_coord_t room = dir > 0 ? lv_obj_get_scroll_bottom(sc) : lv_obj_get_scroll_top(sc);
+    const lv_coord_t d = std::min<lv_coord_t>(step, room);
+    if (d > 0) lv_obj_scroll_by(sc, 0, dir > 0 ? -d : d, LV_ANIM_OFF);
+}
+
+void openContact(uint32_t contact) {
+    if (App* a = findApp("contacts")) {
+        a->openItem(contact);
+        openApp("contacts");
     }
 }
 

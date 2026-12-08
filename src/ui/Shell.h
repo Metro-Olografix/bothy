@@ -18,6 +18,9 @@ struct Hooks {
     // Ask the panel driver for a full refresh (clears ghosting). Used before showing the lock screen so the
     // previous content does not stay visible as a ghost (docs/13 §10, e-paper hygiene).
     void (*request_full_refresh)() = nullptr;
+    // A key is about to go into a focused text field: the panel holds the refresh until the word ends
+    // (EpdRefreshPolicy::typing). word_end = space, punctuation or Enter.
+    void (*typing)(bool word_end) = nullptr;
 };
 
 struct Options {
@@ -44,6 +47,9 @@ constexpr uint32_t kKeyMic = 0xE000;
 enum class TouchKey : uint8_t { Left, Center, Right };
 void touchKey(TouchKey k);
 void activity();  // any touch: resets the auto-lock timer
+// Scroll the page on screen by about one screenful: dir > 0 = down (further into the list), dir < 0 = up. Used by
+// the BOOT button on the device (touch drags are slow on e-paper) and PageDown/PageUp in the simulator.
+void scrollPage(int dir);
 
 // ---- for apps
 model::Model& model();
@@ -56,6 +62,7 @@ void home();
 void back();
 void lock();
 void openConversation(uint32_t conv);
+void openContact(uint32_t contact);
 void compose(model::Kind kind, const std::string& address, const std::string& title);
 void dial(const std::string& number);
 void toast(const std::string& title, const std::string& text);

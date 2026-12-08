@@ -26,6 +26,7 @@ public:
     // New LVGL frame (1 byte per pixel, 1 = ink). Diffs against the previous frame and feeds the policy.
     void setFrame(const std::vector<uint8_t>& ink, uint32_t now);
     void requestFull(uint32_t now) { policy_.requestFull(now); }
+    void typing(bool word_end, uint32_t now) { policy_.typing(now, word_end); }
     void tick(uint32_t now);
 
     bool busy() const { return active_.kind != bothy::epd::RefreshKind::None; }

@@ -83,13 +83,14 @@ order, still to be confirmed by touching them (`docs/09` Q9).
 | Ctrl+1 … Ctrl+9 | incoming SMS, incoming call, incoming LXMF, incoming voice note, remote hang-up, announce heard, battery 8 %, pull/insert the SIM+SD tray, public warning |
 | F4 | keyboard mic key: start / send a voice note in an LXMF conversation (D21) |
 | F5 / F6 / F7 / F8 / F9 | reboot / outline the last refreshed area (red partial, blue full) / full refresh / screenshot / lock |
+| PageDown / PageUp | the device's BOOT button: short press = page down, hold = page up |
 | Ctrl+Q | quit |
 
 ### Scripted events (`--event`)
 
 Times count from the moment the shell starts (after the boot screen). Names: `sms`, `call`, `lxmf`, `alert` (public warning, D19),
 `memo` (incoming voice note), `hangup`, `announce`, `battery=N`, `charge`, `tray`, plus input: `tap=X,Y`, `type=TEXT`,
-`key=enter|esc|tab|up|down|left|right|bksp`, `touch=left|center|right`, `lock`, `open=APP`
+`key=enter|esc|tab|up|down|left|right|bksp`, `touch=left|center|right`, `scroll=down|up`, `lock`, `open=APP`
 (`messages`, `phone`, `contacts`, `mesh`, `settings`). Example: a headless tour that unlocks,
 opens Messages and receives a call, with one BMP per panel refresh:
 

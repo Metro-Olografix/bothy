@@ -8,6 +8,8 @@
 //    changed areas in one refresh.
 //  - The panel is busy for ~700 ms (partial) / ~1100 ms (full) — GxEPD2 GDEQ031T10 wait budgets. Changes that arrive
 //    while it is busy are accumulated and pushed when it is free.
+//  - Typing: a key inside a word holds the refresh until the word ends (space, punctuation, Enter) or typing pauses
+//    for `typing_pause_ms`, so the text shows a word at a time instead of a letter or two at a time.
 //  - Use a full refresh (clears ghosting) when most of the screen changed, when explicitly requested, or after
 //    `full_every_n_partials` partial refreshes.
 #pragma once
@@ -41,6 +43,8 @@ public:
         uint32_t max_defer_ms = 1500;     // refresh anyway if changes keep coming for this long
         uint8_t full_area_percent = 60;   // changed area above this → full refresh
         uint16_t full_every_n_partials = 30;
+        uint32_t typing_pause_ms = 1200;  // a pause inside a word shows what was typed so far
+        uint32_t typing_max_ms = 8000;    // a very long word still shows at least this often
     };
 
     explicit EpdRefreshPolicy(const Config& cfg) : cfg_(cfg) {}
@@ -50,6 +54,9 @@ public:
     void markDirty(const Rect& r, uint32_t now_ms);
     // Force the next refresh to be a full one (e.g. after wake from sleep, screen switch, ghosting cleanup).
     void requestFull(uint32_t now_ms);
+    // A key was typed into a text field. `word_end` = space, punctuation or Enter: refresh as usual; any other key
+    // (letters, digits, Backspace) holds the refresh until the word ends or typing pauses.
+    void typing(uint32_t now_ms, bool word_end);
 
     // Call regularly. Returns the refresh to start now, or kind == None.
     // `panel_busy` = a refresh is still in progress (BUSY pin high / simulated timer running).
@@ -69,6 +76,9 @@ private:
     uint16_t partials_since_full_ = 0;
     uint32_t partial_total_ = 0;
     uint32_t full_total_ = 0;
+    bool typing_hold_ = false;
+    uint32_t typing_start_ms_ = 0;
+    uint32_t typing_last_ms_ = 0;
 };
 
 }  // namespace bothy::epd

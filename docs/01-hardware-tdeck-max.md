@@ -188,7 +188,9 @@ microphone on GPIO17 and transmits on GPIO40 (LilyGO's mapping); the microphone 
 
 ### Other
 
-- BOOT button GPIO0. RST button on the back.
+- BOOT button GPIO0. RST button on the back. **Confirmed on the device 2026-12-08:** these are the two side buttons
+  (no volume keys). RST is a hardware reset; BOOT is readable after boot (active LOW) and Bothy uses it to scroll pages
+  (short press = down, hold 600 ms = up).
 - Battery: charger **SY6970 (0x6A)** on newer boards, **BQ25896 (0x6B)** on older ones ("now deprecated");
   fuel gauge **BQ27220 (0x55)**. Detect charger by I2C address at runtime. The owner's unit has the **SY6970**.
 - LTR-553ALS light sensor existed on the Pro (marked obsolete); it is **not** in the Max I2C table.

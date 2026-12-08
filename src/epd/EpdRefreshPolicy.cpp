@@ -29,9 +29,26 @@ void EpdRefreshPolicy::requestFull(uint32_t now_ms) {
     markDirty(Rect{0, 0, int16_t(cfg_.width - 1), int16_t(cfg_.height - 1)}, now_ms);
 }
 
+void EpdRefreshPolicy::typing(uint32_t now_ms, bool word_end) {
+    if (word_end) {
+        typing_hold_ = false;
+        return;
+    }
+    if (!typing_hold_) typing_start_ms_ = now_ms;
+    typing_hold_ = true;
+    typing_last_ms_ = now_ms;
+}
+
 RefreshRequest EpdRefreshPolicy::poll(uint32_t now_ms, bool panel_busy) {
     RefreshRequest req;
     if (!pending_ || panel_busy) return req;
+
+    if (typing_hold_) {
+        const bool paused = now_ms - typing_last_ms_ >= cfg_.typing_pause_ms;
+        const bool too_long = now_ms - typing_start_ms_ >= cfg_.typing_max_ms;
+        if (!paused && !too_long && !full_requested_) return req;
+        typing_hold_ = false;
+    }
 
     const bool settled = now_ms - last_change_ms_ >= cfg_.settle_ms;
     const bool overdue = now_ms - first_change_ms_ >= cfg_.max_defer_ms;

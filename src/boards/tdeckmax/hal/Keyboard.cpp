@@ -57,7 +57,7 @@ uint32_t Keyboard::poll() {
         if (k < 0) continue;
         const int row = k / kCols;
         const int col = (kCols - 1) - (k % kCols);  // keypad.ino:379
-        if (row >= kRows) continue;
+        if (row >= kRows || kLower[row][col] == kNone) continue;
         const char base = kLower[row][col];
         if (base == kUp) {  // held = symbol layer
             up_held_ = pressed;

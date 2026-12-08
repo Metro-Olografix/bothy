@@ -15,7 +15,7 @@ namespace {
 
 using namespace bothy::model;
 
-enum PageKind { kList, kThread, kNew, kInfo };
+enum PageKind { kList, kThread, kNew, kInfo, kAddContact };
 
 constexpr lv_coord_t kBubbleTextW = 172;
 
@@ -82,7 +82,7 @@ public:
             if (c.incoming) shell::backend().markRead(c.conv);
             refreshThread();
         }
-        if (page == kInfo && c.what == Change::Conversations) invalidate();
+        if (page == kInfo && (c.what == Change::Conversations || c.what == Change::Settings)) invalidate();
         if (page == kThread && c.what == Change::Memo) invalidate();  // swap compose bar <-> voice note panel
     }
 
@@ -133,6 +133,10 @@ public:
             else shell::toast(LV_SYMBOL_AUDIO " Voice notes", "Only in mesh (LXMF) conversations");
             return true;
         }
+        if (top().kind == kAddContact && contact_name_ && k == LV_KEY_ENTER) {
+            saveContact();
+            return true;
+        }
         if (top().kind != kThread || !compose_) return false;
         if (k == LV_KEY_ENTER && w::focused() == compose_) {
             send();
@@ -161,12 +165,14 @@ protected:
         compose_ = nullptr;
         thread_ = nullptr;
         counter_ = nullptr;
+        contact_name_ = nullptr;
         lv_obj_t* pg = w::page(root);
         switch (p.kind) {
             case kList: buildList(pg); break;
             case kThread: buildThread(pg, p.arg); break;
             case kNew: buildNew(pg); break;
             case kInfo: buildInfo(pg, p.arg); break;
+            case kAddContact: buildAddContact(pg, p.arg); break;
         }
     }
 
@@ -450,6 +456,14 @@ private:
         w::header(pg, c ? c->title : "Info");
         body_ = w::scrollBody(pg);
         if (!c) return;
+        // Contact: open it, or add this sender.
+        if (const Contact* ct = contactFor(*c)) {
+            const uint32_t id = ct->id;
+            w::row(body_, ct->name, "In your contacts", LV_SYMBOL_RIGHT, [id] { shell::openContact(id); });
+        } else {
+            w::button(w::buttonRow(body_), LV_SYMBOL_PLUS " Add to contacts", [this, conv_id] { push(kAddContact, conv_id); },
+                      true);
+        }
         switch (c->kind) {
             case Kind::Lxmf:
                 w::section(body_, "LXMF destination");
@@ -469,6 +483,59 @@ private:
         }
     }
 
+    static const Contact* contactFor(const Conversation& c) {
+        for (const auto& k : shell::model().contacts)
+            if (c.kind == Kind::Lxmf ? k.lxmf == c.address : (!k.phone.empty() && k.phone == c.address)) return &k;
+        return nullptr;
+    }
+
+    // Name the sender and save them as a contact; the conversation takes the name.
+    void buildAddContact(lv_obj_t* pg, uint32_t conv_id) {
+        const Conversation* c = shell::model().conversation(conv_id);
+        w::header(pg, "Add to contacts", "Save", [this] { saveContact(); });
+        body_ = w::scrollBody(pg);
+        if (!c) return;
+        lv_obj_set_style_pad_hor(body_, 4, 0);
+        w::section(body_, "Name");
+        contact_name_ = w::textarea(body_, "Name", true);
+        lv_textarea_set_max_length(contact_name_, 40);
+        // The announced name is a good start; a bare short hash is not a name.
+        if (c->title != text::shortHash(c->address) && c->title != c->address)
+            lv_textarea_set_text(contact_name_, c->title.c_str());
+        w::section(body_, c->kind == Kind::Lxmf ? "LXMF address" : "Phone");
+        w::label(body_, c->address, theme::kFontSmall);
+        lv_group_focus_obj(contact_name_);
+    }
+
+    void saveContact() {
+        if (top().kind != kAddContact || !contact_name_) return;
+        Model& m = shell::model();
+        Conversation* c = m.conversation(top().arg);
+        if (!c) return;
+        Contact k;
+        k.name = lv_textarea_get_text(contact_name_);
+        if (k.name.empty()) {
+            shell::toast("Contact not saved", "It needs a name");
+            return;
+        }
+        if (contactFor(*c)) {
+            onBack();
+            return;
+        }
+        if (c->kind == Kind::Lxmf) k.lxmf = c->address;
+        else k.phone = c->address;
+        uint32_t max_id = 0;
+        for (const auto& x : m.contacts) max_id = std::max(max_id, x.id);
+        k.id = max_id + 1;
+        m.contacts.push_back(k);
+        c->title = k.name;
+        shell::backend().saveContact(k);
+        contact_name_ = nullptr;
+        shell::toast("Contact added", k.name);
+        onBack();
+    }
+
+    lv_obj_t* contact_name_ = nullptr;
     std::map<uint32_t, std::string> drafts_;
     lv_obj_t* compose_ = nullptr;
     lv_obj_t* thread_ = nullptr;
