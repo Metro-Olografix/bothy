@@ -7,6 +7,7 @@
 #pragma once
 
 #include <cstdint>
+#include <mutex>
 
 namespace bothy::hal {
 
@@ -19,13 +20,14 @@ public:
     // Writes the output registers FIRST and the configuration second, so a pin never drives the reset-default
     // output level (1) before its intended level is in place.
     bool apply(uint16_t outputs, uint16_t config);
-    bool set(uint8_t pin, bool high);  // changes one output, keeps the others
+    bool set(uint8_t pin, bool high);  // changes one output, keeps the others; safe from several tasks
     uint16_t outputs() const { return out_; }
 
 private:
     bool write16(uint8_t reg, uint16_t v);
     bool read16(uint8_t reg, uint16_t& v);
     uint16_t out_ = 0xFFFF;  // datasheet reset value of the output registers
+    std::mutex mtx_;         // read-modify-write of out_: the modem task and the voice worker both switch pins
 };
 
 // Safe defaults of docs/09 step 3 (Meck's documented default): TOUCH_RST=1, AMP=0, MOTOR_EN=0, LORA_SEL=1

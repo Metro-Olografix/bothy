@@ -145,6 +145,14 @@
 
 // --- Other I2C devices (TDeckMaxBoard.h:18-26) ---
 #define ES8311_I2C_ADDR   0x18
+// ES8311 I2S (TDeckMaxBoard.h:86-90). LilyGO's working examples call EspCodec::setPins(mclk, sck, ws, data_out,
+// data_in) with (MCLK, SCLK, LRCK, ASDOUT, DSDIN) (examples/ES8311/playWAV/playWAV.ino:31), i.e. the ESP32 transmits on
+// the pin named ASDOUT (40) and receives on DSDIN (17). docs/09 Q7: confirmed only if recording returns signal.
+#define ES8311_MCLK       38
+#define ES8311_SCLK       39
+#define ES8311_LRCK       18
+#define ES8311_I2S_TX     40   // ESP32 -> codec (LilyGO "ASDOUT")
+#define ES8311_I2S_RX     17   // codec -> ESP32 (LilyGO "DSDIN")
 #define IMU_I2C_ADDR      0x28
 #define IMU_INT           21
 #define FUEL_GAUGE_ADDR   0x55   // BQ27220

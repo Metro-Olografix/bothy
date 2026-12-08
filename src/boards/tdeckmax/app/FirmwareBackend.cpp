@@ -11,6 +11,8 @@
 #include "hal/FuelGauge.h"
 #include "reticulum/LXMFStatus.h"
 #include "runtime/ServiceClient.h"
+#include "storage/Hex.h"
+#include "voice/AudioCoordinator.h"
 
 // D24: cellular voice calls and SMS are frozen behind this flag (off). 112 always works.
 #ifndef BOTHY_CELLULAR
@@ -394,6 +396,86 @@ void FirmwareBackend::pollBattery(model::Model& m, uint32_t now_ms, std::vector<
     }
 }
 
+bool FirmwareBackend::memoOffers(handheld::memo::Ui::Choice c) const {
+    for (unsigned i = 0; i < memo_ui_.count(); ++i)
+        if (memo_ui_.choice(i) == c) return true;
+    return false;
+}
+
+void FirmwareBackend::pollMemo(model::Model& m, std::vector<ui::Change>& out) {
+    using handheld::memo::Phase;
+    using C = handheld::memo::Ui::Choice;
+    // ratspeak hands the audio hardware from UI notifications to the voice worker in AudioNotify::loop
+    // (AudioCoordinator::poll on the UI task). Bothy has no notification audio: nothing to suspend or restore, but the
+    // hand-over still has to run here or the worker's claim() never succeeds (seen 2026-12-08: "Audio unavailable").
+    handheld::voice::AudioCoordinator::instance().poll([] {}, [] {});
+    memo_ui_.update(mesh::client().status().memo, true);
+    switch (memo_goal_) {
+        case MemoGoal::Record:
+            if (memoOffers(C::Record)) {
+                memo_ui_.choose(C::Record);
+                memo_goal_ = MemoGoal::None;
+            }
+            break;
+        case MemoGoal::Send:
+            if (memoOffers(C::Send)) {
+                memo_ui_.choose(C::Send);
+                memo_goal_ = MemoGoal::None;
+            }
+            break;
+        case MemoGoal::Discard:
+            if (memoOffers(C::Discard)) {
+                memo_ui_.choose(C::Discard);
+                memo_goal_ = MemoGoal::ConfirmDiscard;
+            } else if (memoOffers(C::More)) {
+                memo_ui_.choose(C::More);  // Review keeps Discard in its "More" menu
+            }
+            break;
+        case MemoGoal::ConfirmDiscard:
+            if (memoOffers(C::ConfirmDiscard)) {
+                memo_ui_.choose(C::ConfirmDiscard);
+                memo_goal_ = MemoGoal::None;
+            }
+            break;
+        case MemoGoal::None: break;
+    }
+    const auto& st = memo_ui_.status();
+    model::MemoState ms;
+    switch (st.phase) {
+        case Phase::Starting:
+        case Phase::Recording:
+        case Phase::Stopping: ms.phase = model::MemoState::Phase::Recording; break;
+        case Phase::Review:
+        case Phase::Paused: ms.phase = st.fromMessage ? model::MemoState::Phase::Idle : model::MemoState::Phase::Recorded; break;
+        case Phase::Playing:
+        case Phase::Pausing: ms.phase = model::MemoState::Phase::Playing; break;
+        default: ms.phase = model::MemoState::Phase::Idle; break;
+    }
+    if (ms.phase != model::MemoState::Phase::Idle) {
+        ms.conv = memo_conv_;
+        ms.msg = st.fromMessage ? st.counter * 2 + (st.incoming ? 1 : 0) : 0;
+        // Codec2 700C frames are 40 ms; the controller's frame count survives the stop (elapsedFrames() does not).
+        ms.length_ms = uint16_t(std::min<uint32_t>(std::max(memo_ui_.elapsedFrames(), st.frames) * 40u,
+                                                   model::kMemoMaxMs));
+    }
+    if (ms.phase != m.memo.phase || ms.conv != m.memo.conv || ms.msg != m.memo.msg ||
+        (ms.phase == model::MemoState::Phase::Recording && ms.length_ms / 1000 != m.memo.length_ms / 1000)) {
+        if (ms.phase != m.memo.phase)
+            Serial.printf("[memo] phase %d (0 idle, 1 recording, 2 recorded, 3 playing), %u ms, controller phase %d\n",
+                          int(ms.phase), unsigned(ms.length_ms), int(st.phase));
+        m.memo = ms;
+        out.push_back({ui::Change::Memo});
+    }
+    if (memo_ui_.error() != handheld::memo::Code::Ok) {
+        static handheld::memo::Code last = handheld::memo::Code::Ok;
+        if (memo_ui_.error() != last)
+            Serial.printf("[memo] %s (frames %lu, max encode %lu us, max decode %lu us, audio error %u)\n",
+                          handheld::memo::description(st), (unsigned long)st.frames, (unsigned long)st.encodeUs,
+                          (unsigned long)st.decodeUs, unsigned(st.audioError));
+        last = memo_ui_.error();
+    }
+}
+
 void FirmwareBackend::poll(model::Model& m, uint32_t now_ms, std::vector<ui::Change>& out) {
     pollBattery(m, now_ms, out);
     if (phone::running()) pollPhone(m, out);
@@ -401,6 +483,7 @@ void FirmwareBackend::poll(model::Model& m, uint32_t now_ms, std::vector<ui::Cha
     pollMesh(m, out);
     pollConversationList(m, out);
     pollHistory(out);
+    pollMemo(m, out);
 }
 
 // Network time (D17) once the modem reported it; GNSS replaces it in M5. 0 = unknown.
@@ -503,9 +586,47 @@ void FirmwareBackend::markCallsSeen() {
 }
 void FirmwareBackend::acknowledgeWarning(uint32_t) { stub("cbs", "acknowledgeWarning"); }
 // Voice notes (D21): ES8311 capture/playback + Codec2 700C + LXMF audio field come with the audio integration.
-void FirmwareBackend::startMemo(uint32_t) { stub("memo", "startMemo"); }
-void FirmwareBackend::stopMemo(bool) { stub("memo", "stopMemo"); }
-void FirmwareBackend::playMemo(uint32_t, uint32_t) { stub("memo", "playMemo"); }
+namespace {
+bool peerOf(const model::Conversation* c, uint8_t peer[16]) {
+    return c && c->kind == model::Kind::Lxmf && c->address.size() == 32 &&
+           handheld::storage::decodeHex(c->address.data(), c->address.size(), peer, 16);
+}
+}  // namespace
+
+void FirmwareBackend::startMemo(uint32_t conv) {
+    uint8_t peer[16];
+    if (!mesh::running() || !peerOf(find(conv), peer)) return stub("memo", "startMemo (no LXMF peer)");
+    if (!memo_begun_) {
+        // As ratspeak's LvVoicePanel::begin: every completion goes back to MemoUi with its serial. The backend is a
+        // static object in main.cpp, so it outlives every service-client callback.
+        memo_ui_.begin(this, [](void* ctx, const handheld::memo::Command& cmd, uint32_t serial) {
+            auto* self = static_cast<FirmwareBackend*>(ctx);
+            return mesh::client().memoCommand(cmd, [self, serial](const handheld::Result& r) {
+                self->memo_ui_.acknowledge(serial, r.outcome == handheld::Outcome::Ok ? handheld::memo::Code::Ok
+                                                   : r.next ? handheld::memo::Code(r.next)
+                                                            : handheld::memo::Code::Busy);
+            }) != 0;
+        });
+        memo_begun_ = true;
+    }
+    memo_conv_ = conv;
+    memo_ui_.open(peer);
+    memo_goal_ = MemoGoal::Record;
+}
+
+void FirmwareBackend::stopMemo(bool send) {
+    using C = handheld::memo::Ui::Choice;
+    if (!memo_begun_) return;
+    if (memoOffers(C::Stop)) memo_ui_.choose(C::Stop);
+    memo_goal_ = send ? MemoGoal::Send : MemoGoal::Discard;
+}
+
+void FirmwareBackend::playMemo(uint32_t conv, uint32_t msg) {
+    uint8_t peer[16];
+    if (!memo_begun_ || !peerOf(find(conv), peer) || (msg & 0x80000000u)) return;
+    memo_conv_ = conv;
+    memo_ui_.toggleMessage(peer, msg / 2, (msg & 1) != 0);  // pollHistory: id = counter * 2 + incoming
+}
 
 void FirmwareBackend::announce() {
     if (!mesh::running()) return stub("rns", "announce");

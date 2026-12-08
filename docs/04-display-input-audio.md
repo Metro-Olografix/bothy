@@ -66,3 +66,13 @@ Notes:
 TinyGPSPlus used by LilyGO. ratspeak has `GPSManager`/`NMEAParser`. Meck uses GPS time as clock (no RTC on Pro/Max).
 
 ## IMU: BHI260AP (I2C 0x28, INT GPIO21, 1.8 V rail XL9555 P03). SensorLib (lewisxhe) in LilyGO repo.
+
+
+## ES8311 on the device (2026-12-08)
+
+- I2S on `I2S_NUM_0`, 16 kHz, MCLK = 256 x fs, one direction at a time; ESP32 TX on GPIO40, RX on GPIO17 (LilyGO's
+  mapping, confirmed by recording: `09` Q7). The microphone sits on the **left** slot; the right slot reads 0.
+- With the IDF 5.5 channel driver in mono RX the S3 still filled the buffer with both slots (twice the data rate:
+  100 reads of 20 ms took 999 ms), so capture is configured stereo and keeps the left slot.
+- Register contract: ratspeak's T-Pager ES8311 sequence (same codec). Speaker = XL9555 P12 LOW + P06 HIGH, only while
+  playing.

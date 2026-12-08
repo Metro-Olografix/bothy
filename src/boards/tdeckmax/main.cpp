@@ -19,6 +19,7 @@
 #include <esp_idf_version.h>
 #include <esp_psram.h>
 #include <Wire.h>
+#include <cmath>
 #include <cstring>
 #include <deque>
 #include <lvgl.h>
@@ -34,6 +35,7 @@
 #include "entropy/EspEntropySource.h"
 #include "hal/Keyboard.h"
 #include "hal/Xl9555.h"
+#include "voice/AudioDevice.h"
 #include "ratspeak_protocol.h"  // Rust core, built without rsLXST (A3)
 
 SET_LOOP_TASK_STACK_SIZE(16384);  // ratspeak's UI loop size: ServiceClient copies history windows on this stack
@@ -155,6 +157,58 @@ void startHardware() {
     panel.begin();
 }
 
+}  // namespace
+
+// Amplifier for the ES8311 speaker path (voice/AudioDevice.cpp): XL9555 P06. P12 stays LOW (ES8311 route, the safe
+// default); a cellular call switches it to the modem (app/Telephony) and is not mixed with voice notes.
+void bothyAudioSpeaker(bool on) { expander.set(XL9555_AMP_EN, on); }
+void bothyAudioSlotEnergy(double& left, double& right);  // DIAG, voice/AudioDevice.cpp
+
+namespace {
+
+// Console "audio": 2 s from the microphone (RMS, peak, DC: a dead or swapped data line reads all zero or a constant,
+// docs/09 Q7), then a 0.4 s 1 kHz beep at low volume. Blocks the UI for ~3 s; bring-up only.
+void audioTest() {
+    handheld::voice::AudioDevice dev;
+    if (!dev.prepare(30, true)) {
+        Serial.println("[audio] ES8311 capture did not start");
+        return;
+    }
+    int16_t pcm[160];
+    int64_t sum = 0, sq = 0;
+    int peak = 0;
+    size_t n = 0, chunks = 0;
+    const uint32_t t0 = millis();
+    for (int i = 0; i < 100; ++i) {  // 100 x 20 ms
+        if (dev.read(pcm, 160) != 160) continue;
+        ++chunks;
+        for (int16_t v : pcm) {
+            sum += v;
+            sq += int64_t(v) * v;
+            peak = std::max(peak, std::abs(int(v)));
+            ++n;
+        }
+    }
+    const double mean = n ? double(sum) / n : 0, rms = n ? std::sqrt(double(sq) / n - mean * mean) : 0;
+    Serial.printf("[audio] mic: %u/100 chunks in %lu ms (expect ~2000), RMS %.1f, peak %d, DC %.1f (8 kHz, 16 bit)\n",
+                  unsigned(chunks), (unsigned long)(millis() - t0), rms, peak, mean);
+    double l = 0, r = 0;
+    bothyAudioSlotEnergy(l, r);
+    Serial.printf("[audio] slot RMS left %.1f right %.1f (16 kHz)\n", std::sqrt(l / 32000.0), std::sqrt(r / 32000.0));
+    if (!dev.capture(false)) {
+        Serial.println("[audio] ES8311 playback did not start");
+        dev.end();
+        return;
+    }
+    for (int i = 0; i < 20; ++i) {  // 20 x 20 ms of 1 kHz at 8 kHz
+        for (int k = 0; k < 160; ++k) pcm[k] = int16_t(8000 * std::sin(2 * M_PI * 1000.0 * (i * 160 + k) / 8000.0));
+        dev.write(pcm, 160);
+    }
+    dev.drain();
+    dev.end();
+    Serial.println("[audio] beep played (listen: 0.4 s, 1 kHz)");
+}
+
 // Bring-up console on USB serial: mesh commands (app/Mesh.h). Lines up to 200 characters.
 void pollConsole() {
     static char line[201];
@@ -168,11 +222,17 @@ void pollConsole() {
                 bothy::fw::phone::dataUp();
             } else if (!std::strcmp(line, "lte down")) {
                 bothy::fw::phone::dataDown();
+            } else if (!std::strncmp(line, "memo ", 5) && std::strlen(line) == 5 + 32) {
+                backend.startMemo(backend.openConversation(bothy::model::Kind::Lxmf, line + 5, ""));
+            } else if (!std::strcmp(line, "memo discard")) {
+                backend.stopMemo(false);
+            } else if (!std::strcmp(line, "audio")) {
+                audioTest();
             } else if (!std::strcmp(line, "lte")) {
                 Serial.printf("[lte] data link state %d (0 down, 1 starting, 2 up, 3 failed)\n",
                               int(bothy::fw::datalink::state()));
             } else if (!bothy::fw::mesh::command(line)) {
-                Serial.println("[con] commands: mesh, announce, nodes, send <hex> <text>, lte, lte up, lte down");
+                Serial.println("[con] commands: mesh, announce, nodes, send <hex> <text>, hub, lte, lte up, lte down, audio");
             }
             len = 0;
         } else if (len < sizeof(line) - 1) {

@@ -50,12 +50,14 @@ bool Xl9555::readOutputs(uint16_t& v) { return read16(kRegOutput0, v); }
 bool Xl9555::readConfig(uint16_t& v) { return read16(kRegConfig0, v); }
 
 bool Xl9555::apply(uint16_t outputs, uint16_t config) {
+    std::lock_guard<std::mutex> g(mtx_);
     if (!write16(kRegOutput0, outputs)) return false;
     out_ = outputs;
     return write16(kRegConfig0, config);
 }
 
 bool Xl9555::set(uint8_t pin, bool high) {
+    std::lock_guard<std::mutex> g(mtx_);
     const uint16_t v = high ? uint16_t(out_ | pinBit(pin)) : uint16_t(out_ & ~pinBit(pin));
     if (!write16(kRegOutput0, v)) return false;
     out_ = v;

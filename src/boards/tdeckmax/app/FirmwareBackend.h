@@ -12,6 +12,7 @@
 #include <string>
 
 #include "Backend.h"
+#include "voice/MemoUi.h"
 
 namespace bothy::fw {
 
@@ -57,6 +58,8 @@ private:
     void pollHistory(std::vector<ui::Change>& out);
     void pollPhone(model::Model& m, std::vector<ui::Change>& out);
     void pollBattery(model::Model& m, uint32_t now_ms, std::vector<ui::Change>& out);
+    void pollMemo(model::Model& m, std::vector<ui::Change>& out);
+    bool memoOffers(handheld::memo::Ui::Choice c) const;
     model::Conversation& smsConversation(const std::string& number);
 
     model::Model* model_ = nullptr;
@@ -77,6 +80,13 @@ private:
     bool call_incoming_ = false;
     uint32_t emergency_at_ = 0;  // millis() of the last 112 call, 0 = none (D24 call-back window)
     bool rejecting_ = false;     // an incoming cellular call is being rejected (D24)
+    // Voice notes (D21): ratspeak's MemoUi drives the memo controller; the Backend's three calls set a goal it
+    // reaches one offered choice at a time.
+    enum class MemoGoal : uint8_t { None, Record, Send, Discard, ConfirmDiscard };
+    handheld::memo::Ui memo_ui_;
+    MemoGoal memo_goal_ = MemoGoal::None;
+    uint32_t memo_conv_ = 0;
+    bool memo_begun_ = false;
     bool battery_read_ = false;
     uint32_t battery_at_ = 0;  // the current call started as an incoming one (for the call log)
 };

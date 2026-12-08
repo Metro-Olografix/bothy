@@ -15,7 +15,7 @@ in automatic mode and Bothy does not write `AT+CNMP` (D15).
 | Q4 | VoLTE with the owner's SIM/operator | In automatic mode (`AT+CNMP?` answers 2; **do not write `AT+CNMP`**, D15): check `at*imsrcfg="switch"`, place and receive a call, and read `AT+COPS?` / `AT+CPSI?` during the call: access technology stays on LTE (7) = VoLTE, drops to GSM (0) = CSFB |
 | Q5 | Echo in speakerphone calls | Real calls with `AT+CSDVC=3`, tune `AT+CLVL`, `AT+CMICGAIN`, `AT+COUTGAIN` |
 | Q6 | Real idle current | USB power meter/Nordic PPK on battery: baseline, LoRa RX, modem sleep, light sleep |
-| Q7 | ES8311 I2S direction (ASDOUT/DSDIN naming) | Loopback test record → play |
+| Q7 | ES8311 I2S direction (ASDOUT/DSDIN naming) | Loopback test record → play **Closed 2026-12-08:** the ESP32 receives on GPIO17 (LilyGO "DSDIN") and transmits on GPIO40 ("ASDOUT"), as in LilyGO's examples; the microphone is on the left I2S slot (right reads 0); in I2S mono RX the S3 still delivered both slots (2x data rate), so capture runs stereo and keeps the left slot (`boards/tdeckmax/audio/AudioDevice.cpp`). Playback heard: not yet (nobody at the device) |
 | Q8 | Interop of the chosen stack with the owner's network | Python `rnsd` + RNode on the same params; Sideband/NomadNet LXMF both directions, ratchets, propagation node, IFAC if used |
 | Q9 | Front light / keyboard backlight PWM ranges, touch-key mapping. Legends are heart / circle / send (LilyGO product photo, `images/LILYGO-T-DECK-MA_7.webp`, 2026-11-25); still unknown which events the touch controller reports for them. The UI uses heart = back, circle = face ↔ app list, send = main action (`src/ui/Shell.h`) | Examples `Elink_paper/*`, `keypad` |
 | Q10 | QWIIC connector pins | Schematic |
@@ -93,6 +93,7 @@ Before the first flash the factory image was saved with `esptool read-flash 0 0x
 | `test_kbd`, `test_touch` | not run yet (need someone at the keyboard / screen) |
 | `test_lora` listen | 10 min of RX on D9 parameters: 10 packets, RSSI -112..-115 dBm (SNR down to -11.5 dB) and a strong neighbour at -57 dBm; one CRC error. Q8 first part closed |
 | firmware `tdeckmax` (M3, M0 gauge) | Modem task (`app/Telephony`): cold boot → `no_sim` with the tray empty (after the core fix below), polling for a SIM. BQ27220: 100 %, 4257 mV, +472 mA on USB, full/design 1400 mAh |
+| firmware `tdeckmax` (voice notes, D21/D24) | ES8311 driver: mic 2 s at 16 kHz in 2005 ms, left slot RMS ~1270 in a room, right 0. Memo pipeline (MemoUi → memo controller → voice worker → Codec2 700C): a 6.1 s memo recorded, reviewed and discarded from the console (`memo <hash>`, `memo discard`). Two fixes on the way: the UI task must run `AudioCoordinator::poll()` (ratspeak does it in AudioNotify) or the worker never gets the audio hardware; capture DMA buffering raised to 240 ms |
 | firmware `tdeckmax` (M1) | Boots in ~10 s to the UI; LittleFS formatted on first boot (the factory image's data did not mount, `-84`); identity created (`[IDMGR] Created identity 0`), LoRa interface up, boot announce sent (209 bytes, ratcheted), announces received (Reticulum flags `0x71`/`0x51`: header type 2 via a transport node, **no IFAC bit**), one `lxmf.delivery` node discovered at 2 hops, 3 paths after ~2 min. E-paper refreshes under the shared SPI lock: partial 701 ms, full 1208 ms, LoRa RX keeps running |
 
 Findings that change the plan:
