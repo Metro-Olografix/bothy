@@ -78,7 +78,8 @@ net above is pulled weakly HIGH from power-on until the firmware configures the 
 enabled during that window (*inferred*). Schematic p.6 shows the PWRKEY transistor Q5 with R55 1 kΩ in series and a
 10 kΩ base resistor to ground, which should keep PWRKEY released against a weak pull-up (*inferred*; the pull-up
 value is not in the datasheet text). The expander has no reset line to the ESP32: its outputs keep their state
-across an ESP32 reset. Schematic p.1 also carries the note "6609_EN-----IO41"; GPIO41 is the front light in
+across an ESP32 reset (**confirmed on the device 2026-12-08**: after the factory firmware, `test_xl9555` read config
+`P0=0x00 P1=0xF8` before its first write). Schematic p.1 also carries the note "6609_EN-----IO41"; GPIO41 is the front light in
 `TDeckMaxBoard.h` and the net goes to XL9555 P00 on p.7, so the note looks like a leftover from the T-Deck Pro
 (*inferred*).
 

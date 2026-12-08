@@ -114,8 +114,8 @@ Deterministic and scripted; timings only aim to feel plausible and are **not** m
 - **Pixels**: identical to the device. `src/ui/lv_conf.h` is shared and uses `LV_COLOR_DEPTH 1`, like
   LilyGO's own LVGL config for this panel, so text and images are thresholded exactly as on the device.
 - **Refresh timing**: the panel shows a new frame only when `src/epd/EpdRefreshPolicy` (shared with the future
-  device driver) decides to refresh. Partial refresh takes 700 ms and full refresh 1100 ms: these are the GxEPD2
-  `GDEQ031T10` wait budgets, *not measured* (docs/04). Full refreshes flash; partial refreshes fade.
+  device driver) decides to refresh. Partial refresh takes 705 ms and full refresh 1207 ms, measured on the device
+  on 2026-12-08 with `test_epd` (GxEPD2 budgets are 700 / 1100; docs/04). Full refreshes flash; partial refreshes fade.
 - **Ghosting**: pixels that go ink → paper through partial refreshes keep a faint grey until a full refresh.
   This is a rough visual cue, not a model of the real waveform. The lock screen always asks for a full refresh,
   so nothing of the previous screen stays visible under it (`docs/13` §10).

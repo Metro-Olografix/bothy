@@ -98,7 +98,9 @@ void setup() {
     at.begin(MODEM_BAUD, SERIAL_8N1, MODEM_UART_RX, MODEM_UART_TX);
     pinMode(MODEM_DTR, OUTPUT);
     digitalWrite(MODEM_DTR, LOW);  // DTR LOW = awake (docs/02 sleep section)
-    pinMode(MODEM_RI, INPUT);
+    // INPUT_PULLUP: with the modem rail off the 1.8 V level shifter leaves GPIO7 floating; with plain INPUT it
+    // produced hundreds of false falling edges after AT+CPOF (device, 2026-12-08).
+    pinMode(MODEM_RI, INPUT_PULLUP);
     attachInterrupt(MODEM_RI, onRi, FALLING);
 
     const uint32_t t0 = millis();

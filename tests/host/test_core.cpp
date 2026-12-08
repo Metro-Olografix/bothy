@@ -137,11 +137,27 @@ TEST(sim_puk_and_failure) {
     r.m->start();
     r.step(5000);
     CHECK(r.m->error() == ErrorReason::SimPukRequired);
+    // §28.3 13 = SIM failure: retried while booting (sim_failure_boot_retries x sim_busy_retry_ms), then an error.
     Rig f;
-    f.resp["AT+CPIN?"] = L("+CME ERROR: 13");  // §28.3 13 = SIM failure
+    f.resp["AT+CPIN?"] = L("+CME ERROR: 13");
     f.m->start();
     f.step(5000);
+    CHECK(f.m->state() == ModemState::Booting);
+    f.step(40000);
     CHECK(f.m->error() == ErrorReason::SimFailure);
+}
+
+TEST(sim_failure_after_cold_boot_settles_to_no_sim) {  // device, 2026-12-08: 13 first, then 10
+    Rig r;
+    int n = 0;
+    r.hook = [&](const std::string& c) -> std::optional<std::string> {
+        if (c == "AT+CPIN?") return L(n++ < 3 ? "+CME ERROR: 13" : "+CME ERROR: 10");
+        return std::nullopt;
+    };
+    r.m->start();
+    r.step(10000);
+    CHECK(r.m->state() == ModemState::NoSim);
+    CHECK(r.m->error() == ErrorReason::None);
 }
 
 TEST(no_sim_polls_until_inserted) {

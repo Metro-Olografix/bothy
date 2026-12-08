@@ -10,7 +10,7 @@
 # Only the 700C path is compiled (CODEC2_MODE_EN_DEFAULT=0, codec2.h:46-80): the other speech modes compile out of
 # codec2.c; the remaining unused functions and codebooks are dropped by --gc-sections in the firmware link.
 # __EMBEDDED__ makes the generated codebooks const (flash, not DRAM: generate_codebook.c:60-64, defines.h:100).
-# codec2_alloc.h is force-included into the upstream sources only, routing their allocations into the caller-owned
+# codec2_alloc.h is force-included (--include=) into the upstream sources only, routing their allocations into the caller-owned
 # codec storage (no heap). Upstream files are not modified.
 include_guard(GLOBAL)
 
@@ -59,6 +59,9 @@ function(bothy_codec2_library target)
   # build the same upstream files with upstream's own settings (tests/audio does, for the c2enc/c2dec reference).
   target_compile_definitions(${target} PRIVATE "$<$<COMPILE_LANGUAGE:C>:__EMBEDDED__>")
   # Third-party code: its warnings are not ours to fix and must not fail -Werror builds (-w).
-  target_compile_options(${target} PRIVATE "$<$<COMPILE_LANGUAGE:C>:SHELL:-include ${BOTHY_AUDIO_DIR}/codec2_alloc.h>"
+  # One-token --include=FILE, not "-include FILE": PlatformIO's SCons build re-parses the CMake flags and silently
+  # drops the two-token form, which left codec2.c calling the undefined codec2_malloc (found 2026-12-08 when the mesh
+  # runtime first referenced codec2_create). GCC and Clang accept the long form.
+  target_compile_options(${target} PRIVATE "$<$<COMPILE_LANGUAGE:C>:--include=${BOTHY_AUDIO_DIR}/codec2_alloc.h>"
                                            "$<$<COMPILE_LANGUAGE:C>:-w>")
 endfunction()

@@ -1,0 +1,314 @@
+// Mesh — see Mesh.h. Wiring after ratspeak-handheld 2e91b8ed src/core/runtime/LvglApplication.cpp (setup() lines
+// 492-791, 884-983, 1244; serviceNetworkPoll() 1369-1445), Reticulum License (LICENSE, NOTICE).
+#include "app/Mesh.h"
+
+#include <Arduino.h>
+#include <Preferences.h>
+#include <SPI.h>
+#include <esp_heap_caps.h>
+
+#include <cstring>
+#include <string>
+
+#include "config/BoardConfig.h"
+#include "config/SettingsTransaction.h"
+#include "config/UserConfig.h"
+#include "hal/SharedSPIBus.h"
+#include "protocol/ProtocolRuntime.h"
+#include "radio/BoardRadio.h"
+#include "radio/RadioSettings.h"
+#include "reticulum/AnnounceManager.h"
+#include "reticulum/IdentityManager.h"
+#include "reticulum/LXMFManager.h"
+#include "runtime/AnnounceScheduler.h"
+#include "runtime/DeviceService.h"
+#include "runtime/DiscoveryStartup.h"
+#include "runtime/ServiceClient.h"
+#include "runtime/ServiceRunner.h"
+#include "storage/FlashStore.h"
+#include "storage/MessageStore.h"
+#include "storage/SDStore.h"
+#include "transport/LoRaInterface.h"
+#include "util/AnnounceData.h"
+
+namespace bothy::fw::mesh {
+namespace {
+
+// One SPIClass for the whole bus: GxEPD2 (EpdPanel) uses the Arduino global `SPI` too, so radio, SD and panel share
+// one SPI2 host instead of two SPIClass objects fighting over it. Every access takes SharedSPILock.
+BoardRadio radio(&SPI, LORA_CS, SPI_SCK, SPI_MOSI, SPI_MISO, LORA_RST, LORA_IRQ, LORA_BUSY, LORA_RXEN, LORA_HAS_TCXO,
+                 LORA_DIO2_AS_RF_SWITCH);
+FlashStore flash;
+SDStore sdStore;
+MessageStore messageStore;
+LXMFManager lxmf;
+ProtocolRuntime protocolRuntime;
+ProtocolBackend* backend = &protocolRuntime;
+LoRaInterface loraIface(&radio);
+AnnounceManager* announceManager = nullptr;
+UserConfig userConfig;
+IdentityManager identities;
+handheld::DeviceService deviceService(*backend, messageStore, userConfig, identities, flash, sdStore);
+handheld::ServiceClient serviceClient(deviceService.mailbox());
+handheld::ServiceRunner serviceRunner(deviceService);
+handheld::AnnounceScheduler announceScheduler;
+
+bool radioOnline = false;
+bool started = false;
+volatile bool announceRequested = false;  // set by the console (UI task), served by the service task
+
+void applyRadio(const UserSettings& s, const char* context) {
+    if (!radioOnline) return;
+    if (!s.loraEnabled) {
+        radio.sleep();
+        Serial.printf("[lora] %s: disabled by config\n", context);
+        return;
+    }
+    applyRadioSettings(radio, s);
+    radioOnline = radio.isRadioOnline();
+    Serial.printf("[lora] %s: %lu Hz, SF%d, BW%lu, CR4/%d, %d dBm, preamble %ld\n", context,
+                  (unsigned long)s.loraFrequency, s.loraSF, (unsigned long)s.loraBW, s.loraCR, s.loraTxPower,
+                  s.loraPreamble);
+}
+
+String displayName() {
+    const String& n = userConfig.settings().displayName;
+    return n.length() ? n : String("Bothy");
+}
+
+ProtocolBackend::AnnounceResult announceWithName() {
+    if (deviceService.settingsApplyPending() || !backend->protocolReady() || !backend->isTransportActive() ||
+        !protocolRuntime.pump().loraOnline()) {
+        Serial.println("[rns] announce skipped: protocol or LoRa not ready");
+        return ProtocolBackend::AnnounceResult::Failed;
+    }
+    const rs::Bytes app = encodeAnnounceName(displayName(), backend->destinationHashHex().c_str());
+    const auto r = backend->announce(app.data(), app.size());
+    Serial.printf("[rns] announce %s (%u bytes app data)\n",
+                  r == ProtocolBackend::AnnounceResult::Sent       ? "sent"
+                  : r == ProtocolBackend::AnnounceResult::Deferred ? "queued"
+                                                                    : "not sent",
+                  unsigned(app.size()));
+    return r;
+}
+
+void pollScheduledAnnounces() {
+    using S = handheld::AnnounceScheduler;
+    const auto ev = announceScheduler.poll(uint32_t(millis()), userConfig.settings().announceInterval,
+                                           loraIface.isOnline() && loraIface.airtimeLimited(),
+                                           [](S::Action, uint8_t) {
+                                               const auto r = announceWithName();
+                                               return r == ProtocolBackend::AnnounceResult::Sent ? S::Result::Sent
+                                                      : r == ProtocolBackend::AnnounceResult::Deferred
+                                                          ? S::Result::Deferred
+                                                          : S::Result::Failed;
+                                           });
+    if (ev.action != S::Action::None)
+        Serial.printf("[rns] %s announce: %s (attempt %u)\n", ev.action == S::Action::Startup ? "boot" : "periodic",
+                      ev.result == S::Result::Sent       ? "sent"
+                      : ev.result == S::Result::Deferred ? "queued"
+                      : ev.result == S::Result::Skipped  ? "skipped, airtime busy"
+                                                         : "not sent",
+                      unsigned(ev.attempt));
+}
+
+// Runs in the device-service task (core 0) once the storage owner is bound.
+void networkPoll() {
+    static bool bootRecorded = false;
+    if (!bootRecorded && backend->pollRadioBeforeBlockingWork()) {
+        bootRecorded = true;
+        Preferences prefs;
+        if (prefs.begin(BOARD_BOOT_NAMESPACE, false)) {
+            prefs.putInt("bootc", 0);
+            prefs.end();
+        }
+    }
+    static uint32_t lastRns = 0;
+    const uint32_t now = millis();
+    if (now - lastRns >= 10) {  // ratspeak: protocol/radio no more often than every 10 ms
+        lastRns = now;
+        backend->loop();
+    }
+    if (backend->pollRadioBeforeBlockingWork()) pollScheduledAnnounces();
+    if (announceRequested && backend->pollRadioBeforeBlockingWork()) {
+        announceRequested = false;
+        announceWithName();
+    }
+    if (announceManager && backend->pollRadioBeforeBlockingWork()) announceManager->loop();
+
+    static uint32_t lastBeat = 0;
+    if (millis() - lastBeat >= 60000) {
+        lastBeat = millis();
+        const auto& st = deviceService.ownerStatus();
+        Serial.printf("[rns] heap %lu psram %lu stack %lu paths %u links %u queued %d lora %s\n",
+                      (unsigned long)ESP.getFreeHeap(), (unsigned long)ESP.getFreePsram(),
+                      (unsigned long)st.stackFree, unsigned(backend->pathCount()), unsigned(backend->linkCount()),
+                      backend->lxmfQueuedCount(), loraIface.isOnline() ? "online" : "offline");
+    }
+}
+
+void installHooks() {
+    deviceService.pollNetwork = networkPoll;
+    deviceService.networkStatus = [](handheld::Status& s) {
+        s.radio = radioOnline && radio.isRadioOnline();
+        s.lora = loraIface.isOnline();
+        s.frequency = radio.getFrequency();
+        s.bandwidth = radio.getSignalBandwidth();
+        s.sf = radio.getSpreadingFactor();
+        s.txPower = radio.getTxPower();
+    };
+    deviceService.applyRadio = [](const UserSettings& s, bool accepting) {
+        return applyLiveRadioSettings(radio, loraIface, s, accepting);
+    };
+    deviceService.applyPeripherals = [](const UserSettings&) {
+        const auto data = encodeAnnounceName(displayName(), backend->destinationHashHex().c_str());
+        protocolRuntime.seedAnnounceAppData(data.data(), data.size());
+    };
+    deviceService.homeReady = [] {
+        announceScheduler.begin(uint32_t(millis()), handheld::AnnounceScheduler::Startup::DelayedThree);
+    };
+    deviceService.closeAdmissions = [] {
+        announceScheduler.stop();
+        protocolRuntime.beginMaintenance(loraIface);
+    };
+    deviceService.pollSettlements = [] { protocolRuntime.pollMaintenance(); };
+    deviceService.settlementFailed = [] { return protocolRuntime.maintenanceFailed(); };
+    deviceService.quiescent = [] { return protocolRuntime.maintenanceDrained(); };
+}
+
+}  // namespace
+
+bool begin() {
+    initializeSharedSPIBus();
+    SPI.begin(SPI_SCK, SPI_MISO, SPI_MOSI);
+    pinMode(LORA_CS, OUTPUT);
+    digitalWrite(LORA_CS, HIGH);
+    pinMode(SD_CS, OUTPUT);
+    digitalWrite(SD_CS, HIGH);
+    pinMode(EPD_CS, OUTPUT);
+    digitalWrite(EPD_CS, HIGH);
+
+    // Flash first so the saved radio settings are used from the first SX1262 init.
+    const bool flashOk = flash.begin();
+    if (flashOk) userConfig.load(flash);
+    Serial.printf("[mesh] flash %s\n", flashOk ? "mounted" : "FAILED (defaults)");
+
+    if (flash.resetState() == FlashStore::ResetState::Clear && radio.begin(userConfig.settings().loraFrequency)) {
+        radioOnline = true;
+        applyRadio(userConfig.settings(), "boot");
+    } else {
+        Serial.println("[lora] SX1262 unavailable");
+    }
+
+    digitalWrite(LORA_CS, HIGH);
+    if (sdStore.begin(&SPI, SD_CS)) {
+        if (flash.resetState() == FlashStore::ResetState::Clear)
+            Serial.printf("[sd] %s\n", sdStore.formatForRsDeck() ? "card ready (/bothy)" : "card setup failed");
+    } else {
+        Serial.println("[sd] no card");
+    }
+    if (!flashOk) return false;
+
+    if (!identities.begin(&flash, &sdStore)) {
+        Serial.println("[mesh] identity recovery required; keys preserved, mesh not started");
+        return false;
+    }
+    if (identities.activeIndex() >= 0 || userConfig.settingsPending()) {
+        if (!SettingsTransaction::recover(userConfig, identities, sdStore, flash).complete()) {
+            Serial.println("[mesh] settings recovery pending; mesh not started");
+            return false;
+        }
+    }
+    const auto msgs = messageStore.beginForBoot(&flash, &sdStore, userConfig.settings().sdStorageEnabled);
+    if (msgs == MessageStore::BootResult::Failed) {
+        Serial.println("[mesh] message store failed; mesh not started");
+        return false;
+    }
+
+    // Identity: loaded, or created here from the seeded DRBG (RustEntropy, docs/13 §7).
+    if (!protocolRuntime.begin(&flash, &sdStore, &identities, &messageStore, nullptr, RS_HANDHELD_PROFILE_SMALL,
+                               MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT)) {
+        Serial.println("[mesh] protocol runtime failed; data preserved");
+        return false;
+    }
+    if (!SettingsTransaction::recoverAtBoot(userConfig, identities, sdStore, flash, [] { delay(20); }).complete()) {
+        Serial.println("[mesh] settings recovery required; no interface started");
+        return false;
+    }
+    applyRadio(userConfig.settings(), "committed");
+    protocolRuntime.pump().attachLoRa(&loraIface);
+    if (radioOnline && userConfig.settings().loraEnabled) loraIface.start();
+    Serial.printf("[rns] transport up, lxmf.delivery %s\n", protocolRuntime.destinationHashHex().c_str());
+
+    lxmf.beginStoreOnly(&messageStore);
+    if (!handheld::prepareDiscovery(protocolRuntime, sdStore, flash, displayName(), announceManager)) {
+        Serial.println("[mesh] discovery memory unavailable");
+        return false;
+    }
+    messageStore.releaseStartupSeeds();
+
+    if (!deviceService.begin(announceManager) || !serviceClient.initialize(userConfig)) {
+        Serial.println("[mesh] service memory unavailable");
+        return false;
+    }
+    radio.setYieldCallback([] { yield(); });
+    installHooks();
+    serviceRunner.start();
+    serviceClient.action(handheld::Operation::HomeReady);  // starts the boot announces (3, delayed)
+    started = true;
+    Serial.printf("[mesh] up: radio %s, sd %s, %u KB PSRAM free\n", radioOnline ? "online" : "OFFLINE",
+                  sdStore.isReady() ? "yes" : "no", unsigned(ESP.getFreePsram() / 1024));
+    return true;
+}
+
+void loop() {
+    if (!started) return;
+    serviceRunner.cooperativeTick();
+    serviceClient.poll();
+}
+
+bool running() { return started; }
+
+handheld::ServiceClient& client() { return serviceClient; }
+
+bool command(const char* line) {
+    if (!started) return false;
+    if (std::strcmp(line, "mesh") == 0) {
+        const auto& s = serviceClient.status();
+        Serial.printf("[mesh] ready %d transport %d lora %d paths %lu links %lu queued %ld unread %ld dest %s\n",
+                      s.ready, s.transport, s.lora, (unsigned long)s.paths, (unsigned long)s.links, (long)s.queued,
+                      (long)s.unread, serviceClient.protocol.destinationHashHex().c_str());
+        return true;
+    }
+    if (std::strcmp(line, "announce") == 0) {
+        announceRequested = true;
+        return true;
+    }
+    if (std::strcmp(line, "nodes") == 0) {
+        const auto& nodes = serviceClient.nodes.nodes();
+        Serial.printf("[mesh] %u nodes\n", unsigned(nodes.size()));
+        for (const auto& n : nodes)
+            Serial.printf("[mesh]   %s \"%s\" rssi %d snr %.1f hops %u seen %lus ago\n", n.hash.toHex().c_str(),
+                          n.name.c_str(), n.rssi, n.snr, unsigned(n.hops),
+                          (unsigned long)((millis() - n.lastSeen) / 1000));
+        return true;
+    }
+    if (std::strncmp(line, "send ", 5) == 0) {
+        const char* p = line + 5;
+        const char* sp = std::strchr(p, ' ');
+        if (!sp || sp - p != 32) {
+            Serial.println("[mesh] usage: send <32-hex destination> <text>");
+            return true;
+        }
+        const std::string dest(p, sp - p);
+        serviceClient.action(handheld::Operation::Send, dest, std::string(sp + 1), 0,
+                             [](const handheld::Result& r) {
+                                 Serial.printf("[mesh] send: outcome %d\n", int(r.outcome));
+                             });
+        Serial.println("[mesh] send submitted");  // never log the text (CLAUDE.md)
+        return true;
+    }
+    return false;
+}
+
+}  // namespace bothy::fw::mesh

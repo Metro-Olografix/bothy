@@ -1,0 +1,42 @@
+// Telephony — the modem task on the T-Deck Max (roadmap M3, CLAUDE.md "telephony module").
+//
+// One FreeRTOS task owns UART1 (Serial1, GPIO10/11), RI (GPIO7) and DTR (GPIO8) and drives the portable core
+// bothy::modem::Modem (src/modem, A6). The UI talks to it only through the calls below (from the UI task): requests
+// go into a queue the task drains, events come back through drain(). Nothing here logs numbers or SMS text.
+//
+// Board glue (docs/01, docs/02): modem rail XL9555 P00, PWRKEY P10, call audio P12 + P06. SMS are stored on the SD
+// card under SD_PATH_SMS before the core deletes them from the SIM (D14); without a card they stay on the SIM.
+#pragma once
+
+#include <cstdint>
+#include <string>
+#include <vector>
+
+#include "ModemEvents.h"
+
+namespace bothy::hal {
+class Xl9555;
+}
+
+namespace bothy::fw::phone {
+
+// Start the modem task and power the modem up (D13: the phone starts at boot). `io` must have its safe defaults
+// applied; from now on only the modem task drives P00/P10/P12/P06.
+bool begin(hal::Xl9555& io);
+bool running();
+
+// UI task: events produced since the last call (copied out of the task's queue).
+void drain(std::vector<modem::ModemEvent>& out);
+
+// UI task: requests. They return false only if the queue is full or the task is not running; the core may still
+// refuse them later (bad state), which shows up as events.
+bool dial(const std::string& number);
+bool answer();
+bool hangUp();
+bool dtmf(char digit);
+bool setMute(bool mute);
+bool setVolume(uint8_t level);
+bool sendSms(const std::string& number, const std::string& text, uint32_t client_id);
+bool setPower(bool on);  // kill switch (docs/13 §9): AT+CPOF + rail off / power up again
+
+}  // namespace bothy::fw::phone

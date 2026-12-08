@@ -488,9 +488,11 @@ void LoRaInterface::loop() {
         Serial.printf("[LORA_IF] RX non-split %d bytes while awaiting split frame 2 (kept)\n", payloadSize);
     }
 
-    Serial.printf("[LORA_IF] RX %d bytes (hdr=0x%02X, payload=%d), RSSI=%d, SNR=%.1f\n",
-                  packetSize, header, payloadSize,
-                  _lastRxRssi, _lastRxSnr);
+    // Bothy: also the Reticulum flags and hops bytes (bit 7 of flags = IFAC present), for D8 bring-up. They carry
+    // no addresses or content.
+    Serial.printf("[LORA_IF] RX %d bytes (hdr=0x%02X, payload=%d, rns flags=0x%02X hops=%u), RSSI=%d, SNR=%.1f\n",
+                  packetSize, header, payloadSize, payloadSize > 0 ? raw[RNODE_HEADER_L] : 0,
+                  payloadSize > 1 ? unsigned(raw[RNODE_HEADER_L + 1]) : 0u, _lastRxRssi, _lastRxSnr);
 
     if (_rawSink) {
         _rawSink(raw + RNODE_HEADER_L, payloadSize);

@@ -7,6 +7,10 @@
 - GxEPD2 driver constants (`lib/GxEPD2/src/gdeq/GxEPD2_310_GDEQ031T10.h`): `hasPartialUpdate = true`,
   `hasFastPartialUpdate = true`, `power_on_time = 50 ms`, `power_off_time = 50 ms`,
   **`full_refresh_time = 1100 ms`, `partial_refresh_time = 700 ms`** (these are wait budgets; actual times may be shorter).
+  **Measured on the device 2026-12-08** (`test_epd`, whole 240x320 window for full, small window for partial): partial
+  **705 ms** every time (GxEPD2 `_Update_Part` 647 ms + `_PowerOn` 43 ms + SPI), full **1207 ms** (`_Update_Full`
+  1010 ms + `_PowerOn` 43 ms). The first full refresh after `init()` takes **2350 ms** (GxEPD2 runs two full updates
+  the first time). So the real times are slightly *above* the budgets, not below. The BUSY wait dominates; SPI is ~15 ms.
 - LVGL: LilyGO repo ships **lvgl 8.3.11** and an `Elink_paper/test_lvgl` example (1-bit images via `LV_COLOR_DEPTH 1/8`);
   ratspeak-handheld also uses **lvgl 8.3.11** → same major/minor. Use a 1-bit (or 8-bit grey → threshold) flush to the
   GxEPD2 framebuffer and a refresh policy (partial for small areas, periodic full refresh for ghosting).

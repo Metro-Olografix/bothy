@@ -196,6 +196,7 @@ void Modem::start() {
     creg_ = cereg_ = 4;
     consecutive_timeouts_ = 0;
     sim_retries_ = 0;
+    sim_failure_retries_ = 0;
     cpin_retry_ = false;
     powering_off_ = false;
     csclk_ok_ = false;
@@ -928,6 +929,7 @@ void Modem::cpinResult(const Result& r, const Pending& p) {
     const bool booting = state_ == ModemState::Booting;
     if (have && st == at::PinState::Ready) {
         sim_retries_ = 0;
+        sim_failure_retries_ = 0;
         if (booting || state_ == ModemState::NoSim) {
             if (state_ == ModemState::NoSim) setState(ModemState::Booting);
             pushSimInit();
@@ -952,12 +954,25 @@ void Modem::cpinResult(const Result& r, const Pending& p) {
     // §28.3: 10 = SIM not inserted, 14 = SIM busy (retry).
     if (r.final == at::Final::CmeError && r.code == 10) {
         sim_retries_ = 0;
+        sim_failure_retries_ = 0;
         if (inCall()) endCall(CallEndReason::Remote);
         setState(ModemState::NoSim);
         next_nosim_poll_ = now_ + cfg_.nosim_poll_ms;
         return;
     }
     if (state_ == ModemState::NoSim) return;  // keep polling
+    // 13 = SIM failure. Right after a cold boot the A7682E answers 13 with an empty tray and only later 10 (seen on
+    // the device 2026-12-08, firmware A7682M7_V1.11.1): while booting, 13 is retried like busy, on its own budget.
+    const bool settling = booting && r.final == at::Final::CmeError && r.code == 13;
+    if (settling) {
+        if (++sim_failure_retries_ > cfg_.sim_failure_boot_retries) {
+            fail(ErrorReason::SimFailure);
+            return;
+        }
+        cpin_retry_ = true;
+        cpin_retry_at_ = now_ + cfg_.sim_busy_retry_ms;
+        return;
+    }
     if (r.final == at::Final::CmeError && r.code != 14 && r.code != -1) {
         fail(ErrorReason::SimFailure);
         return;

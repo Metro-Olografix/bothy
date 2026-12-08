@@ -4,9 +4,12 @@
 //   1. entropy seeded inside a bootloader_random_enable() window (docs/13 §7)
 //   2. XL9555 safe defaults: modem rail OFF, LoRa/GPS/IMU rails on, resets released (docs/09 step 3)
 //   3. e-paper (GxEPD2) and keyboard (TCA8418)
-//   4. the Bothy UI (src/ui) on LVGL, with a stub backend: no service runs yet
-// Not yet: touch (driver chosen from test_touch dumps, M0), Reticulum/LXMF (M1), modem task (M3), power (M4).
-// Nothing is transmitted and the modem stays powered off.
+//   3. mesh (app/Mesh: SX1262, flash/SD stores, identity, Reticulum/LXMF runtime, service task on core 0, M1),
+//      before the panel like ratspeak (radio and SD init first on the shared SPI bus)
+//   4. e-paper (GxEPD2) and the Bothy UI (src/ui) on LVGL
+//   then the modem task (app/Telephony, M3): powers the A7682E up and registers (no SIM PIN, D14; no AT+CNMP, D15)
+// Not yet: touch (driver chosen from test_touch dumps, M0), power manager (M4).
+// LoRa transmits announces (D9 parameters).
 
 #include <Arduino.h>
 #include <esp_app_desc.h>
@@ -23,11 +26,15 @@
 #include "Theme.h"
 #include "app/EpdPanel.h"
 #include "app/FirmwareBackend.h"
+#include "app/Mesh.h"
+#include "app/Telephony.h"
 #include "config/BoardConfig.h"
 #include "entropy/EspEntropySource.h"
 #include "hal/Keyboard.h"
 #include "hal/Xl9555.h"
 #include "ratspeak_protocol.h"  // Rust core, built without rsLXST (A3)
+
+SET_LOOP_TASK_STACK_SIZE(16384);  // ratspeak's UI loop size: ServiceClient copies history windows on this stack
 
 #ifndef BOTHY_VERSION
 #define BOTHY_VERSION "0.1.0-dev"
@@ -140,7 +147,26 @@ void startHardware() {
     Serial.printf("[io] XL9555 safe defaults %s\n", io ? "applied" : "FAILED");
     delay(50);  // rails settle before the devices behind them are touched
     Serial.printf("[kbd] TCA8418 %s\n", keyboard.begin() ? "ready" : "not found");
+    if (!bothy::fw::mesh::begin()) Serial.println("[mesh] not running");
+    // After the mesh: the SD card (SMS store, D14) is mounted by then. D13: the phone starts at boot.
+    bothy::fw::phone::begin(expander);
     panel.begin();
+}
+
+// Bring-up console on USB serial: mesh commands (app/Mesh.h). Lines up to 200 characters.
+void pollConsole() {
+    static char line[201];
+    static size_t len = 0;
+    while (Serial.available()) {
+        const char c = char(Serial.read());
+        if (c == '\r' || c == '\n') {
+            line[len] = 0;
+            if (len && !bothy::fw::mesh::command(line)) Serial.println("[con] commands: mesh, announce, nodes, send <hex> <text>");
+            len = 0;
+        } else if (len < sizeof(line) - 1) {
+            line[len++] = c;
+        }
+    }
 }
 
 void requestFullRefresh() { panel.requestFull(millis()); }
@@ -203,6 +229,8 @@ void setup() {
 
 void loop() {
     const uint32_t now = millis();
+    pollConsole();
+    bothy::fw::mesh::loop();
     pollKeyboard();
     if (bothy::ui::shell::running()) bothy::ui::shell::tick(now);
     lv_timer_handler();

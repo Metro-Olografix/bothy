@@ -54,6 +54,10 @@ struct ModemConfig {
     uint32_t nosim_poll_ms = 10000;
     uint32_t sim_busy_retry_ms = 1000;
     uint8_t sim_busy_retries = 10;
+    // +CME ERROR: 13 (SIM failure) while booting: the A7682E reports it for a while after a cold boot before it
+    // settles on 10 (not inserted) or READY (device, 2026-12-08). Retried every sim_busy_retry_ms. TODO(M3): measure
+    // how long it lasts with a SIM in the tray.
+    uint8_t sim_failure_boot_retries = 30;
     // Commands.
     uint32_t prompt_timeout_ms = 5000;     // "> " after AT+CMGS=<len>; not in the manual. TODO(M3): verify
     uint32_t dial_timeout_ms = 30000;      // ATD: manual §2.2.1 gives "-"; Meck waits 30 s
@@ -228,6 +232,7 @@ private:
     uint32_t boot_t_ = 0, boot_start_ = 0, next_probe_ = 0;
     uint8_t consecutive_timeouts_ = 0;
     uint8_t sim_retries_ = 0;
+    uint8_t sim_failure_retries_ = 0;
     uint32_t cpin_retry_at_ = 0;
     bool cpin_retry_ = false;
     bool powering_off_ = false;

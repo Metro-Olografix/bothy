@@ -9,9 +9,9 @@ in automatic mode and Bothy does not write `AT+CNMP` (D15).
 
 | # | Question | How to verify |
 |---|---|---|
-| Q1 | Is the board a Max (and which charger/touch chip)? | Flash LilyGO WireScan: expect 0x5A (DRV2605) + 0x20 (XL9555); charger 0x6A (SY6970) or 0x6B (BQ25896); touch 0x1A (CST328 vs CST3530 → read chip ID) |
+| Q1 | Is the board a Max (and which charger/touch chip)? | Flash LilyGO WireScan: expect 0x5A (DRV2605) + 0x20 (XL9555); charger 0x6A (SY6970) or 0x6B (BQ25896); touch 0x1A (CST328 vs CST3530 → read chip ID). **Closed 2026-12-08:** XL9555 0x20 and DRV2605 0x5A present → Max; charger SY6970 (0x6A); touch answers at 0x1A (chip family still open, `test_touch`) |
 | Q2 | SIM size/location/tray, orientation of sides | Inspect; expected nano-SIM on a tray shared with microSD, slot next to USB-C |
-| Q3 | Modem firmware and IMS | `ATI`, `AT+SIMCOMATI`, `AT+CGMR`; `at*imsrcfg="switch"`; `AT*IMSREAD` |
+| Q3 | Modem firmware and IMS | `ATI`, `AT+SIMCOMATI`, `AT+CGMR`; `at*imsrcfg="switch"`; `AT*IMSREAD`. **Partly closed 2026-12-08:** `A7682M7_V1.11.1` / `A011B15A7682M7` / build `B15V01_241119`; IMS switch on. `AT*IMSREAD` not run yet |
 | Q4 | VoLTE with the owner's SIM/operator | In automatic mode (`AT+CNMP?` answers 2; **do not write `AT+CNMP`**, D15): check `at*imsrcfg="switch"`, place and receive a call, and read `AT+COPS?` / `AT+CPSI?` during the call: access technology stays on LTE (7) = VoLTE, drops to GSM (0) = CSFB |
 | Q5 | Echo in speakerphone calls | Real calls with `AT+CSDVC=3`, tune `AT+CLVL`, `AT+CMICGAIN`, `AT+COUTGAIN` |
 | Q6 | Real idle current | USB power meter/Nordic PPK on battery: baseline, LoRa RX, modem sleep, light sleep |
@@ -19,18 +19,18 @@ in automatic mode and Bothy does not write `AT+CNMP` (D15).
 | Q8 | Interop of the chosen stack with the owner's network | Python `rnsd` + RNode on the same params; Sideband/NomadNet LXMF both directions, ratchets, propagation node, IFAC if used |
 | Q9 | Front light / keyboard backlight PWM ranges, touch-key mapping. Legends are heart / circle / send (LilyGO product photo, `images/LILYGO-T-DECK-MA_7.webp`, 2026-11-25); still unknown which events the touch controller reports for them. The UI uses heart = back, circle = face ↔ app list, send = main action (`src/ui/Shell.h`) | Examples `Elink_paper/*`, `keypad` |
 | Q10 | QWIIC connector pins | Schematic |
-| Q11 | Battery capacity (1400 vs 1500 mAh) | Label / BQ27220 design capacity / full discharge |
-| Q12 | ESP32-S3 chip revision/date code; any eFuse pre-burned by LilyGO | `esptool.py chip_id`, `espefuse.py summary` (read-only — **burn nothing**) |
+| Q11 | Battery capacity (1400 vs 1500 mAh) | Label / BQ27220 design capacity / full discharge **Partly closed 2026-12-08:** the BQ27220 reports DesignCapacity = FullChargeCapacity = 1400 mAh (read only); the label and a full discharge are still open |
+| Q12 | ESP32-S3 chip revision/date code; any eFuse pre-burned by LilyGO | `esptool.py chip_id`, `espefuse.py summary` (read-only — **burn nothing**). **Closed 2026-12-08:** rev v0.2; `espefuse summary`: no security eFuse burned, no key purpose, no protection |
 | Q13 | Is header P6 (UART0: 3V3/TX/RX/GND, schematic p.2) reachable from outside the case? Is it the "QWIIC slot"? | Open the case and inspect |
 | Q14 | Call MEMS mic powered only by the modem MICP line (schematic p.6)? | Modem rail off (P00 LOW) → probe U22 VDD |
-| Q15 | Hidden/undocumented AT commands on the A7682E (e.g. `AT+CSHELL`, root shell on SIM7600G, CVE-2025-26412) | `AT+CSHELL=?` once, note the answer; `AT+AUTOREGCFG?` should be disabled |
+| Q15 | Hidden/undocumented AT commands on the A7682E (e.g. `AT+CSHELL`, root shell on SIM7600G, CVE-2025-26412) | `AT+CSHELL=?` once, note the answer; `AT+AUTOREGCFG?` should be disabled. **Partly closed 2026-12-08:** `AT+CSHELL=?` → `ERROR`; `AT+AUTOREGCFG?` → `ERROR` (not implemented on this firmware) |
 | Q16 | Toolchain: pioarduino 55.03.x `framework = arduino, espidf` builds an SB/FE-capable bootloader and links the ratspeak Rust core | Build-only test env, no eFuse burning (see `13` §5, step S0). **Part 1 done 2026-11-25 (A2):** envs `tdeckmax` and `tdeckmax_release` build on pioarduino 55.03.313 (Arduino 3.3.13, ESP-IDF 5.5.6) with the bootloader compiled from source; PSRAM quad, memory protection, stack protector, power management with tickless idle all accepted. The SB/FE half is moot with D7. **Part 2 done 2026-11-25 (A3):** the Rust core, rebuilt without rsLXST with the pinned esp toolchain 1.95.0.0, links into `tdeckmax` and `tdeckmax_release`; `rs_handheld_rns_*` symbols present in the ELF |
 | Q17 | CMUX + PPP together on the A7682E with `esp_modem` (A7670 has a known CMUX-exit bug and 2-byte CMUX payload issue per the esp_modem docs) | `test_modem_data` steps 1–2 in `14` §8 |
 | Q18 | Does a CSFB voice call suspend or drop the PDP context? Does data resume after hang-up? | `14` §8 step 3, with and without VoLTE |
 | Q19 | Modem current with PPP up but idle (RRC connected), and time to return to CSCLK sleep after PPP closes | Power meter, `14` §8 step 4 |
 | Q20 | Can incoming TCP data wake the host (RI with `AT+CFGRI=1`, or via CMUX) while the modem sleeps? | Open a socket to a test server, let the modem sleep, send data, watch GPIO7 |
 | Q22 | Do SMS arrive and leave while the modem is registered on LTE only (SMS over IMS or over SGs on TIM)? | Needs LTE-only mode, which is an NV write: run it only when the owner approves the `AT+CNMP=38` write (D11, D15), then send and receive an SMS and switch back |
-| Q23 | State of the XL9555 pins between power-on and the first I2C write. The datasheet says all ports reset to inputs with a pull-up; the schematic shows no pull-down on `6609_EN` (10 kΩ in series to the SGM6609 EN pin, p.1), and a 10 kΩ base pull-down on the PWRKEY transistor (p.6), see `01` | Hold the ESP32 in download mode after a cold power-on and measure VDD4V2 and the modem PWRKEY pin |
+| Q23 | State of the XL9555 pins between power-on and the first I2C write. The datasheet says all ports reset to inputs with a pull-up; the schematic shows no pull-down on `6609_EN` (10 kΩ in series to the SGM6609 EN pin, p.1), and a 10 kΩ base pull-down on the PWRKEY transistor (p.6), see `01` | Hold the ESP32 in download mode after a cold power-on and measure VDD4V2 and the modem PWRKEY pin. **2026-12-08:** the expander keeps its state across an ESP32 reset (confirmed); the cold power-on measurement is still open |
 | Q24 | Min-entropy of the ESP32-S3 RNG inside the `bootloader_random_enable()` window. Bothy claims 1 bit per byte (an *estimate*, `src/entropy/HealthTests.h`) | Dump 1 M raw bytes from `EspEntropySource` over serial and run NIST SP 800-90B `ea_non_iid` on a PC; raise the claim only with that evidence |
 | Q25 | Which cell-broadcast message identifiers does IT-alert actually send? 3GPP TS 23.041 V18.2.0 §9.4.1.2.2 and ETSI TS 102 900 V1.3.1 §5.2.1 define the EU-Alert identifiers (level 1 = 4370, level 2 = 4371-4372, ...); neither says which ones Italy uses | Watch `[cbs]` events during an announced IT-alert test in the owner's region (it-alert.it lists tests); read the identifier and DCS |
 | Q26 | What does the modem's default `AT+CSCB` setting route to the host (`+CSCB: 1,"",""` in the manual example)? If every channel reaches the ESP32, frequent broadcasts drain the battery through RI wakes | `test_modem` raw mode: `AT+CSCB?`; watch RI pulses with CNMI bm=2 for an hour. If needed, narrow with the NO_SAVE `AT+CSCB=0,"4352-4400,6400"` (D19) |
@@ -74,6 +74,47 @@ run. Nothing here burns eFuses (D7), writes modem NV settings (D15) or transmits
 | `test_sd` | 7 | Mount on shared SPI, write/read 512 KB under `/bothy/test`, delete it | `mounted, type T, card N MB`; `wrote 512 KB in N ms, read 512 KB in N ms, data OK` | — |
 | `test_lora` | 8 | SX1262 with TCXO 2.4 V, DIO2 RF switch, OCP 140 mA, D9 parameters, sync word 0x1424, continuous RX; `t` sends one 2 dBm test packet | `begin 868.000 MHz BW 125.0 kHz SF 8 CR 4/5: 0`; `DIO2 RF switch: 0, current limit 140 mA: 0, ...`; `[lora] rx N bytes, ... RSSI ... SNR ...` when a mesh node transmits | Q8 (radio, first part) |
 | `test_modem` | 10 | Safe defaults, then the docs/02 power sequence; read-only queries; `raw` = AT passthrough, `off` = AT+CPOF + rail off | `AT answered after N ms`; `ATI`/`AT+CGMR` firmware; `+CPIN: READY` (no SIM PIN, D14); `+CNMP: 2` (automatic, D15); `*IMSRCFG: "switch",...`; `AT+AUTOREGCFG?` disabled; `AT+CSHELL=?` -> `ERROR` expected. IMEI/IMSI/ICCID are masked | Q3, Q15 |
+
+### Results on the owner's unit (2026-12-08, first session)
+
+Logs of the runs are not committed (they hold the IMEI tail); the numbers below are copied from them.
+Before the first flash the factory image was saved with `esptool read-flash 0 0x1000000` (outside the repo, sha256
+`52830437c56e222798e1cb6dcfa25a9a1c3851d933b0ccae0b5e505a93ea340a`).
+
+| Env | Result |
+|---|---|
+| `test_boot` | **pass.** ESP32-S3 (QFN56) rev v0.2, Winbond flash `ef/4018` 16 MB QIO 80 MHz, PSRAM 8192 KB external (eFuse `PSRAM_CAP` = none, i.e. not in-package), memory test OK, internal heap 328 KB free. All security eFuses 0; `espefuse summary` shows no key purpose set, no write/read protection, `VDD_SPI_FORCE` = 1 (flash 3.3 V) |
+| `test_i2c_scan` | **pass.** 0x18, 0x1A, 0x20, 0x28, 0x34, 0x55, 0x5A, 0x6A (SY6970). 0x28 and 0x5A answered too because the expander still held the factory firmware's state (next row) |
+| `test_xl9555` | **pass.** Before init: config `P0=0x00 P1=0xF8` (left by the factory firmware: the XL9555 keeps its state across an ESP32 reset, confirmed). Safe defaults read back as expected. 0x5A (DRV2605) still answers with P05 LOW |
+| `test_epd` | **pass on serial; panel content not yet confirmed by eye.** Partial 705 ms (x5, constant), full 1207 ms, first full after `init()` 2350 ms. Both above the GxEPD2 budgets (`04`). GxEPD2 1.5.5 writes DC/RST before `pinMode()`; the test now configures them first |
+| `test_sd` | **not run:** no card in the tray (`Card Failed! cmd: 0x00`) |
+| `test_lora` | **radio pass.** `begin ... : 0`, DIO2 RF switch, 140 mA, CRC, boosted RX gain all 0 (OK) with TCXO 2.4 V. No mesh packet heard yet (see the listen run below) |
+| `test_modem` | **pass without SIM.** A7682E, `ATI` revision `A7682M7_V1.11.1`, `AT+CGMR` `A011B15A7682M7`, `AT+SIMCOMATI` build `A7682M7_B15V01_241119`. Cold modem: answers 11.1 s after the rail goes on (PWRKEY pulse needed); warm: 1.5 s. `+CNMP: 2`, `*IMSRCFG: "switch","on"` (answers `ERROR` while the modem is still booting), `+CSCLK: 0`, `+CFGRI: 0,60,120`, `AT+AUTOREGCFG?` `ERROR` (command absent on this firmware), `AT+CSHELL=?` `ERROR`. No SIM: `+CPIN` SIM not inserted, `+CEREG: 0,11`, `+CSQ: 23,99`. `AT+CPOF` + rail off works |
+| `test_kbd`, `test_touch` | not run yet (need someone at the keyboard / screen) |
+| `test_lora` listen | 10 min of RX on D9 parameters: 10 packets, RSSI -112..-115 dBm (SNR down to -11.5 dB) and a strong neighbour at -57 dBm; one CRC error. Q8 first part closed |
+| firmware `tdeckmax` (M3, M0 gauge) | Modem task (`app/Telephony`): cold boot → `no_sim` with the tray empty (after the core fix below), polling for a SIM. BQ27220: 100 %, 4257 mV, +472 mA on USB, full/design 1400 mAh |
+| firmware `tdeckmax` (M1) | Boots in ~10 s to the UI; LittleFS formatted on first boot (the factory image's data did not mount, `-84`); identity created (`[IDMGR] Created identity 0`), LoRa interface up, boot announce sent (209 bytes, ratcheted), announces received (Reticulum flags `0x71`/`0x51`: header type 2 via a transport node, **no IFAC bit**), one `lxmf.delivery` node discovered at 2 hops, 3 paths after ~2 min. E-paper refreshes under the shared SPI lock: partial 701 ms, full 1208 ms, LoRa RX keeps running |
+
+Findings that change the plan:
+- **RI (GPIO7) floats while the modem rail is off.** With `INPUT` the ESP32 counted ~880 false falling edges within
+  seconds of `AT+CPOF`; with `INPUT_PULLUP` none. The firmware must use the internal pull-up on GPIO7 (or disable the
+  RI interrupt and RI wake whenever the modem is off), otherwise light sleep wakes constantly. `test_modem` now uses
+  `INPUT_PULLUP`.
+- **Host → device data over USB-Serial/JTAG needs DTR asserted** by the host. With DTR low, writes from the PC time
+  out (the chip still prints). Changing DTR resets the chip. `scripts/capture-serial.py` opens the port with DTR high
+  and RTS low; `pio device monitor` does this by default.
+- The ESP32-S3 USB port failed to enumerate (`error -71`) on the first plug-ins, through the VIA hub and directly;
+  it enumerated after download mode (BOOT + RST) and has been stable since, also through the hub.
+- **`+CME ERROR: 13` (SIM failure) right after a cold modem boot**, with an empty tray; minutes later the same query
+  answers 10 (not inserted). The core treated 13 as fatal; it now retries it while booting
+  (`ModemConfig::sim_failure_boot_retries`, host test `sim_failure_after_cold_boot_settles_to_no_sim`).
+- **No IFAC on the owner's network** as heard from this location (every received packet has bit 7 of the flags
+  byte clear). D8 is still the owner's call; Bothy's IFAC setting stays off.
+- PlatformIO's SCons build drops a two-token `-include FILE` from CMake compile options: Codec2's allocator redirect
+  never reached the firmware build until the mesh runtime referenced `codec2_create` (link error). Fixed with
+  `--include=FILE` in `src/audio/codec2.cmake`.
+- Any other host program that grabs Espressif `303a` ACM ports (the owner's companion daemon does) breaks flashing
+  and resets the board; stop it during bring-up.
 
 Not yet covered by an env: ES8311, haptics, GNSS, fuel gauge (step 12) and the power profile (step 13); they come
 with M4/M5. Driver notes found while writing them:

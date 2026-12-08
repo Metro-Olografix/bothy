@@ -1,9 +1,14 @@
 // FirmwareBackend — the firmware side of src/ui/Backend.h on the T-Deck Max.
 //
-// Roadmap step A4: every method is a stub. Nothing here touches a peripheral; the services arrive with the
-// milestones (M1 Reticulum/LXMF, M3 modem task, M4 power, M5 GNSS share). Each stub logs once with its tag so a
-// flashed board shows which UI actions are not wired yet. Never log numbers or message text (CLAUDE.md).
+// M3: modem state, SMS, calls and network time come from the modem task (app/Telephony).
+// M1: LXMF conversations, messages, announces and LoRa status come from the mesh runtime (app/Mesh, through
+// handheld::ServiceClient). Everything else is still an A4 stub (M3 modem task, M4 power, M5 GNSS share): each stub
+// logs once with its tag so a flashed board shows which UI actions are not wired yet. Never log numbers or message
+// text (CLAUDE.md).
 #pragma once
+
+#include <map>
+#include <string>
 
 #include "Backend.h"
 
@@ -44,8 +49,33 @@ public:
     void setFrontlight(uint8_t level) override;
 
 private:
+    model::Conversation* find(uint32_t conv);
+    model::Conversation& lxmfConversation(const std::string& hex, const std::string& title);
+    void pollMesh(model::Model& m, std::vector<ui::Change>& out);
+    void pollConversationList(model::Model& m, std::vector<ui::Change>& out);
+    void pollHistory(std::vector<ui::Change>& out);
+    void pollPhone(model::Model& m, std::vector<ui::Change>& out);
+    void pollBattery(model::Model& m, uint32_t now_ms, std::vector<ui::Change>& out);
+    model::Conversation& smsConversation(const std::string& number);
+
     model::Model* model_ = nullptr;
     uint32_t next_conv_id_ = 1;
+    uint32_t next_msg_id_ = 1;
+    // Mesh bindings: what the UI last saw of each ServiceClient window/revision.
+    uint32_t open_conv_ = 0;  // LXMF conversation whose history window is watched
+    uint32_t list_revision_ = UINT32_MAX, history_revision_ = UINT32_MAX, node_revision_ = UINT32_MAX;
+    uint32_t incoming_revision_ = UINT32_MAX;
+    uint32_t paths_ = UINT32_MAX;
+    bool lora_ = false, sd_ = false;
+    // Phone: wall clock from network time (D17) as an offset to millis(); outgoing SMS awaiting a result.
+    int64_t clock_offset_s_ = 0;
+    bool clock_set_ = false;
+    struct PendingSms { uint32_t client_id, conv, msg; };
+    std::vector<PendingSms> pending_sms_;
+    uint32_t next_sms_client_ = 1;
+    bool call_incoming_ = false;
+    bool battery_read_ = false;
+    uint32_t battery_at_ = 0;  // the current call started as an incoming one (for the call log)
 };
 
 }  // namespace bothy::fw

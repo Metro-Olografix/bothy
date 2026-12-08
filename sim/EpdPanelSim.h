@@ -1,7 +1,8 @@
 // EpdPanelSim — models the GDEQ031T10 e-paper panel for the desktop simulator.
 //
 // LVGL renders into `frame`. The panel only shows a new frame when the shared EpdRefreshPolicy decides to refresh,
-// and a refresh takes as long as on the real panel (GxEPD2 budgets: 700 ms partial, 1100 ms full). Full refreshes
+// and a refresh takes as long as on the real panel (measured on the device 2026-12-08:
+// 705 ms partial, 1207 ms full; GxEPD2 budgets are 700 / 1100). Full refreshes
 // flash (inverse → black → white → image); partial refreshes leave a faint ghost on pixels that went from ink to
 // paper, which only a full refresh clears. This makes slow or chatty UI visible on the desktop.
 #pragma once
@@ -15,8 +16,8 @@
 class EpdPanelSim {
 public:
     struct Timing {
-        uint32_t partial_ms = 700;   // GxEPD2_310_GDEQ031T10::partial_refresh_time
-        uint32_t full_ms = 1100;     // GxEPD2_310_GDEQ031T10::full_refresh_time
+        uint32_t partial_ms = 705;   // measured, test_epd 2026-12-08 (GxEPD2 budget 700)
+        uint32_t full_ms = 1207;     // measured, test_epd 2026-12-08 (GxEPD2 budget 1100)
     };
     using RefreshDone = std::function<void(bothy::epd::RefreshKind, const bothy::epd::Rect&, uint32_t now)>;
 

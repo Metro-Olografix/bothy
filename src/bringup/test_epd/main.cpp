@@ -44,6 +44,12 @@ void setup() {
     banner("test_epd");
     prepareSharedSpiBus();  // LoRa and SD deselected: the bus is shared
     SPI.begin(SPI_SCK, SPI_MISO, SPI_MOSI);
+    // GxEPD2 1.5.5 init() writes DC and RST before pinMode(); Arduino 3.3 logs "IO n is not set as GPIO" (seen on the
+    // device 2026-12-08). Configure them first.
+    pinMode(EPD_DC, OUTPUT);
+    digitalWrite(EPD_DC, HIGH);
+    pinMode(EPD_RST, OUTPUT);
+    digitalWrite(EPD_RST, HIGH);
     display.init(115200, true, 2, false);
     display.setRotation(0);
     display.setFont(&FreeMonoBold9pt7b);

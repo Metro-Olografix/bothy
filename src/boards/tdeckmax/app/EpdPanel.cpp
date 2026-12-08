@@ -4,17 +4,29 @@
 #include <GxEPD2_BW.h>
 #include <SPI.h>
 #include <cstring>
+#include <optional>
 
 #include "config/BoardConfig.h"
+#include "hal/SharedSPIBus.h"
 
 namespace bothy::fw {
 namespace {
-// GxEPD2_310_GDEQ031T10 wait budgets (references/T-Deck-MAX/lib/GxEPD2/src/gdeq/GxEPD2_310_GDEQ031T10.h, docs/04).
-constexpr uint32_t kPartialMs = 700;
-constexpr uint32_t kFullMs = 1100;
+// Measured on the device 2026-12-08 (test_epd, docs/04); GxEPD2 budgets are 700 / 1100.
+constexpr uint32_t kPartialMs = 705;
+constexpr uint32_t kFullMs = 1207;
 // Full-frame buffer (page height = HEIGHT), constructed like LilyGO examples/Elink_paper/test_lvgl.
 GxEPD2_BW<GxEPD2_310_GDEQ031T10, GxEPD2_310_GDEQ031T10::HEIGHT> epd(
     GxEPD2_310_GDEQ031T10(EPD_CS, EPD_DC, EPD_RST, EPD_BUSY));
+
+// The panel shares SPI with the SX1262 and the SD card (CLAUDE.md). A refresh holds the shared lock for its SPI
+// transfers but not for the 0.7-1.2 s BUSY wait: GxEPD2 calls this callback outside any transaction while it
+// polls BUSY, and the lock is handed back so the radio task can service DIO1 meanwhile.
+std::optional<SharedSPILock> busLock;
+void busyYield(const void*) {
+    busLock.reset();
+    vTaskDelay(pdMS_TO_TICKS(2));
+    busLock.emplace();
+}
 }  // namespace
 
 bool EpdPanel::begin() {
@@ -23,9 +35,17 @@ bool EpdPanel::begin() {
     digitalWrite(LORA_CS, HIGH);
     pinMode(SD_CS, OUTPUT);
     digitalWrite(SD_CS, HIGH);
-    SPI.begin(SPI_SCK, SPI_MISO, SPI_MOSI);
-    epd.init(115200, true, 2, false);
+    SPI.begin(SPI_SCK, SPI_MISO, SPI_MOSI);  // no-op if the mesh already started the bus
+    // GxEPD2 1.5.5 init() writes DC and RST before pinMode() (Arduino 3.3 logs an error, seen 2026-12-08).
+    pinMode(EPD_DC, OUTPUT);
+    digitalWrite(EPD_DC, HIGH);
+    pinMode(EPD_RST, OUTPUT);
+    digitalWrite(EPD_RST, HIGH);
+    busLock.emplace();
+    epd.init(115200, false, 2, false);
+    epd.epd2.setBusyCallback(busyYield);
     epd.setRotation(0);
+    busLock.reset();
     ready_ = epd.width() == w_ && epd.height() == h_;
     Serial.printf("[epd] GDEQ031T10 %dx%d %s\n", epd.width(), epd.height(), ready_ ? "ready" : "size mismatch");
     return ready_;
@@ -75,9 +95,11 @@ void EpdPanel::start(const epd::RefreshRequest& r, uint32_t now_ms) {
         for (int16_t x = x0; x <= x1; ++x)
             epd.drawPixel(x, y, frame_[size_t(y) * w_ + x] ? GxEPD_BLACK : GxEPD_WHITE);
     const uint32_t t0 = millis();
+    busLock.emplace();
     if (full) epd.display(false);
     else epd.displayWindow(x0, y0, uint16_t(x1 - x0 + 1), uint16_t(y1 - y0 + 1));
     epd.powerOff();  // panel off between refreshes (docs/03); the image stays
+    busLock.reset();
     busy_until_ = 0;  // GxEPD2 returned after BUSY dropped
     Serial.printf("[epd] %s refresh %dx%d at (%d,%d) in %lu ms (budget %lu) [total %lu partial, %lu full]\n",
                   full ? "full" : "partial", x1 - x0 + 1, y1 - y0 + 1, x0, y0, (unsigned long)(millis() - t0),

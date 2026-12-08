@@ -51,11 +51,13 @@ for the area you are touching. Upstream code and datasheets are fetched with `sc
 - **Modem sleep**: `AT+CSCLK=1` + DTR HIGH → ~2 mA LTE sleep, still receives calls/SMS; RI pulses LOW (SMS 120 ms; call 5.9 s
   repeating). Pull DTR LOW before talking to it. CSCLK/CFGRI are not saved — set them after every modem boot
   (`AT+CFGRI=1`, so every URC pulses RI).
+- **RI (GPIO7) floats when the modem rail is off** (level shifter unpowered): use `INPUT_PULLUP` and disable RI wake
+  while the modem is off (measured 2026-12-08, `docs/02`).
 - **Calls are speakerphone only** (no earpiece): `AT+CSDVC=3`; set P12 HIGH + P06 HIGH during calls, restore afterwards.
   Calls have their own MEMS mic wired to the modem; the ESP32 does not process call audio.
 - **Modem policy during testing** (D14, D15, D17): no SIM PIN; never write `AT+CNMP` (automatic mode stays); store each
   SMS on SD, then delete it from the SIM; clock from network time, replaced by GNSS time when there is a fix.
-- **E-paper** GDEQ031T10 (UC8253) via GxEPD2: ~700 ms partial / ~1100 ms full refresh budgets. Batch updates; never
+- **E-paper** GDEQ031T10 (UC8253) via GxEPD2: measured 705 ms partial / 1207 ms full (2026-12-08). Batch updates; never
   refresh per keystroke. Front light PWM GPIO41, keyboard backlight PWM GPIO42.
 - Touch may be **CST328 or CST3530** (I2C 0x1A, INT 12); charger may be **SY6970 (0x6A) or BQ25896 (0x6B)**. Detect at runtime.
 - Wake GPIOs (all RTC-capable): LoRa DIO1 5, modem RI 7, keyboard INT 15, touch INT 12, IMU INT 21, BOOT 0.
@@ -95,6 +97,8 @@ for the area you are touching. Upstream code and datasheets are fetched with `sc
   components are trimmed with `custom_component_remove`; `dependencies.lock` is committed.
 - Env name `tdeckmax`. Typical: `pio run -e tdeckmax`, `pio run -e tdeckmax -t upload`, `pio device monitor -b 115200`.
 - If upload fails: download mode = hold BOOT, tap RST (back of the device), release BOOT.
+- Capture a bring-up run: `~/.platformio/penv/bin/python scripts/capture-serial.py [--seconds N] [--send TEXT@SEC]`
+  (resets, follows the USB port across resets, opens with DTR high: without DTR the S3 ignores host input).
 - Do **not** use ratspeak's prebuilt `libratspeak_protocol.a`: it contains rsLXST code (verified 2026-11-25; removed from
   the tree). Bothy's core: `scripts/fetch-core-sources.sh` (sources into `third_party/`, pinned, no rsLXST), then
   `protocol/build-xtensa-bothy.sh` (esp toolchain 1.95.0.0 from espup, SMALL profile, reproducible) →

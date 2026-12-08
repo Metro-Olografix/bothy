@@ -22,6 +22,9 @@ LilyGO factory firmware `examples/factory/factory.ino`, Meck `examples/companion
 ## Hardware hookup on the T-Deck Max (summary; see `01`)
 
 UART1: MCU TX GPIO10 → modem RXD, modem TXD → MCU RX GPIO11, 115200 8N1. RI → GPIO7, DTR ← GPIO8.
+**RI with the modem off (device, 2026-12-08):** after `AT+CPOF` and P00 LOW the RS0104 is unpowered on the modem
+side and GPIO7 floats: as a plain `INPUT` it produced ~880 false falling edges in seconds. Configure GPIO7 as
+`INPUT_PULLUP` (no false edges seen) and keep the RI wake source disabled while the modem is off.
 Power rail: XL9555 P00 (SGM6609 boost). PWRKEY: XL9555 P10 via NPN. Mic: dedicated MEMS mic → MICP/MICN.
 Speaker: SPK1P/N → RS2257 switch (XL9555 P12 HIGH) → NS4150B amp (XL9555 P06 HIGH) → loudspeaker.
 
@@ -40,6 +43,13 @@ else:
 ```
 
 Power-off: Meck uses `AT+CPOF` (wait OK up to 5 s), then cut the rail (P00 LOW) with PWRKEY released.
+
+Measured on the device (2026-12-08, `test_modem`): from a cold rail the modem answered `AT` 11.1 s after P00 went
+HIGH (silent for 1.5 s → PWRKEY pulse → ~8.5 s more). Warm (rail already on, modem running): 1.5 s. Firmware
+`A7682M7_V1.11.1` (`AT+CGMR` `A011B15A7682M7`). `at*imsrcfg="switch"` answers `ERROR` if asked right after boot and
+`"switch","on"` once the modem has settled: retry it, do not treat the first `ERROR` as "no IMS".
+Likewise `AT+CPIN?` with an empty tray answers `+CME ERROR: 13` (SIM failure) for a while after a cold boot and
+only then `+CME ERROR: 10` (not inserted): the core retries 13 while booting (2026-12-08).
 
 ## Init sequence used by Meck on this hardware (good starting point)
 

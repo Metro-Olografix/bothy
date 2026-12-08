@@ -208,6 +208,9 @@ private:
             w::label(pg, "Conversation not found.");
             return;
         }
+        // Tells the backend which thread is on screen (idempotent for an existing conversation): the firmware loads
+        // that conversation's full history from the message store only while it is shown.
+        shell::backend().openConversation(c->kind, c->address, c->title);
         if (c->unread) shell::backend().markRead(c->id);
         w::header(pg, c->title, "Info", [this, conv_id] { push(kInfo, conv_id); });
         lv_obj_t* link = w::label(pg, linkLine(*c, m), theme::kFontSmall, false);

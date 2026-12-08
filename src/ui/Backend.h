@@ -53,7 +53,8 @@ public:
     virtual void locked() = 0;  // UI is showing the neutral lock screen; the device may sleep
 
     // ---- messages
-    // Find or create a conversation; returns its id.
+    // Find or create a conversation; returns its id. Also called whenever a thread is shown (must be idempotent for
+    // an existing conversation): the firmware keeps the full history of that one conversation loaded.
     virtual uint32_t openConversation(model::Kind kind, const std::string& address, const std::string& title) = 0;
     virtual void sendMessage(uint32_t conv, const std::string& text) = 0;  // SMS: the tap on Send is the confirmation
     virtual void markRead(uint32_t conv) = 0;

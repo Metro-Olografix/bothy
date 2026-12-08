@@ -2,7 +2,15 @@
 
 #include <Arduino.h>
 
+#include <cstdio>
+
+#include "Text.h"
+#include "app/Mesh.h"
+#include "app/Telephony.h"
 #include "config/BoardConfig.h"
+#include "hal/FuelGauge.h"
+#include "reticulum/LXMFStatus.h"
+#include "runtime/ServiceClient.h"
 
 namespace bothy::fw {
 namespace {
@@ -15,26 +23,367 @@ void stub(const char* tag, const char* what) {
     if (n < sizeof seen / sizeof seen[0]) seen[n++] = what;
     Serial.printf("[%s] %s: not wired yet (A4 stub)\n", tag, what);
 }
+
+std::string peerHex(const uint8_t peer[16]) {
+    static const char* d = "0123456789abcdef";
+    std::string h(32, '0');
+    for (int i = 0; i < 16; ++i) {
+        h[2 * i] = d[peer[i] >> 4];
+        h[2 * i + 1] = d[peer[i] & 15];
+    }
+    return h;
+}
+
+// LXMFStatus (src/core/reticulum/LXMFStatus.h) -> the UI's delivery states.
+model::Delivery delivery(uint8_t status) {
+    using handheld::messaging::failedStatus;
+    switch (LXMFStatus(status)) {
+        case LXMFStatus::DRAFT:
+        case LXMFStatus::QUEUED:
+        case LXMFStatus::PROP_QUEUED: return model::Delivery::Queued;
+        case LXMFStatus::SENDING:
+        case LXMFStatus::PROP_SENDING: return model::Delivery::Sending;
+        case LXMFStatus::DELIVERED: return model::Delivery::Delivered;
+        default: break;
+    }
+    return failedStatus(status) ? model::Delivery::Failed : model::Delivery::Sent;
+}
+
+std::string nodeName(handheld::ServiceClient& c, const std::string& hex) {
+    std::string n = c.nodes.lookupName(hex);
+    return n.empty() ? text::shortHash(hex) : text::sanitizeUntrusted(n, 64);
+}
 }  // namespace
+
+model::Conversation* FirmwareBackend::find(uint32_t conv) { return model_ ? model_->conversation(conv) : nullptr; }
+
+model::Conversation& FirmwareBackend::lxmfConversation(const std::string& hex, const std::string& title) {
+    for (auto& c : model_->conversations)
+        if (c.kind == model::Kind::Lxmf && c.address == hex) return c;
+    model::Conversation c;
+    c.id = next_conv_id_++;
+    c.kind = model::Kind::Lxmf;
+    c.address = hex;
+    c.title = title.empty() ? text::shortHash(hex) : title;
+    model_->conversations.push_back(std::move(c));
+    return model_->conversations.back();
+}
+
+void FirmwareBackend::pollMesh(model::Model& m, std::vector<ui::Change>& out) {
+    auto& c = mesh::client();
+    const auto& st = c.status();
+    if (st.lora != lora_ || st.sd != sd_) {
+        lora_ = m.status.lora_ok = st.lora;
+        sd_ = m.status.storage_ok = st.sd;
+        out.push_back({ui::Change::Status});
+    }
+    bool mesh_changed = false;
+    if (m.mesh.identity_hash.empty() && st.ready) {
+        m.mesh.identity_hash = c.protocol.destinationHashHex().c_str();
+        mesh_changed = true;
+    }
+    if (st.paths != paths_) {
+        paths_ = m.mesh.paths = st.paths;
+        mesh_changed = true;
+    }
+    if (c.nodes.revision() != node_revision_) {
+        node_revision_ = c.nodes.revision();
+        m.mesh.announces.clear();
+        const unsigned long now = millis();
+        const int64_t wall = this->now();
+        for (const auto& n : c.nodes.nodes()) {
+            model::Announce a;
+            a.hash = n.hash.toHex().c_str();
+            a.name = n.name.empty() ? text::shortHash(a.hash) : text::sanitizeUntrusted(n.name, 64);
+            a.hops = n.hops;
+            a.rssi = int16_t(n.rssi);
+            a.snr = n.snr;
+            a.heard = wall ? wall - int64_t((now - n.lastSeen) / 1000) : 0;
+            m.mesh.announces.push_back(std::move(a));
+        }
+        mesh_changed = true;
+        // Names may have arrived for conversations that showed a short hash.
+        for (auto& conv : m.conversations)
+            if (conv.kind == model::Kind::Lxmf) conv.title = nodeName(c, conv.address);
+        out.push_back({ui::Change::Conversations});
+    }
+    if (mesh_changed) out.push_back({ui::Change::Mesh});
+}
+
+void FirmwareBackend::pollConversationList(model::Model& m, std::vector<ui::Change>& out) {
+    auto& c = mesh::client();
+    auto& w = c.conversationWindow();
+    if (w.state() == handheld::history::ConversationList::State::Closed) {
+        c.watchConversations();
+        return;
+    }
+    if (!w.visible() || !w.statusReady() || w.revision() == list_revision_) return;
+    list_revision_ = w.revision();
+    for (size_t i = 0; i < w.count(); ++i) {
+        const auto* row = w.row(i);
+        if (!row) continue;
+        const std::string hex = peerHex(row->peer);
+        auto& conv = lxmfConversation(hex, nodeName(c, hex));
+        conv.unread = uint16_t(row->unreadCount);
+        // Conversations without an open history window show their latest message as a one-line preview.
+        if (conv.id != open_conv_ && row->previewLength) {
+            model::Message msg;
+            msg.id = 0x80000000u | next_msg_id_++;
+            msg.outgoing = !(row->flags & handheld::storage::ConversationView::LastIncoming);
+            msg.text = text::sanitizeUntrusted(std::string(row->preview, row->previewLength), 64);
+            if (row->flags & handheld::storage::ConversationView::PreviewTruncated) msg.text += "...";
+            msg.time = int64_t(row->timestamp);
+            msg.state = msg.outgoing ? delivery(row->status) : model::Delivery::Received;
+            conv.messages.assign(1, std::move(msg));
+        }
+    }
+    w.acknowledgePublication(list_revision_);
+    out.push_back({ui::Change::Conversations});
+
+    // A new incoming message: the shell notifies for the most recent conversation whose last message came in.
+    const uint32_t incoming = c.status().incomingRevision;
+    if (incoming_revision_ != UINT32_MAX && incoming != incoming_revision_ && w.count()) {
+        const auto* row = w.row(0);
+        if (row && (row->flags & handheld::storage::ConversationView::LastIncoming)) {
+            auto& conv = lxmfConversation(peerHex(row->peer), "");
+            out.push_back({ui::Change::Message, conv.id, conv.messages.empty() ? 0 : conv.messages.back().id, true});
+        }
+    }
+    incoming_revision_ = incoming;
+}
+
+void FirmwareBackend::pollHistory(std::vector<ui::Change>& out) {
+    if (!open_conv_) return;
+    auto& h = mesh::client().historyWindow();
+    if (!h.visible() || h.revision() == history_revision_) return;
+    model::Conversation* conv = find(open_conv_);
+    if (!conv) return;
+    history_revision_ = h.revision();
+    conv->messages.clear();
+    for (size_t i = 0; i < h.spanCount(); ++i) {
+        const auto* sp = h.span(i);
+        if (!sp) continue;
+        model::Message msg;
+        msg.id = sp->counter * 2 + (sp->incoming() ? 1 : 0);  // stable across reloads
+        msg.outgoing = !sp->incoming();
+        const char* t = h.text(i);
+        msg.text = sp->unavailable() ? std::string("(unavailable)")
+                   : sp->hasAudio()  ? std::string(sp->audioLabel())
+                                     : text::sanitizeUntrusted(t ? std::string(t, sp->textLength) : std::string());
+        msg.audio_ms = sp->nativeAudio() ? uint16_t(sp->audioSeconds() * 1000) : 0;
+        msg.time = int64_t(sp->timestamp);
+        msg.state = msg.outgoing ? delivery(sp->status) : model::Delivery::Received;
+        conv->messages.push_back(std::move(msg));
+    }
+    h.acknowledgePublication(history_revision_);
+    out.push_back({ui::Change::Message, conv->id, conv->messages.empty() ? 0 : conv->messages.back().id, false});
+}
+
+model::Conversation& FirmwareBackend::smsConversation(const std::string& number) {
+    for (auto& c : model_->conversations)
+        if (c.kind == model::Kind::Sms && c.address == number) return c;
+    model::Conversation c;
+    c.id = next_conv_id_++;
+    c.kind = model::Kind::Sms;
+    c.address = number;
+    c.title = number;
+    for (const auto& k : model_->contacts)
+        if (!k.phone.empty() && k.phone == number) c.title = k.name;
+    model_->conversations.push_back(std::move(c));
+    return model_->conversations.back();
+}
+
+namespace {
+model::ModemState uiState(modem::ModemState s) {
+    switch (s) {
+        case modem::ModemState::Off: return model::ModemState::Off;
+        case modem::ModemState::Booting: return model::ModemState::Booting;
+        case modem::ModemState::Registering: return model::ModemState::Registering;
+        case modem::ModemState::NoSim: return model::ModemState::NoSim;
+        case modem::ModemState::Error: return model::ModemState::Error;
+        default: return model::ModemState::Idle;  // Idle and the call states: registered
+    }
+}
+// AT+CSQ rssi 0..31 (99 unknown) to 0..4 bars.
+int8_t bars(int32_t csq) {
+    if (csq < 0 || csq > 31) return -1;
+    return csq < 2 ? 0 : csq < 10 ? 1 : csq < 15 ? 2 : csq < 20 ? 3 : 4;
+}
+}  // namespace
+
+void FirmwareBackend::pollPhone(model::Model& m, std::vector<ui::Change>& out) {
+    std::vector<modem::ModemEvent> evs;
+    phone::drain(evs);
+    using T = modem::ModemEvent::Type;
+    for (const auto& e : evs) {
+        switch (e.type) {
+            case T::State: {
+                const auto s = uiState(e.state);
+                if (s != m.status.modem) {
+                    m.status.modem = s;
+                    if (s != model::ModemState::Idle) m.status.signal_bars = -1;
+                    out.push_back({ui::Change::Status});
+                }
+                break;
+            }
+            case T::Operator:
+                m.status.operator_name = e.text;
+                out.push_back({ui::Change::Status});
+                break;
+            case T::Registration:
+                // CEREG stat 1/5 = registered on LTE; otherwise the CS registration (CREG) carried it.
+                m.status.rat = (e.value2 == 1 || e.value2 == 5) ? "4G" : e.registered ? "2G" : "";
+                out.push_back({ui::Change::Status});
+                break;
+            case T::Signal:
+                m.status.signal_bars = bars(e.value);
+                out.push_back({ui::Change::Status});
+                break;
+            case T::NetworkTime:
+                if (e.utc > 0) {
+                    clock_offset_s_ = e.utc - int64_t(millis() / 1000);
+                    clock_set_ = true;
+                }
+                break;
+            case T::SmsReceived: {
+                auto& c = smsConversation(e.number);
+                model::Message msg;
+                msg.id = 0x80000000u | next_msg_id_++;
+                msg.text = e.text.empty() ? std::string("(message could not be decoded)") : e.text;
+                if (e.flag) msg.text += " [incomplete]";
+                msg.time = e.utc ? e.utc : now();
+                msg.via = model::Via::Cellular;
+                c.messages.push_back(std::move(msg));
+                ++c.unread;
+                out.push_back({ui::Change::Conversations});
+                out.push_back({ui::Change::Message, c.id, c.messages.back().id, true});
+                break;
+            }
+            case T::SmsSent:
+            case T::SmsSendFailed:
+                for (size_t i = 0; i < pending_sms_.size(); ++i) {
+                    if (pending_sms_[i].client_id != e.id) continue;
+                    if (auto* c = find(pending_sms_[i].conv))
+                        for (auto& msg : c->messages)
+                            if (msg.id == pending_sms_[i].msg) {
+                                msg.state = e.type == T::SmsSent ? model::Delivery::Sent : model::Delivery::Failed;
+                                out.push_back({ui::Change::Message, c->id, msg.id, false});
+                            }
+                    pending_sms_.erase(pending_sms_.begin() + i);
+                    break;
+                }
+                break;
+            case T::Call: {
+                auto& call = m.call;
+                if (!e.number.empty()) {
+                    call.number = e.number;
+                    call.name.clear();
+                    for (const auto& k : m.contacts)
+                        if (!k.phone.empty() && k.phone == e.number) call.name = k.name;
+                }
+                switch (e.call_phase) {
+                    case modem::CallPhase::Incoming:
+                        call.state = model::CallState::Incoming;
+                        call_incoming_ = true;
+                        break;
+                    case modem::CallPhase::Dialing: call.state = model::CallState::Dialing; break;
+                    case modem::CallPhase::Alerting: call.state = model::CallState::Alerting; break;
+                    case modem::CallPhase::Active:
+                    case modem::CallPhase::Held:
+                        if (call.state != model::CallState::Active) call.started = now();
+                        call.state = model::CallState::Active;
+                        break;
+                    case modem::CallPhase::Ended: {
+                        model::CallLogEntry entry;
+                        entry.number = call.number;
+                        entry.name = call.name;
+                        entry.time = call.started ? call.started : now();
+                        entry.duration_s = uint32_t(e.value);
+                        entry.dir = e.end_reason == modem::CallEndReason::Missed ? model::CallDir::Missed
+                                    : call_incoming_                                  ? model::CallDir::Incoming
+                                                                                      : model::CallDir::Outgoing;
+                        entry.seen = entry.dir != model::CallDir::Missed;
+                        call_incoming_ = false;
+                        m.call_log.insert(m.call_log.begin(), entry);
+                        call = model::Call{};
+                        out.push_back({ui::Change::CallLog});
+                        break;
+                    }
+                }
+                out.push_back({ui::Change::Call});
+                break;
+            }
+            case T::CellBroadcast:
+                if (e.cb_public_warning) {
+                    model::PublicWarning w;
+                    w.id = 0x80000000u | next_msg_id_++;
+                    w.message_id = e.cb_message_id;
+                    w.text = e.text;
+                    w.time = now();
+                    m.warnings.insert(m.warnings.begin(), std::move(w));
+                    out.push_back({ui::Change::Warning});
+                }
+                break;
+            case T::SimChecked:
+                if (e.sim_changed) Serial.println("[modem] SIM changed since last boot (docs/13 §9)");
+                break;
+            default: break;  // ModemInfo, Warning, SmsStoreFailed, CellBroadcastConfig: logged by the task
+        }
+    }
+}
 
 void FirmwareBackend::load(model::Model& m) {
     model_ = &m;
-    // Nothing is started in A4: say so instead of showing a healthy device.
-    m.status.storage_ok = false;          // microSD not mounted yet (M0)
-    m.status.lora_ok = false;             // SX1262 not started yet (M1)
+    m.status.storage_ok = false;          // set from the mesh service status (SD card)
+    m.status.lora_ok = false;             // set from the mesh service status (M1)
     m.status.modem = model::ModemState::Off;  // modem task comes in M3
     m.status.battery_pct = -1;            // BQ27220 not read yet (M0)
     // LoRa parameters of BoardConfig.h (owner decisions D9/D16).
     char summary[64];
-    snprintf(summary, sizeof summary, "%.3f MHz, BW %lu kHz, SF %d, CR 4/%d (not started)",
-             LORA_DEFAULT_FREQ / 1e6, (unsigned long)(LORA_DEFAULT_BW / 1000), LORA_DEFAULT_SF, LORA_DEFAULT_CR);
+    snprintf(summary, sizeof summary, "%.3f MHz, BW %lu kHz, SF %d, CR 4/%d%s", LORA_DEFAULT_FREQ / 1e6,
+             (unsigned long)(LORA_DEFAULT_BW / 1000), LORA_DEFAULT_SF, LORA_DEFAULT_CR,
+             mesh::running() ? "" : " (mesh not running)");
     m.mesh.lora_summary = summary;
-    Serial.println("[ui] backend: stub, no services running (roadmap A4)");
+    if (mesh::running()) mesh::client().watchConversations();
+    Serial.printf("[ui] backend: mesh %s; modem, power and GNSS are stubs\n", mesh::running() ? "on" : "OFF");
 }
 
-void FirmwareBackend::poll(model::Model&, uint32_t, std::vector<ui::Change>&) {}
+// Battery from the BQ27220 (read only), every 30 s. The first reading also logs the programmed design capacity
+// (docs/09 Q11: 1400 or 1500 mAh).
+void FirmwareBackend::pollBattery(model::Model& m, uint32_t now_ms, std::vector<ui::Change>& out) {
+    if (battery_read_ && now_ms - battery_at_ < 30000) return;
+    battery_at_ = now_ms;
+    static hal::FuelGauge gauge;
+    hal::GaugeReading r;
+    if (!gauge.read(r)) {
+        if (!battery_read_) Serial.println("[pwr] BQ27220 not answering");
+        battery_read_ = true;
+        return;
+    }
+    if (!battery_read_)
+        Serial.printf("[pwr] BQ27220: %u%%, %u mV, %d mA, full %u mAh, design %u mAh, present %d\n", r.soc_pct,
+                      r.voltage_mv, r.current_ma, r.full_mah, r.design_mah, r.present);
+    battery_read_ = true;
+    const int8_t pct = r.present ? int8_t(r.soc_pct) : -1;
+    const bool charging = r.current_ma > 0 && !r.full;
+    if (pct != m.status.battery_pct || charging != m.status.charging) {
+        m.status.battery_pct = pct;
+        m.status.charging = charging;
+        out.push_back({ui::Change::Status});
+    }
+}
 
-int64_t FirmwareBackend::now() { return 0; }  // unknown until network time or GNSS (D17)
+void FirmwareBackend::poll(model::Model& m, uint32_t now_ms, std::vector<ui::Change>& out) {
+    pollBattery(m, now_ms, out);
+    if (phone::running()) pollPhone(m, out);
+    if (!mesh::running()) return;
+    pollMesh(m, out);
+    pollConversationList(m, out);
+    pollHistory(out);
+}
+
+// Network time (D17) once the modem reported it; GNSS replaces it in M5. 0 = unknown.
+int64_t FirmwareBackend::now() { return clock_set_ ? clock_offset_s_ + int64_t(millis() / 1000) : 0; }
 
 // No real lock until phase C (D13): the screen PIN only exists so the UI flow can be exercised.
 // TODO(phase C): replace with the KDF-backed check in docs/13-security.md section 6.
@@ -44,28 +393,102 @@ bool FirmwareBackend::unlock(const std::string& pin) {
 }
 void FirmwareBackend::locked() { stub("ui", "locked"); }
 
-uint32_t FirmwareBackend::openConversation(model::Kind, const std::string&, const std::string&) {
-    stub("lxmf", "openConversation");
-    return next_conv_id_++;
+uint32_t FirmwareBackend::openConversation(model::Kind kind, const std::string& address, const std::string& title) {
+    if (kind == model::Kind::Sms) {
+        auto& c = smsConversation(address);
+        if (!title.empty() && c.title == c.address) c.title = title;
+        return c.id;
+    }
+    if (!mesh::running()) {
+        stub("lxmf", "openConversation");
+        return next_conv_id_++;
+    }
+    std::string hex;
+    for (char ch : address)
+        if (isxdigit(uint8_t(ch))) hex += char(tolower(uint8_t(ch)));
+    auto& conv = lxmfConversation(hex, title.empty() ? nodeName(mesh::client(), hex) : title);
+    if (hex.size() == 32 && open_conv_ != conv.id) {
+        open_conv_ = conv.id;
+        history_revision_ = UINT32_MAX;
+        mesh::client().watchHistory(hex);  // ServiceClient ignores a repeat for the same peer
+    }
+    return conv.id;
 }
-void FirmwareBackend::sendMessage(uint32_t, const std::string&) { stub("lxmf", "sendMessage"); }
-void FirmwareBackend::markRead(uint32_t) { stub("lxmf", "markRead"); }
 
-void FirmwareBackend::dial(const std::string&) { stub("modem", "dial"); }
-void FirmwareBackend::answer() { stub("modem", "answer"); }
-void FirmwareBackend::hangUp() { stub("modem", "hangUp"); }
-void FirmwareBackend::dtmf(char) { stub("modem", "dtmf"); }
-void FirmwareBackend::setMute(bool) { stub("modem", "setMute"); }
-void FirmwareBackend::setVolume(uint8_t) { stub("modem", "setVolume"); }
-void FirmwareBackend::markCallsSeen() { stub("modem", "markCallsSeen"); }
+void FirmwareBackend::sendMessage(uint32_t id, const std::string& text) {
+    model::Conversation* conv = find(id);
+    if (conv && conv->kind == model::Kind::Sms && phone::running()) {
+        model::Message msg;
+        msg.id = 0x80000000u | next_msg_id_++;
+        msg.outgoing = true;
+        msg.text = text;
+        msg.time = now();
+        msg.via = model::Via::Cellular;
+        msg.state = model::Delivery::Sending;
+        const uint32_t client = next_sms_client_++;
+        if (!phone::sendSms(conv->address, text, client)) msg.state = model::Delivery::Failed;
+        else pending_sms_.push_back({client, conv->id, msg.id});
+        conv->messages.push_back(std::move(msg));
+        return;
+    }
+    if (!conv || conv->kind != model::Kind::Lxmf || !mesh::running()) {
+        stub(conv && conv->kind == model::Kind::Sms ? "modem" : "lxmf", "sendMessage");
+        return;
+    }
+    // Shown at once as Queued; the history window replaces it with the stored record and its live status.
+    model::Message msg;
+    msg.id = 0x80000000u | next_msg_id_++;  // outside the store's counter*2 ids used by pollHistory
+    msg.outgoing = true;
+    msg.text = text;
+    msg.time = now();
+    msg.state = model::Delivery::Queued;
+    conv->messages.push_back(std::move(msg));
+    mesh::client().action(handheld::Operation::Send, conv->address, text, 0, [](const handheld::Result& r) {
+        Serial.printf("[lxmf] send: outcome %d\n", int(r.outcome));  // never the text (CLAUDE.md)
+    });
+}
+
+void FirmwareBackend::markRead(uint32_t id) {
+    model::Conversation* conv = find(id);
+    if (conv && conv->kind == model::Kind::Sms) conv->unread = 0;
+    if (!conv || conv->kind != model::Kind::Lxmf || !mesh::running()) return;
+    conv->unread = 0;
+    mesh::client().action(handheld::Operation::MarkRead, conv->address);
+}
+
+void FirmwareBackend::dial(const std::string& number) {
+    if (!phone::dial(number)) stub("modem", "dial");
+}
+void FirmwareBackend::answer() { phone::answer(); }
+void FirmwareBackend::hangUp() { phone::hangUp(); }
+void FirmwareBackend::dtmf(char digit) { phone::dtmf(digit); }
+void FirmwareBackend::setMute(bool mute) {
+    if (phone::setMute(mute) && model_) model_->call.muted = mute;
+}
+void FirmwareBackend::setVolume(uint8_t step) {
+    if (phone::setVolume(step) && model_) model_->call.volume = step;
+}
+void FirmwareBackend::markCallsSeen() {
+    if (!model_) return;
+    for (auto& e : model_->call_log) e.seen = true;
+}
 void FirmwareBackend::acknowledgeWarning(uint32_t) { stub("cbs", "acknowledgeWarning"); }
 // Voice notes (D21): ES8311 capture/playback + Codec2 700C + LXMF audio field come with the audio integration.
 void FirmwareBackend::startMemo(uint32_t) { stub("memo", "startMemo"); }
 void FirmwareBackend::stopMemo(bool) { stub("memo", "stopMemo"); }
 void FirmwareBackend::playMemo(uint32_t, uint32_t) { stub("memo", "playMemo"); }
 
-void FirmwareBackend::announce() { stub("rns", "announce"); }
-void FirmwareBackend::syncPropagation() { stub("rns", "syncPropagation"); }
+void FirmwareBackend::announce() {
+    if (!mesh::running()) return stub("rns", "announce");
+    mesh::client().action(handheld::Operation::Announce, "", "", 0, [this](const handheld::Result& r) {
+        if (r.outcome == handheld::Outcome::Ok && model_) model_->mesh.last_announce = now();
+        Serial.printf("[rns] announce from UI: outcome %d\n", int(r.outcome));
+    });
+}
+void FirmwareBackend::syncPropagation() {
+    if (!mesh::running()) return stub("rns", "syncPropagation");
+    mesh::client().action(handheld::Operation::PropagationSync);
+}
 
 void FirmwareBackend::saveSettings(const model::Settings&) { stub("cfg", "saveSettings"); }
 void FirmwareBackend::saveContact(const model::Contact&) { stub("cfg", "saveContact"); }
