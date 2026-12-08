@@ -6,6 +6,8 @@
 #include "PurgeJournal.h"
 #include "config/Config.h"
 #include <Preferences.h>
+#include <freertos/FreeRTOS.h>
+#include <freertos/task.h>
 #include <limits>
 #include <cerrno>
 #include "util/DisplayText.h"
@@ -145,6 +147,17 @@ Error MessageTransactions::openDirectory(unsigned which, const char* path, bool 
 
 bool MessageTransactions::nextRecord(Cursor& cursor, RecordKey& key) {
     if (cursor.error != Error::None) return false;
+    // BOTHY: every record scan goes through here (MessageStore::loadStartupMetadata at boot, WriteQueue's pending
+    // scan). On a store with many records a scan is seconds of LittleFS reads that never block, so the CPU's idle task
+    // starved and the task watchdog fired (backtraces 2026-12-08). One tick every 100 ms lets it run.
+    {
+        static uint32_t lastPause = 0;
+        const uint32_t now = millis();
+        if (now - lastPause >= 100) {
+            vTaskDelay(1);
+            lastPause = millis();
+        }
+    }
     for (; cursor.medium < (cursor.flashOnly ? 1 : 2);) {
         auto store = medium(cursor.medium);
         if (!cursor.opened) {
