@@ -32,6 +32,8 @@ for the area you are touching. Upstream code and datasheets are fetched with `sc
   `protocol/`, `src/core/` and the Rust core (MIT + no-harm + no-AI-training-dataset clauses) — keep `LICENSE` and
   `NOTICE`. GxEPD2 is GPL-3.0, incompatible with those clauses for distribution: fine only while Bothy is private (D4).
 - Never add `Co-Authored-By` or any AI attribution to commits or PRs (owner instruction).
+- Commits are normally signed (1Password). On 2026-12-08 the owner, away from the PC, asked for unsigned commits
+  (`git -c commit.gpgsign=false`); from `d6ad563` on they are unsigned until the owner re-signs or decides otherwise.
 - Ask the owner before: changing the LoRa frequency plan/TX power defaults, writing modem NV settings
   (`AT*PROD`, IMS XML updates, `AT+IPREX`, `AT+CNMP` saved modes), or any destructive flash/erase operation.
 
@@ -55,6 +57,7 @@ for the area you are touching. Upstream code and datasheets are fetched with `sc
 - **RI (GPIO7) floats when the modem rail is off** (level shifter unpowered): use `INPUT_PULLUP` and disable RI wake
   while the modem is off (measured 2026-12-08, `docs/02`).
 - **Calls are speakerphone only** (no earpiece): `AT+CSDVC=3`; set P12 HIGH + P06 HIGH during calls, restore afterwards.
+  With D24 this path is used for 112 only (cellular calls/SMS frozen, `BOTHY_CELLULAR=0`).
   Calls have their own MEMS mic wired to the modem; the ESP32 does not process call audio.
 - **Modem policy during testing** (D14, D15, D17): no SIM PIN; never write `AT+CNMP` (automatic mode stays); store each
   SMS on SD, then delete it from the SIM; clock from network time, replaced by GNSS time when there is a fix.
@@ -71,8 +74,9 @@ for the area you are touching. Upstream code and datasheets are fetched with `sc
   crate around the Rust `rsReticulumLite`/`rsLXMFLite` core, SMALL profile) and `src/core/` (C++ runtime), both under
   the Reticulum License with ratspeak's `NOTICE`. ratspeak's UI, other boards, launcher and vendor tree are gone;
   ratspeak-handheld is readable in `references/`. The Rust core is **rebuilt from source without rsLXST** (D3). Voice
-  notes are back with upstream Codec2 (LGPL, D21); LXST calls are on hold (D22). Whether M1 uses `src/core`'s runtime
-  or a slimmer Bothy runtime on the C ABI is decided by a spike at M1.
+  notes are back with upstream Codec2 (LGPL, D21) and run on the device; LXST calls are on hold (D22). The M1 spike
+  (2026-12-08) chose `src/core`'s runtime: `src/boards/tdeckmax/app/Mesh.*` is the glue ratspeak kept in
+  `LvglApplication.cpp`.
 - Toolchain (D2): **pioarduino 55.03.x, `framework = arduino, espidf`** (Arduino 3.3 / ESP-IDF 5.5), not ratspeak's
   espressif32@6.7.0. Proven by roadmap step A2 before other firmware code.
 - **Never burn eFuses** (D7): no Secure Boot, flash encryption or eFuse key blocks; `espefuse` only read-only. **Strong
@@ -81,8 +85,9 @@ for the area you are touching. Upstream code and datasheets are fetched with `sc
   key generation). `docs/13-security.md` is the design for that later phase C.
 - LoRa defaults (D9): 868.000 MHz, BW 125 kHz, SF 8, CR 4/5, +22 dBm (owner's choice, above the EU sub-band limit).
 - Bothy uses **its own** NVS namespaces and SD paths (`bothy_*`, `/bothy/...`); never reuse `ratdeck_*`.
-- New **telephony module** = one FreeRTOS task owning UART1, RI and DTR; state machine
-  off → booting → registering → idle(sleep) → incoming/outgoing/active; SMS store on SD; events to UI via queue.
+- **Telephony module** (`app/Telephony`) = one FreeRTOS task owning UART1, RI and DTR; state machine
+  off → booting → registering → idle(sleep) → incoming/outgoing/active (+ no_sim, error); SMS store on SD; events to
+  the UI via a queue; owns the CMUX and the data DLCI (D24).
   Reference implementations: Meck `examples/companion_radio/ui-new/ModemManager.cpp` (MIT) and LilyGO
   `examples/factory/factory.ino`. Name things `modem_*`, not `a7682e_*` (an A7670G board variant exists).
 - Power manager: automatic light sleep with GPIO wake; peripherals off unless used (see `docs/03-power-and-sleep.md`).
@@ -127,8 +132,8 @@ for the area you are touching. Upstream code and datasheets are fetched with `sc
   UI and refresh policy, `src/boards/tdeckmax/` board config, HAL, firmware backend and `compat/NoVoice.cpp` (inert
   live-call stubs, D22), `src/audio/` Codec2 700C adapter for voice notes (library built from `third_party/codec2`
   via `src/audio/codec2.cmake`, D21), `src/core/` ratspeak's runtime (Wi-Fi/TCP and its UI glue removed, D23;
-  `voice/` builds the voice-note pipeline, with the Max's own `boards/tdeckmax/audio/AudioDevice.cpp`, a placeholder
-  until the ES8311 driver: `BOTHY_AUDIO_DEVICE=0`).
+  `voice/` builds the voice-note pipeline, with the Max's own `boards/tdeckmax/audio/AudioDevice.cpp`: the ES8311
+  driver, `BOTHY_AUDIO_DEVICE=1`).
 - **UI without hardware**: desktop simulator in `sim/` (SDL2 + LVGL 8.3.11, emulated 1-bit e-paper with refresh
   timing). `cmake -S sim -B sim/build && cmake --build sim/build -j && ./sim/build/bothy_sim`. UI code in `src/ui/` and the
   refresh policy in `src/epd/` must stay LVGL/standard-C++ only (no Arduino) so the simulator and firmware share them.

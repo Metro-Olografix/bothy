@@ -241,11 +241,11 @@ microReticulum has the same caveat (ChaCha pool stirred from `esp_random()`, see
 
 | Area | Finding | Bothy action |
 |---|---|---|
-| IFAC | Implemented in the Rust Lite core, **not wired** in the firmware ("No handheld IFAC is configured", `src/core/protocol/RustInterfacePump.cpp:343`) | Wire it; required if the owner's network uses IFAC |
+| IFAC | Implemented in the Rust Lite core, **not wired** in the firmware ("No handheld IFAC is configured", `src/core/protocol/RustInterfacePump.cpp:343`) | Wire it; required if the owner's network uses IFAC (2026-12-08: no IFAC seen on the owner's network; D8 open) |
 | Ratchets | Always on, **never enforced**; ring of 64 keys rotating every 12 h (upstream: 512 every 30 min) → ~32-day exposure window | Enforce on Bothy's own LXMF destination after interop tests; shorter rotation |
 | Announces | Always include a display name (device-derived fallback); `stamp_cost` nil; periodic every 30 min | No-name option, manual announce, set an inbound stamp cost |
 | USB console | Always compiled, unauthenticated: set frequency/TX power, send LXMF as the device identity, remote UI that dumps visible labels as JSON (`src/core/diagnostics/DeviceDiagnostics.cpp:385-470`) | **Compile out of release builds** |
-| Wi-Fi/TCP/Auto | Always built, off only at runtime; GitHub release check contacts api.github.com | Remove at compile time for Bothy phase 1 (LoRa only). **Done 2026-11-25:** `HAS_WIFI false` on the T-Deck Max; the interface pump guards its TCP/Auto/Wi-Fi calls, and those drivers, `WiFiConnection`, `NetworkCoordinator` and the release check are not in the build (`src/CMakeLists.txt`). With the LTE data scope (`14`, deferred, D1) the TCP interface would come back and Wi-Fi becomes an owner decision (§13 item 7); the GitHub release check stays out |
+| Wi-Fi/TCP/Auto | Always built, off only at runtime; GitHub release check contacts api.github.com | Remove at compile time for Bothy phase 1 (LoRa only). **Done 2026-11-25:** `HAS_WIFI false` on the T-Deck Max; the interface pump guards its TCP/Auto/Wi-Fi calls, and those drivers, `WiFiConnection`, `NetworkCoordinator` and the release check are not in the build (`src/CMakeLists.txt`). **2026-12-08 (D24):** the TCP client is back for the LTE hub (`HAS_TCP_CLIENT`); Wi-Fi and AutoInterface stay out (Wi-Fi remains an owner decision, §13 item 7); the GitHub release check stays out |
 | Lock screen | None | Required (§10) |
 | Rust core | `#![forbid(unsafe_code)]`, no heap, fixed tables, announce airtime cap 2 %; FFI crate uses `unsafe` | Keep the bounded design; fuzz parsers on host (cargo-fuzz) |
 | Prebuilt `.a` | sha256 matches `PROVENANCE.txt` (self-consistency only); no signature; single author; nightly esp Rust | Rebuild from the pinned sources ourselves, record our hashes |
@@ -339,7 +339,7 @@ who/when) — idea for "Later", not a commitment.
 - **Rebuild the Rust core** from the pinned rsReticulumLite/rsLXMFLite commits without LXST, compare with ratspeak's
   `PROVENANCE.txt`, publish Bothy's own hashes. Aim for reproducible firmware builds (pinned toolchain, pinned
   libraries, `SOURCE_DATE_EPOCH`).
-- **Minimise dependencies:** no Wi-Fi/BLE/TCP stacks compiled in for phase 1 (if the deferred LTE data scope of `14` comes back, its lwIP/PPP/mbedTLS path is
+- **Minimise dependencies:** no Wi-Fi/BLE stacks compiled in (since D24, 2026-12-08, the LTE data scope of `14` is back: its lwIP/PPP/mbedTLS path is
   compiled in, off by default; BLE stays out); review each Arduino library pulled in
   (GxEPD2, SensorLib, Adafruit drivers, HynTouch) and pin exact versions.
 - **Compiler hardening:** `CONFIG_COMPILER_STACK_CHECK_MODE_STRONG`, memory protection on (IDF ≥ 5.0), heap
@@ -349,7 +349,7 @@ who/when) — idea for "Later", not a commitment.
 ## 12. Plan: security work per milestone
 
 Re-mapped on 2026-11-25 to the owner decisions: see `10-roadmap.md` → "Security track" (S5 reduced to no-eFuse
-release hygiene by D7; S7 deferred with LTE data and apps by D1). The table below is the original plan.
+release hygiene by D7; S7 deferred with LTE data and apps by D1, LTE data back in M3 by D24). The table below is the original plan.
 
 | Step | When | Scope |
 |---|---|---|
@@ -359,7 +359,7 @@ release hygiene by D7; S7 deferred with LTE data and apps by D1). The table belo
 | S3 Hardened telephony | M3 | PDU-mode parser with fuzz tests, SIM PIN, SIM-change alarm, least-functionality modem config, modem kill switch. |
 | S4 Mesh hardening | M1/M5 | IFAC wired, ratchets enforced on own destination, announce privacy options, RNS 1.6 stamps. |
 | S5 Device lock-down | Before "daily carry" (M5) | Release env, Secure Boot v2 + flash encryption (release) + HMAC NVS encryption + JTAG/download eFuses, signed OTA from SD. **Owner approval and spare-unit rehearsal first.** |
-| S7 Connectivity and apps | Deferred (D1; was M6/M7) | §14: TLS on the ESP32 with pinning, data-off default, per-app encrypted storage, gateway threat T8 documented for the owner. |
+| S7 Connectivity and apps | LTE data: M3 (D24, 2026-12-08); apps/gateway deferred (D1; was M6/M7) | §14: TLS on the ESP32 with pinning, data-off default, per-app encrypted storage, gateway threat T8 documented for the owner. |
 | S6 Cell monitor | Later | Downgrade/jamming URCs, GNSS-tagged cell table, "Allow 2G" toggle (needs VoLTE confirmed + NV-write approval). |
 
 ## 13. Decisions for the owner
@@ -368,7 +368,7 @@ release hygiene by D7; S7 deferred with LTE data and apps by D1). The table belo
 (pioarduino IDF 5.5), 2 → D3/D4 (ratspeak rebuilt without LXST, private use, no maintainer contact for now),
 3 → D5/D6 (phone works before unlock, mesh waits; balanced lock policy with shred and duress PIN), 4 → D7 (**never
 burn eFuses**: no Secure Boot, no flash encryption, KEK from the passphrase only), 5 → D11 (aim for LTE-only),
-6 → D8 (unknown, to ask the network), 7 and 8 → D1 (deferred with LTE data and the gateway). The list below is kept
+6 → D8 (unknown, to ask the network), 7 and 8 → D1 (deferred with LTE data and the gateway; LTE data back by D24, 2026-12-08). The list below is kept
 as the original question set.
 
 1. **Toolchain:** move from `espressif32@6.7.0` Arduino (IDF 4.4, EOL, no SB/FE through PlatformIO) to
@@ -408,9 +408,10 @@ The scope in `14` and `15` adds an IP link and a gateway. Security rules that fo
 ## Unverified (add to `09` open questions where testable)
 
 - P6 reachability from outside the case and whether it is the QWIIC slot; the call-mic power path on the real board.
-- T-Deck Max ESP32-S3 chip revision and date code (`esptool chip_id`, `espefuse summary`), and whether any eFuse is
-  pre-burned by LilyGO.
-- pioarduino hybrid build producing a working SB+FE bootloader; ratspeak + Rust core on Arduino 3.3 / IDF 5.5.
+- ~~T-Deck Max ESP32-S3 chip revision and date code, and whether any eFuse is pre-burned by LilyGO.~~ Verified
+  2026-12-08: rev v0.2, no security eFuse burned, no key purpose set (`09` Q12).
+- pioarduino hybrid build producing a working SB+FE bootloader (moot with D7). ~~ratspeak + Rust core on Arduino 3.3 /
+  IDF 5.5~~: verified on the device 2026-12-08 (M1).
 - Whether ratspeak emits RNS 1.6 stamps on path requests. (The prebuilt `libratspeak_protocol.a` does contain LXST:
   verified 2026-11-25, D3.)
 - A7682E: ASR SoC model; SIM Toolkit/OTA handling; FOTA image signing; whether the network can push FOTA; behaviour

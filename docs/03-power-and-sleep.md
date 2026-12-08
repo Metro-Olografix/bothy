@@ -60,8 +60,10 @@ their state during ESP32 light sleep (it's an external I2C chip).
    the panel controller (hibernate) between updates.
 5. Front light (GPIO41) and keyboard backlight (GPIO42) PWM: off by default, timed on with input.
 6. GPS (XL9555 P02), IMU 1.8 V rail (P03), haptics (P05), amp (P06) off unless needed.
-7. LTE data (`14`): off by default, up only while syncing; a held-open TCP connection keeps the modem out of sleep.
-   Messages that must arrive while idle come over LoRa or SMS, not LTE.
+7. LTE data (`14`, back by D24): off by default, up only while syncing; a held-open TCP connection keeps the modem
+   out of sleep. Messages that must arrive while idle come over LoRa (SMS is frozen by D24); how long the Reticulum
+   TCP hub stays connected is a power trade-off to measure (`09` Q19, Q20).
 8. Optional "airplane" profiles: modem rail off (P00 LOW after `AT+CPOF`) for mesh-only days.
-9. Battery telemetry from BQ27220; charger control/status via SY6970 (0x6A) or BQ25896 (0x6B) — detect at boot.
+9. Battery telemetry from BQ27220 (read only in the firmware, 2026-12-08); charger control/status via SY6970 (0x6A,
+   the owner's unit) or BQ25896 (0x6B) — detect at boot.
 10. Use the shared-SPI mutex so e-paper updates never block LoRa reads (see `04`).

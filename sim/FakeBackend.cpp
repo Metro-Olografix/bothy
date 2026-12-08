@@ -561,6 +561,11 @@ bool FakeBackend::inject(const std::string& name, const std::string& arg) {
                                       "Back at the hut by six"};
     const int r = rot_++;
     Status& st = m_->status;
+    if ((name == "sms" || name == "call") && !cfg_.cellular) {
+        // D24, like FirmwareBackend: SMS stay on the SD card only, cellular calls are rejected (112 still dials out).
+        std::printf("[sim] %s ignored: cellular is off (D24; --cellular turns it on)\n", name.c_str());
+        return true;
+    }
     if (name == "sms") {
         if (st.modem != ModemState::Idle) {
             std::printf("[sim] sms ignored: modem not registered\n");

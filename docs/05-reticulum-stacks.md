@@ -98,6 +98,7 @@ rns-embedded-core/runtime, reticulum-rs-*), "awesome-reticulum" list for more.
 - **RNS 1.6.2 will drop unstamped announces, path requests and link requests by default** (Bothy: announce and
   path-request stamps are in the C ABI since 2026-11-25; link-request stamps are not yet) (RNS Changelog, 1.6.x
   phased transition). The MCU stack must emit network stamps before the owner's network upgrades.
+- (2026-12-08: the owner's network, as heard from the device, uses **no IFAC**; D8 stays the owner's call.)
 - If the network uses IFAC (interface access codes) on LoRa, check the stack supports IFAC on the LoRa interface
   (microReticulum: yes; Trail Mate: pending; ratspeak: implemented in rns-lite-core and byte-identical to Python RNS
   1.6.1, but not exposed in the C ABI nor wired in the firmware: `tools/interop` rows IFAC-0..7, 2026-11-25).
@@ -126,5 +127,6 @@ rns-embedded-core/runtime, reticulum-rs-*), "awesome-reticulum" list for more.
 6. `audio/`: ES8311 (I2S pins in `01`), AUDIO_SEL LOW + amp P06 for notifications and voice messages.
 7. New **telephony module** (not in ratspeak): modem manager task owning UART1 + RI/DTR, state machine
    (off → booting → registering → idle/sleep → incoming/outgoing/active), SMS store on SD, UI screens (dialer, call,
-   SMS threads), audio route switching. Reference: Meck `ModemManager.cpp` (MIT), LilyGO `factory.ino` phone runtime.
+   SMS threads), audio route switching. (Built as `app/Telephony`; since D24 it mainly owns the CMUX/PPP data link,
+   with cellular calls/SMS frozen except 112.) Reference: Meck `ModemManager.cpp` (MIT), LilyGO `factory.ino` phone runtime.
 8. Power manager tying it together (`03`).

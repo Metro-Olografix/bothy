@@ -13,27 +13,28 @@ passing by. It describes the intent: an open, off-grid, ownerless communicator.
 
 ## Goals (as stated by the owner)
 
-1. Use the device as a **phone substitute when out and about**: voice calls and SMS through the A7682E modem.
-2. Run **Reticulum** natively on the device to join a **LoRa mesh network the owner is helping to build**.
-   - **Reticulum transport is LoRa only for now.** No Reticulum over 4G/TCP in the first iterations, so no
-     PPP/CMUX is required for the Reticulum side. Reticulum over LTE (goal 3) is deferred (D1).
-3. **Use the 4G connection as the device's internet link** (added 2026-11-25): IP data through the A7682E, on demand,
-   without breaking calls, SMS or LoRa. See `14-lte-data.md`.
+1. Use the device as a **phone substitute when out and about**. Originally voice calls and SMS through the A7682E;
+   since **D24 (2026-12-08)** messages and voice go over Reticulum (LXMF, Codec2 voice notes, later LXST calls) and
+   cellular calls/SMS are frozen except **112**.
+2. Run **Reticulum** natively on the device to join a **LoRa mesh network the owner is helping to build**, and (D24)
+   over LTE through a TCP interface to the owner's transport node.
+3. **Use the 4G connection as the device's internet link** (added 2026-11-25, deferred by D1, back by D24): IP data
+   through the A7682E (PPP over CMUX, IP/TLS on the ESP32), on demand. See `14-lte-data.md`.
 4. **Launch apps, including Signal, Telegram and WhatsApp conversations** (added 2026-11-25). These cannot run
    natively on an ESP32-S3; the proposed design is an owner-run gateway bridging them to LXMF. See
    `15-apps-and-messengers.md`.
 5. No existing firmware does both phone and Reticulum (verified 2026-11-25): Bothy must be built.
 
-Goals 3 and 4 were **deferred by the owner on 2026-11-25** (`16-decision-log.md`, D1): Bothy is LoRa mesh + calls/SMS.
-`14` and `15` stay as research for a later phase.
+Goals 3 and 4 were **deferred by the owner on 2026-11-25** (`16-decision-log.md`, D1). On 2026-12-08 **D24** brought
+goal 3 back (the modem is a data link for Reticulum); goal 4 (apps, messenger gateway, `15`) stays deferred.
 
 ## Key decisions made so far
 
 | Decision | Rationale |
 |---|---|
 | Name: **Bothy** | Chosen after collision checks (see `11-naming.md`). |
-| Reticulum over **LoRa only** (phase 1) | Owner decision; simplifies modem integration (plain AT over UART). |
-| Base: **ratspeak-handheld**, Rust core **rebuilt without rsLXST** (owner, 2026-11-25, D3) | The prebuilt core contains LXST code under a non-commercial, no-derivatives licence (verified 2026-11-25); voice memos dropped in v1. |
+| Reticulum over **LoRa only** (phase 1) — superseded by D24: LoRa + LTE (TCP hub over PPP/CMUX) | Owner decision; simplified modem integration (plain AT over UART) until D24. |
+| Base: **ratspeak-handheld**, Rust core **rebuilt without rsLXST** (owner, 2026-11-25, D3) | The prebuilt core contains LXST code under a non-commercial, no-derivatives licence (verified 2026-11-25); voice memos dropped in v1 (back with upstream Codec2 by D21; they run on the device since 2026-12-08). |
 | Toolchain: **pioarduino 55.03.x, `arduino, espidf`, IDF 5.5** (owner, 2026-11-25, D2) | IDF 4.4 is end-of-life; proven first by step A2 (S0) in `10`. |
 | **Private use only**, **no eFuse burning**, phone works before unlock / mesh after (owner, 2026-11-25, D4–D7) | See `16-decision-log.md`. |
 | **Strong encryption deferred until everything else is tested**; no SIM PIN; modem in automatic mode during testing; network time for the clock (owner, 2026-11-25, D13–D17) | Supersedes the unlock and lock parts of D5/D6 and the LTE-only step of D11 for the test phase. The entropy fix stays. See `16`. |
@@ -42,7 +43,7 @@ Goals 3 and 4 were **deferred by the owner on 2026-11-25** (`16-decision-log.md`
 | Alternative base: **microReticulum** (Apache-2.0) | Permissive license, interop-tested vs Python RNS 1.2.9, but **no Ratchets, no Channel/Buffer, no LXMF** — you would write LXMF yourself. |
 | Phone features: new module on top of A7682E AT interface | No Reticulum firmware has telephony. Meck (MeshCore-based, MIT) has a working modem manager on the same hardware family to use as reference. |
 | Region: EU868 | Owner is in Italy. Buy/flash the 868 MHz variant. |
-| LTE data: **PPP over CMUX, IP and TLS on the ESP32** (proposed 2026-11-25, **deferred** 2026-11-25, D1) | The modem's own TLS stops at 1.2 and would hold plaintext in the baseband. Needs the IDF-based build from S0. See `14`. |
+| LTE data: **PPP over CMUX, IP and TLS on the ESP32** (proposed 2026-11-25, deferred by D1, **back by D24** 2026-12-08: CMUX works on the device) | The modem's own TLS stops at 1.2 and would hold plaintext in the baseband. Needs the IDF-based build from S0. See `14`. |
 | Messengers via an **owner-run gateway over LXMF** (proposed 2026-11-25, **deferred** 2026-11-25, D1) | WhatsApp/Signal clients cannot run on the ESP32 and their protocols/terms rule out a native client; mautrix bridges + a Matrix↔LXMF bridge reuse the LXMF stack Bothy already needs. See `15`. |
 | Apps: **built-in, signed with the firmware** in v1 (proposed 2026-11-25, **deferred** 2026-11-25, D1) | No process isolation on the S3; loading unsigned code would expose the keys. Sandboxed (WASM) apps later. See `15` §2. |
 
@@ -63,11 +64,12 @@ Feasible. Hardware is not the bottleneck; the work is integration, an e-ink UI, 
 
 ## Known UX constraints to design around
 
-- **Calls are speakerphone only**: there is no earpiece capsule; modem audio goes to the loudspeaker amp.
+- **Calls are speakerphone only**: there is no earpiece capsule; modem audio goes to the loudspeaker amp. (D24: the
+  cellular path is used for 112 only; Reticulum calls will need echo cancellation on the ESP32 for the same reason.)
   Use `AT+CSDVC=3` (speaker phone profile). Echo behaviour must be tested.
-- **E-paper refresh**: GxEPD2 driver constants are ~700 ms partial / ~1100 ms full refresh for GDEQ031T10.
+- **E-paper refresh**: measured on the device 705 ms partial / 1207 ms full (GxEPD2 budgets 700 / 1100).
   Batch keystrokes; never refresh per keypress.
-- **Battery** ~1400 mAh (LilyGO README) / 1500 mAh (LilyGO wiki) — conflicting; plan for 1400.
+- **Battery** 1400 mAh: the BQ27220 reports a design capacity of 1400 mAh (2026-12-08); the label is still unread.
 - **SIM and microSD share one tray** (inferred, see `08-case-and-sim.md`): removing the SIM removes the SD card.
 
 ## Document map

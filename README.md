@@ -1,10 +1,14 @@
 # Bothy
 
-Firmware for the **LilyGO T-Deck Max (H807)**: a Reticulum/LXMF node over LoRa that also works as a phone (SMS and
-voice calls through the SIMCom A7682E modem). The name comes from the Scottish *bothy*, an always-open mountain
+Firmware for the **LilyGO T-Deck Max (H807)**: a Reticulum/LXMF node over LoRa and, through the SIMCom A7682E as a
+data link, over LTE. Messages are LXMF, voice is Codec2 voice notes (live calls over Reticulum later); cellular calls
+and SMS are frozen except 112 (owner decision D24, 2026-12-08). The name comes from the Scottish *bothy*, an always-open mountain
 shelter with no electricity, free for anyone passing by.
 
-Status: **Phase A** of `docs/10-roadmap.md` (work without hardware). Nothing in this tree runs on a T-Deck Max yet.
+Status (2026-12-08): **Phase B** of `docs/10-roadmap.md`. The device arrived; bring-up passed what can be checked
+without someone at it, and the firmware runs the mesh (LXMF in and out over LoRa), the modem task with CMUX, voice
+notes, GNSS time, touch, haptics and the battery gauge. What is open is listed per milestone in `docs/10` and the
+results are in `docs/09` "Results on the owner's unit".
 
 ## Where things are
 

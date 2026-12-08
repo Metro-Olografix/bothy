@@ -1,6 +1,8 @@
 # 14 — LTE data: using the A7682E as the device's internet connection
 
-Research snapshot: 2026-11-25. Status: **deferred by the owner on 2026-11-25** (`16-decision-log.md`, D1); kept as research. Originally proposed scope. The owner added this goal on
+Research snapshot: 2026-11-25. Status: deferred on 2026-11-25 (D1), **back in scope on 2026-12-08 (D24)**: the modem is
+a data link for Reticulum; see "Status" below for what runs on the device. The sections after it are the original
+research; where they assume calls/SMS on the modem, D24 replaced that with "112 only". Originally proposed scope. The owner added this goal on
 2026-11-25 ("people can use the 4G connection, LoRa through Reticulum, and launch apps such as Signal, Telegram,
 WhatsApp"). It changes the phase-1 assumption in `00` that the modem is only used through plain AT commands for
 calls and SMS. The app and messenger side is in `15-apps-and-messengers.md`; the security consequences are in
@@ -74,6 +76,8 @@ Facts from the AT manual V1.09 §10.2.8 (`AT+CMUX`):
 - `<N1>` maximum frame size 1–1500; `<port_speed>` is ignored (set the UART speed **before** enabling CMUX).
 - `NO_SAVE` → must be re-sent after each modem boot. Example read: `+CMUX: 0,0,5,1500,0,0,600`.
 
+(2026-12-08: Bothy uses its own `ModemCmux` inside the existing modem task instead of `esp_modem`, which would
+own the UART and the AT state machine; esp_modem stays the reference for constants, framing and the netif glue.)
 The software path is Espressif's **`esp_modem`** component (esp-protocols), which implements CMUX, PPP and a
 netif for lwIP. Known issues for the A76XX family, from the `esp_modem` documentation (checked 2026-11-25):
 
@@ -87,6 +91,9 @@ netif for lwIP. Known issues for the A76XX family, from the `esp_modem` document
 it would have to be vendored by hand. This is one more reason to settle S0 first.
 
 ## 3. Coexistence with calls and SMS
+
+(D24, 2026-12-08: cellular calls and SMS are frozen except 112, so in practice this is coexistence with a rare 112
+call and with the D14 SMS sweep on the AT DLCI.)
 
 With CMUX the telephony task (CLAUDE.md: "one FreeRTOS task owning UART1, RI and DTR") keeps ownership of the UART,
 and becomes the owner of the CMUX multiplexer instead of the raw byte stream:
@@ -133,12 +140,12 @@ Consequences for a 1400 mAh battery (*estimate*, see `03`):
 
 Design rule: **data is off by default and on demand** ("sync now", sending a message, a timed sync every N
 minutes chosen by the user). A "stay online" mode exists but the UI shows its battery cost. For messages that must
-arrive while the device sleeps, use **LoRa** (Reticulum/LXMF, `15` §5) or **SMS** as the wake-up path, not a
-held-open LTE socket.
+arrive while the device sleeps, use **LoRa** (Reticulum/LXMF, `15` §5) as the wake-up path, not a held-open LTE
+socket (SMS was the other option until D24 froze it).
 
 ## 6. Reticulum over LTE
 
-Phase 1 is LoRa-only by owner decision (`00`). With PPP on the ESP32, adding a Reticulum `TCPClientInterface` to a
+Phase 1 was LoRa-only by owner decision (`00`); D24 adds LTE. With PPP on the ESP32, adding a Reticulum `TCPClientInterface` to a
 transport node the owner runs becomes straightforward: ratspeak already has
 `src/core/transport/TCPClientInterface` (`05`). Uses:
 
@@ -146,7 +153,8 @@ transport node the owner runs becomes straightforward: ratspeak already has
 - Reach the messenger gateway in `15` §5 over LTE when LoRa is out of range.
 
 Caveats: the same keep-alive/power problem as §5; the interface should only be up while data is on. IFAC on that
-interface if the network uses it (`13` §8). It stays a separate milestone (it was M6 before the deferral; `10` has no such milestone now), after LoRa works.
+interface if the network uses it (`13` §8). It is milestone M3 "LTE data link" in `10` since D24 (it was M6 before the deferral). Built 2026-12-08: the TCP client
+connects only while PPP is up; the hub address is a console setting.
 
 ## 7. Wi-Fi
 
@@ -157,10 +165,12 @@ Owner decision (`13` §13, item 7).
 
 ## 8. Implementation steps (each one flashable and testable)
 
+(2026-12-08: steps 1-2 are done inside the firmware rather than a separate env; `AT+CGDCONT` is AUTO_SAVE, so the
+firmware first tries `ATD*99#` on the network's default bearer and the APN write waits for the owner.)
 1. `test_modem_data`: power up, register, `AT+CGDCONT` with the user APN, PPPoS **without** CMUX, DNS + HTTPS GET to
    a known host with certificate check on the ESP32. Observe: `[modem] ppp up ip=…` and the HTTP status code.
 2. Same with CMUX: AT channel answers `AT+CSQ` every 5 s while a 1 MB download runs on PPP.
 3. During a download, call the device: `RING`/`+CLIP` arrives, the call can be answered, and data resumes after
-   hang-up (or the doc records that it does not on CSFB).
+   hang-up (or the doc records that it does not on CSFB). Since D24 only relevant for a 112 call: test once.
 4. Measure current in: PPP up idle, transfer, after PPP close, back in CSCLK sleep (time to sleep).
 5. Reticulum `TCPClientInterface` over PPP to a test `rnsd`; LXMF both ways.

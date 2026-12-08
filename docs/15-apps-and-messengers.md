@@ -35,12 +35,14 @@ read the identity key in RAM would undo the work in `13`, so no unsigned native 
 App API sketch (design; everything stays LVGL/standard C++ so it runs in `sim/`). Since 2026-11-25 the lifecycle
 part exists as UI code only: `src/ui/App.h` (on_start/resume/pause/stop/event) with the built-in apps in
 `src/ui/apps/`, the services behind the `Backend` interface in `src/ui/Backend.h`, exercised in the simulator by a
-scripted fake. Nothing below the `Backend` line (modem, LXMF, PPP, gateway) is implemented yet:
+scripted fake. (2026-12-08: modem, LXMF, voice notes and PPP below the `Backend` line now run on the device; only the
+gateway is missing.) At the time of writing nothing below the `Backend` line was implemented:
 
 ```text
 App lifecycle   : on_start(screen_root), on_resume, on_pause, on_stop, on_event(evt)
 UI              : an LVGL screen owned by the launcher; refresh through the src/epd policy (never per keystroke)
-Messaging       : lxmf_send / lxmf_subscribe(destination), sms_send (goes through the modem task, user-confirmed)
+Messaging       : lxmf_send / lxmf_subscribe(destination), sms_send (goes through the modem task, user-confirmed;
+                  frozen with cellular SMS by D24)
 Network         : net_request(reason) → completes when PPP or Wi-Fi is up (`14`); net_release(); no raw sockets
                   for third-party code
 Storage         : per-app directory /bothy/apps/<app_id>/, encrypted at rest (`13` §6); no access to other apps
@@ -48,7 +50,7 @@ Notifications   : notify(title, body, priority) → lock-screen policy decides w
 Power           : wake-lock style hints; the power manager can refuse (`03`)
 ```
 
-Candidate built-in apps: Messages (LXMF + SMS + bridged chats in one list), Phone, Contacts, Map/GPS share, Settings,
+Candidate built-in apps: Messages (LXMF + SMS + bridged chats in one list; SMS frozen by D24), Phone (112 only since D24), Contacts, Map/GPS share, Settings,
 Notes. The launcher replaces ratspeak's boot-time Standalone/RNode chooser (`05`).
 
 ## 3. Running the messengers natively on the device: not feasible
@@ -127,6 +129,7 @@ has to apply a policy, and the device has to be able to change it:
 
 Voice messages: ratspeak's voice-memo code depends on rsLXST, which has non-commercial "no derivatives" terms
 (`13` §8). Bridging voice notes from WhatsApp/Signal would need a codec path with a clean licence; not planned in v1.
+(2026-12-08: Bothy's own voice notes use upstream Codec2, D21; bridging foreign voice notes is still not planned.)
 
 ## 6. Security and privacy costs (read with `13`)
 
@@ -164,5 +167,5 @@ Voice messages: ratspeak's voice-memo code depends on rsLXST, which has non-comm
 2. Same with Bothy over LoRa (needs M1). Observe: the chat appears in the Bothy message list with the service tag.
 3. Add the airtime policy (favourites, placeholders) and measure LoRa airtime per bridged message.
 4. Add mautrix-signal and mautrix-whatsapp with the owner's accounts, after reading section 6 together.
-5. LXMF over LTE through Reticulum TCP (`14` §6, deferred) for full sync away from the mesh.
+5. LXMF over LTE through Reticulum TCP (`14` §6; back in scope by D24, built 2026-12-08) for full sync away from the mesh.
 6. Launcher + App API refactor of the built-in apps; WASM runtime evaluation only after that.

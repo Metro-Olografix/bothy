@@ -9,9 +9,10 @@ Runs the real Bothy UI code (`src/ui/`) on LVGL 8.3.11 inside an SDL2 window, wi
 
 After the boot screen the simulator runs the whole UI, driven by a fake backend that plays the part of the modem,
 Reticulum/LXMF, the voice-note pipeline and the power manager. It shows only features implemented below the UI
-(`docs/10`): LXMF and SMS messages with voice notes, calls, public warnings (IT-alert), contacts, the mesh and
-settings. Deferred scope (LTE data, Wi-Fi, messenger gateway, D1) and features with nothing behind them yet (notes,
-GNSS) are not in the UI. Like the device, the simulator starts unlocked (D13: no boot passphrase until encryption
+(`docs/10`): LXMF messages with voice notes, the 112 emergency call, public warnings (IT-alert), contacts, the mesh
+and settings. Cellular calls and SMS are frozen by D24 (2026-12-08), like in the firmware (`BOTHY_CELLULAR=0`):
+`--cellular` shows their UI again. Deferred scope (Wi-Fi, messenger gateway, D1) and features with nothing behind
+them yet (notes) are not in the UI. Like the device, the simulator starts unlocked (D13: no boot passphrase until encryption
 lands); the lock screen and PIN still exist as UI. The demo GIF above predates these changes.
 
 The UI aims for as little friction and distraction as possible:
@@ -59,17 +60,19 @@ Offline: after `scripts/fetch-references.sh`, add
 | `--headless --run-ms N --snap-dir DIR` | no window, virtual time; one BMP per panel refresh (CI, screenshots) |
 | `--locked` | start on the lock screen (the device starts unlocked, D13) |
 | `--no-lock` | never auto-lock |
+| `--cellular` | cellular calls and SMS on (off by default, D24; 112 always works) |
 | `--pin DIGITS` | lock-screen PIN (default `1234`) |
 | `--fresh` | first-boot state: no conversations, contacts or call log |
-| `--demo` | an LXMF message, an SMS and an incoming call during the first minute |
+| `--demo` | an LXMF message, an SMS and an incoming call during the first minute (the SMS and the call are ignored unless `--cellular`, as on the device) |
 | `--event MS:NAME[=ARG]` | run an event MS ms after the shell starts; repeatable (see below) |
 
 ### Keys and mouse
 
 The mouse is the touch screen. The three capacitive keys under the display (heart, circle, send, as in
 LilyGO's product photo) are drawn below the panel and can be clicked, or pressed with **F1** heart = back,
-**F2** circle = face ↔ app list, **F3** send = the screen's main action (send, call, answer, unlock). Which
-events the touch controller really reports for them is not verified yet (`docs/09` Q9).
+**F2** circle = face ↔ app list, **F3** send = the screen's main action (send, call, answer, unlock). The
+device's controller (CST66xx) reports three keys, ids 0..2; the firmware maps them to heart / circle / send in that
+order, still to be confirmed by touching them (`docs/09` Q9).
 
 | Key | Effect |
 |---|---|

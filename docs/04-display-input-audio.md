@@ -28,9 +28,10 @@ Implementation rule: one mutex for the bus (ratspeak already has `src/core/hal/S
 `SharedSPILock` RAII + wait/hold stats). Arduino-ESP32 `SPIClass` also locks internally unless HAL locks are disabled.
 Use the GxEPD2 busy callback to yield to other tasks.
 
-## Touch: CST328 / CST3530 (I2C 0x1A, INT GPIO12, RST XL9555 P07)
+## Touch: CST66xx / CST3530 on the unit (I2C 0x1A, INT GPIO12, RST XL9555 P07)
 
-See `01`: chip may be either; LilyGO `HynTouch` library and `touch_hyn_core` example. Meck describes the Max as
+Identified 2026-12-08 (`09` Q1): CST66xx family, 3 touch keys, 240 x 320; driver `src/boards/tdeckmax/hal/Touch`
+(protocol of LilyGO's `hyn_cst66xx.c`). Earlier research: see `01`, the chip could be either; LilyGO `HynTouch` library and `touch_hyn_core` example. Meck describes the Max as
 "CST328 capacitive touch + 3 capacitive buttons" (the three touch keys under the screen: heart / circle / send icons in
 LilyGO renders).
 
@@ -55,11 +56,12 @@ Notes:
 - A headphone connector (U23, "耳机") is on the OUTP/OUTN net after the switch (schematic p.8).
 - LilyGO README: "The sound is too weak → set XL9555 IO06 HIGH to enable the power amplifier."
 - LilyGO libs: `esp_codec_dev` and `ESP8266Audio` (WAV playback from SD example `ES8311/playFormSD`).
-- ratspeak-handheld voice messages (≤15 s, compact codec; Opus clips not playable on handhelds) currently use an
-  ES7210 path on T-Deck Plus → port to ES8311.
+- ratspeak-handheld voice messages (≤15 s, compact codec; Opus clips not playable on handhelds) use an ES7210 path on
+  T-Deck Plus. **Ported 2026-12-08:** Bothy's ES8311 `AudioDevice` (section "ES8311 on the device" below) runs the
+  Codec2 voice-note pipeline (D21).
 - I2S pin naming caveat (ASDOUT/DSDIN) in `01`.
 
-## Haptics: DRV2605 (I2C 0x5A, enable XL9555 P05). Adafruit_DRV2605 lib in LilyGO repo; Meck has `DRV2605Haptic.h`.
+## Haptics: DRV2605 — DRV2605L on the unit (I2C 0x5A, enable XL9555 P05). Bothy: `hal/Haptics` (2026-12-08). Adafruit_DRV2605 lib in LilyGO repo; Meck has `DRV2605Haptic.h`.
 
 ## GNSS: u-blox MIA-M10Q (UART: MCU RX GPIO2, MCU TX GPIO16, PPS GPIO1, power XL9555 P02)
 

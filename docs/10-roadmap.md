@@ -1,22 +1,23 @@
 # 10 — Roadmap
 
-Updated 2026-11-25 after the owner decisions D1–D20 in `16-decision-log.md`. The hardware has not arrived yet, so the
-roadmap has three phases: **Phase A** is everything that can be built and checked without the T-Deck Max, **Phase B**
+Updated 2026-11-25 after the owner decisions D1–D20 in `16-decision-log.md`, and on 2026-12-08 after the device
+arrived and D24 (the modem becomes a data link for Reticulum). The roadmap has three phases: **Phase A** is everything that can be built and checked without the T-Deck Max, **Phase B**
 are the hardware milestones M0–M5, **Phase C** is encryption at rest and the lock, deferred until everything else is
 tested (D13). There are no dates; every step ends with a check the owner can run.
 
 ## Scope
 
-**In:** Reticulum/LXMF over LoRa with the network's parameters (D9); calls and SMS through the A7682E on TIM, in
-automatic network mode, with VoLTE tested but no LTE-only switch yet (D10, D15); no SIM PIN (D14); the e-paper UI
+**In:** Reticulum/LXMF over LoRa with the network's parameters (D9) and over LTE (TCP hub over PPP/CMUX, D24);
+voice notes (D21) and later live calls over Reticulum (D22); 112 through the A7682E in automatic network mode (D15);
+cellular calls/SMS frozen behind a flag (D24; originally in scope with VoLTE on TIM, D10); no SIM PIN (D14); the e-paper UI
 already designed in the simulator; power management; the entropy fix for key generation (S1).
 
 **Deferred until after M5 (D13):** data at rest encrypted with a passphrase-derived key, the boot passphrase and
 lock policy (D5, D6), encrypted identity backup. Until then identity, messages and SMS are stored in plaintext and
 the mesh starts at boot.
 
-**Deferred (D1, D3, D7):** LTE data and Reticulum over LTE (`14`), apps beyond the built-in ones and the messenger
-gateway (`15`), Wi-Fi, voice memos (rsLXST licence), eFuse lock-down (Secure Boot, flash encryption).
+**Deferred (D1, D7):** apps beyond the built-in ones and the messenger gateway (`15`), Wi-Fi, eFuse lock-down
+(Secure Boot, flash encryption). (LTE data came back with D24, voice memos with D21.)
 
 ## Phase A — before the hardware arrives
 
@@ -38,7 +39,8 @@ A2 and A3 come first: if the toolchain or the core rebuild fails, everything aft
 **Follow-ups found in A4:**
 - ~~Compile Wi-Fi, TCP and AutoInterface out (`docs/13` §8).~~ Done 2026-11-25: `HAS_WIFI` guards in
   `src/core/protocol/RustInterfacePump.cpp`; the IP transports and the release check are out of `src/CMakeLists.txt`;
-  no remaining core object references them.
+  no remaining core object references them. **2026-12-08 (D24):** the TCP client is back for the LTE hub
+  (`HAS_TCP_CLIENT`, `src/core/transport/TCPClientInterface`); Wi-Fi and AutoInterface stay out.
 - **M1 wiring of the D8 network policy (C ABI ready since 2026-11-25, `protocol/src/netpolicy.rs`):**
   1. Boot, after `load_identity`: `rs_handheld_rns_set_stamp_policy`, `rs_handheld_rns_set_enforce_ratchets`,
      `rs_handheld_rns_ifac_configure(ctx, LoRa id, ...)` from the settings; `rs_handheld_rns_dest_stamp_load` of the
@@ -52,7 +54,7 @@ A2 and A3 come first: if the toolchain or the core rebuild fails, everything aft
      after `outbound_select`, published capacity min(500, 508 - ifac_size).
   On-device cost (estimate from host measurements, measure in M1): destination stamp at value 25 about 7-14 min of
   one core on average, up to ~40 min at the 95th percentile, once per identity; path-request stamp about 1-4 s.
-- **Voice notes (D21), what is left for the device:** an ES8311 `AudioDevice` (I2S + codec init, XL9555 P12 LOW and
+- **Voice notes (D21) — done 2026-12-08** except sending to a peer and playback by ear (`09` "Results"). Was: an ES8311 `AudioDevice` (I2S + codec init, XL9555 P12 LOW and
   P06 HIGH while playing, Q7 data direction) replacing the placeholder in `src/boards/tdeckmax/audio/`, then
   `BOTHY_AUDIO_DEVICE=1`; the firmware backend wired to ratspeak's memo controller once M1 runs `ProtocolRuntime`;
   measure Codec2 encode/decode time per 40 ms frame (estimate 5-15 / 2-8 ms) via the worker's `encodeUs`/`decodeUs`.
@@ -91,7 +93,7 @@ stores written during testing have to be migrated or wiped when phase C lands.
 | S4 Mesh hardening | M1/M5 | IFAC, ratchets, stamps as settings until D8 is answered |
 | S5 Device lock-down | M5 | **Reduced (D7):** release env, coredump off, console off, signed SD updates checked by the firmware. No eFuse burning. |
 | S6 Cell monitor | Later | Downgrade/jamming URCs; partly covered by LTE-only |
-| S7 Connectivity and apps | Deferred with `14`/`15` | — |
+| S7 Connectivity and apps | LTE data in M3 (D24); apps/gateway deferred with `15` | — |
 
 ## Open questions → where they close
 
@@ -104,9 +106,10 @@ stores written during testing have to be migrated or wiped when phase C lands.
 | Q11 | M0 (label, gauge), M4 (discharge) |
 | Q3, Q4, Q5, Q15 | M3 |
 | Q6 | M4 |
-| Q7 | M5 (only if ES8311 audio is used) |
+| Q7 | Closed 2026-12-08 (voice notes) |
 | Q22 | After M3, only with the owner's approval of the `AT+CNMP=38` write (D15) |
-| Q17–Q21 | Parked with D1 |
+| Q17–Q20 | M3 (LTE data link, D24); Q17 half closed 2026-12-08 |
+| Q21 | Parked with the gateway (D1) |
 
 ## Risks
 
@@ -116,8 +119,8 @@ stores written during testing have to be migrated or wiped when phase C lands.
   automatic light sleep that M4 needs; check before relying on the fallback beyond M1. Owner decides if it happens.
 - **The Rust core sources are not reachable** at the pinned commits, or do not build without LXST. Then the choice
   between asking Ratspeak for an LXST licence and microReticulum + own LXMF (D3) comes back to the owner.
-- **VoLTE on TIM fails** in M3: calls keep working through 2G in automatic mode (D15); LTE-only (D11) is then not
-  possible and the 2G policy goes back to the owner.
+- **VoLTE on TIM fails**: since D24 this matters only for 112, which also works over 2G in automatic mode (D15);
+  LTE-only (D11) would then not be possible and the 2G policy goes back to the owner.
 - **Plaintext during testing** (D13): a lost or seized test device gives away the identity key, messages and SMS.
   The owner accepted this for the test phase.
 - **+22 dBm at 868.0 MHz** (D9) exceeds the EU sub-band limit; the owner accepted this. The channel straddles the
@@ -126,5 +129,5 @@ stores written during testing have to be migrated or wiped when phase C lands.
 
 ## Later
 
-Deferred scope (`14`, `15`, Wi-Fi, voice memos under a clean licence), VoLTE IMS tuning, RNode mode for laptops,
+Deferred scope (`15`, Wi-Fi), live LXST calls (D22, after the grant scope and echo cancellation), VoLTE IMS tuning, RNode mode for laptops,
 custom case, sandboxed third-party apps (WASM), cell monitor (S6).

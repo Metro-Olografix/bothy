@@ -14,9 +14,11 @@ LilyGO factory firmware `examples/factory/factory.ino`, Meck `examples/companion
 - **No GNSS** in the modem (board has a separate MIA-M10Q). LBS (cell-based location) available.
 - AT command set "compatible with SIM800 series" (SIMCom); TinyGSM model `TINY_GSM_MODEM_SIM7672` is what LilyGO uses.
 - `AT+CMUX` (UART multiplexer) is supported, basic mode only, frame size 1–1500, NO_SAVE (§10.2.8). Needed for
-  PPP data + AT at the same time: **not needed in phase 1**, required by the LTE data scope (deferred, D1, see `14`).
+  PPP data + AT at the same time. **In use since D24 (2026-12-08):** `AT+CMUX=0` right after `ATE0`/`AT+CMEE`, AT on
+  DLCI 1, PPP on DLCI 2; verified on the device without a SIM (`14` "Status").
 - Internal TLS (`AT+CSSLCFG`) supports SSL3.0 up to **TLS 1.2 only** — no TLS 1.3. Bothy does TLS on the ESP32 (`14`).
-- Firmware in the field: release note covers A011B05A7682M7 (2023-01-28). Check `AT+SIMCOMATI` / `ATI` on your unit.
+- Firmware in the field: release note covers A011B05A7682M7 (2023-01-28). The owner's unit runs **A7682M7_V1.11.1**
+  (`AT+CGMR` A011B15A7682M7, build B15V01_241119), read 2026-12-08.
 - Module VDD_EXT = 1.8 V, max 50 mA; it powers the RS0104 level shifter's modem side.
 
 ## Hardware hookup on the T-Deck Max (summary; see `01`)

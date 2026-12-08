@@ -19,14 +19,15 @@ README, `docs/A7682E_vs_A7670G.md`; LilyGO wiki T-Deck Max page; Meck `variants/
   - 4G (A7682E) **and** audio codec (ES8311) on the same board (Pro had 4G *or* PCM5102A audio variants).
   - LoRa antenna selection switch (internal/external) controlled by XL9555 (RF switch **SKY13453**).
   - Audio output selection switch (A7682E vs ES8311) controlled by XL9555.
-  - DRV2605 haptic motor driver.
+  - DRV2605 haptic motor driver (the unit has a **DRV2605L**, device id 7, 2026-12-08).
   - E-paper **front light** (Pro had none).
   - Keyboard backlight (also on Pro).
   - "3 x touch button" (capacitive buttons below the screen; Meck describes them as part of the touch panel).
   - "QWIIC slot, power button, antenna mode switch" listed as added features in the comparison sheet.
     **QWIIC pins are not documented in pinmap.md** — check the schematic if needed.
 - Dimensions: T-Deck Pro wiki gives **120 × 66 × 13.5 mm**; case STLs measure 120.15 × 65.85 mm, ~13 mm stack.
-- Battery: README says **3.7 V 1400 mAh**; Max wiki says **1500 mAh**. Plan for 1400.
+- Battery: README says **3.7 V 1400 mAh**; Max wiki says **1500 mAh**. The BQ27220 reports a design capacity of
+  **1400 mAh** (2026-12-08); the label is still unread.
 - A board revision using **A7670G** instead of A7682E exists in the repo (`hardware/T-Deck Max A7670G V0.1.PDF`,
   `docs/A7682E_vs_A7670G.md`): same MCU-side GPIOs, different modem footprint. Use neutral modem naming in code.
 
@@ -97,7 +98,7 @@ Meck's documented safe default for P07..P00: `TOUCH_RST=1, AMP=0, MOTOR_EN=0, LO
 | SCK / MOSI | 36 / 33 (shared) |
 | Front light PWM (`BOARD_EPD_BL`) | **41** |
 
-### Touch (CST328 per pinmap/Meck; CST3530 per wiki — see below), I2C 0x1A
+### Touch (CST328 per pinmap/Meck; CST3530 per wiki — the unit is **CST66xx/CST3530**, 2026-12-08), I2C 0x1A
 
 | Function | GPIO |
 |---|---|
@@ -105,7 +106,9 @@ Meck's documented safe default for P07..P00: `TOUCH_RST=1, AMP=0, MOTOR_EN=0, LO
 | RST | XL9555 P07 |
 
 Note: LilyGO replaced the discontinued CST328 with **CST3530** on T-Deck Pro v1.1 (repo issue #37, different init:
-CST328 uses `cst3xx_fuc`). The Max wiki says CST3530; pinmap/Meck say CST328. **Support both or detect at runtime.**
+CST328 uses `cst3xx_fuc`). The Max wiki says CST3530; pinmap/Meck say CST328. **Resolved 2026-12-08:** the owner's
+unit answers the cst66xx info read (chip type 0xCACA220E, 3 keys, 240 x 320) and not the cst3xx one; Bothy's driver
+is `src/boards/tdeckmax/hal/Touch` (cst66xx protocol only).
 LilyGO ships a `HynTouch` library and examples `touch_hyn_core`, `Elink_paper/touch`.
 
 ### Keyboard (TCA8418 matrix controller), I2C 0x34
@@ -118,7 +121,7 @@ LilyGO ships a `HynTouch` library and examples `touch_hyn_core`, `Elink_paper/to
 
 ### IMU BHI260AP, I2C 0x28 — INT GPIO21, RST not wired, power via XL9555 P03.
 
-### Haptics DRV2605, I2C 0x5A — enable via XL9555 P05.
+### Haptics DRV2605 (DRV2605L on the unit), I2C 0x5A — enable via XL9555 P05.
 
 ### LoRa SX1262 (module **S62F**, embedded 32 MHz TCXO)
 
@@ -180,13 +183,14 @@ Modem USB (VBUS/DP/DM) goes only to test points TP3–TP6 → USB not connected,
 | `BOARD_ES8311_DSDIN` | 17 |
 
 Pinmap warning: macro names follow the existing code convention; read from the codec side the directions can look
-reversed (schematic box on page 8 lists I2S_ASDOUT→IO17, I2S_DSDIN→IO40). **Verify direction with a loopback test.**
+reversed (schematic box on page 8 lists I2S_ASDOUT→IO17, I2S_DSDIN→IO40). **Verified 2026-12-08:** the ESP32 receives the
+microphone on GPIO17 and transmits on GPIO40 (LilyGO's mapping); the microphone is on the left I2S slot (`09` Q7).
 
 ### Other
 
 - BOOT button GPIO0. RST button on the back.
 - Battery: charger **SY6970 (0x6A)** on newer boards, **BQ25896 (0x6B)** on older ones ("now deprecated");
-  fuel gauge **BQ27220 (0x55)**. Detect charger by I2C address at runtime.
+  fuel gauge **BQ27220 (0x55)**. Detect charger by I2C address at runtime. The owner's unit has the **SY6970**.
 - LTR-553ALS light sensor existed on the Pro (marked obsolete); it is **not** in the Max I2C table.
 - Board identification: run LilyGO **WireScan**; Max = DRV2605 (0x5A) **and** XL9555 (0x20) present.
 
