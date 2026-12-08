@@ -154,6 +154,8 @@ private:
     PendingFrame _peek;
     uint64_t _peekIdentity = 0;
     uint32_t _drainEpoch = 1;
+    uint32_t _prStampUs = 0;  // BOTHY: time spent on the current path-request stamp job
+    void stepPathRequestStamps();
     bool _draining = false;
     static_assert(sizeof(PendingFrame) <= 640, "Review pending-frame retention budget");
 };

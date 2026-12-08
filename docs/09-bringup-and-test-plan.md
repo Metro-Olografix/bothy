@@ -100,6 +100,13 @@ Before the first flash the factory image was saved with `esptool read-flash 0 0x
 | firmware `tdeckmax` (M1) | Boots in ~10 s to the UI; LittleFS formatted on first boot (the factory image's data did not mount, `-84`); identity created (`[IDMGR] Created identity 0`), LoRa interface up, boot announce sent (209 bytes, ratcheted), announces received (Reticulum flags `0x71`/`0x51`: header type 2 via a transport node, **no IFAC bit**), one `lxmf.delivery` node discovered at 2 hops, 3 paths after ~2 min. E-paper refreshes under the shared SPI lock: partial 701 ms, full 1208 ms, LoRa RX keeps running |
 
 Findings that change the plan:
+- **Outgoing LXMF failed whenever the path was not already known** (owner's reply, 2026-12-08 evening). Bothy's
+  core defaults to RNS 1.6.1's stamped path requests (`stamp_prs`, `protocol/src/netpolicy.rs`), so
+  `request_path` only queues a stamp job; ratspeak's runtime never stepped it, so no path request left the device
+  and the message ended `failed` after 7 discovery rounds. `RustInterfacePump::stepPathRequestStamps` now drives
+  the job (1024 candidates per pump pass). Measured: stamp in 0.8 s and 5.9 s of work, path to NeURo_Macmini at 3
+  hops, link active, message sent. Own announces are still **unstamped** (no destination-stamp job yet: accepted
+  by RNS 1.6.1 defaults, dropped by nodes that enforce stamps; part of D8).
 - **RI (GPIO7) floats while the modem rail is off.** With `INPUT` the ESP32 counted ~880 false falling edges within
   seconds of `AT+CPOF`; with `INPUT_PULLUP` none. The firmware must use the internal pull-up on GPIO7 (or disable the
   RI interrupt and RI wake whenever the modem is off), otherwise light sleep wakes constantly. `test_modem` now uses

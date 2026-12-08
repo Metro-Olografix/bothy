@@ -241,7 +241,34 @@ void RustInterfacePump::loop() {
     // node queued (rebroadcasts, path responses).
     if (!syncInterfaceFacts()) return;
     rs_handheld_rns_tick(_ctx, _clock->nowMs());
+    stepPathRequestStamps();
     drainOutbound();
+}
+
+// BOTHY (2026-12-08): Bothy's core defaults to RNS 1.6.1's stamp_prs (protocol/src/netpolicy.rs
+// bothy_default_stamp_policy), so request_path only queues a stamp job and "nothing else steps it"
+// (ratspeak_protocol.h, path_request_stamp_step). ratspeak's runtime never called the step, so no
+// path request ever left the device and messages to peers without a known path failed. PR value
+// 15.8 bits is ~57k SHA-256 on average; a bounded budget per pump pass keeps LoRa serviced, and
+// the 15 s job timeout (Transport.py PR_STAMP_TIMEOUT) still applies inside the core.
+void RustInterfacePump::stepPathRequestStamps() {
+    constexpr uint32_t kAttemptsPerPass = 1024;
+    int32_t state = RS_HANDHELD_PR_STAMP_IDLE;
+    const uint32_t t0 = micros();
+    const auto st = rs_handheld_rns_path_request_stamp_step(_ctx, _clock->nowMs(), kAttemptsPerPass, &state);
+    if (st != RS_HANDHELD_OK) {
+        Serial.printf("[rns] path request stamp: error %d (request dropped, will be asked again)\n", int(st));
+        _prStampUs = 0;
+        return;
+    }
+    if (state == RS_HANDHELD_PR_STAMP_IDLE) return;
+    _prStampUs += micros() - t0;
+    if (state == RS_HANDHELD_PR_STAMP_SENT || state == RS_HANDHELD_PR_STAMP_TIMED_OUT) {
+        Serial.printf("[rns] path request stamp %s after %lu ms of work\n",
+                      state == RS_HANDHELD_PR_STAMP_SENT ? "done, request queued" : "TIMED OUT, request dropped",
+                      (unsigned long)(_prStampUs / 1000));
+        _prStampUs = 0;
+    }
 }
 
 void RustInterfacePump::ingest(const uint8_t* data, size_t len, uint8_t ifaceId) {

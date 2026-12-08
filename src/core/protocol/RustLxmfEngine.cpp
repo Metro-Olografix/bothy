@@ -552,6 +552,7 @@ void RustLxmfEngine::preparePacket(Ticket ticket, const uint8_t* raw, size_t len
     while (first < 7 && !(_body.targets & (1u << first))) ++first;
     const uint64_t now = _d.clock->nowMs();
     if (first == 7 || !_d.pump->captureLeaseAt(first, raw, length, now, 120000, _body.lease)) {
+        Serial.printf("[RUST-LXMF] no lease (targets 0x%x first %u)\n", unsigned(_body.targets), unsigned(first));
         value->nextAttempt = now + TX_RETRY_MS; value->phase = Phase::Ready; releaseBody(ticket); return;
     }
     const uint8_t attempt = value->proofCount;
@@ -628,6 +629,7 @@ uint64_t RustLxmfEngine::resourceSendBinding(Ticket ticket, uint8_t iface, const
 void RustLxmfEngine::finishRouteFailure(Ticket ticket) {
     auto* value = row(ticket);
     if (!value) return;
+    Serial.printf("[RUST-LXMF] route failure (proofs %u)\n", unsigned(value->proofCount));
     if (beginRelay(ticket)) return;
     value->flags &= ~Rediscover;
     releaseBody(ticket);
@@ -689,7 +691,9 @@ void RustLxmfEngine::attempt(Ticket ticket) {
             }
             uint8_t tag[16]; RustEntropy::fill(tag, sizeof(tag));
             if (!value->discoveryCount) rs_handheld_rns_drop_path(_d.ctx, value->peer);
-            rs_handheld_rns_request_path(_d.ctx, value->peer, tag, old.interface_id, now);
+            const auto pr = rs_handheld_rns_request_path(_d.ctx, value->peer, tag, old.interface_id, now);
+            if (pr != RS_HANDHELD_OK && pr != RS_HANDHELD_PENDING)  // BOTHY diag: metadata only
+                Serial.printf("[RUST-LXMF] path request refused: %d\n", int(pr));
             ++value->discoveryCount; value->nextAttempt = now + DISCOVERY_RETRY_MS;
             releaseBody(ticket); value->phase = Phase::Ready; return;
         }
@@ -748,9 +752,11 @@ void RustLxmfEngine::attempt(Ticket ticket) {
                 preparePacket(ticket, raw, length, route.interface_id, route.kind == RS_HANDHELD_ROUTE_BROADCAST); return;
             }
         }
+        else Serial.printf("[RUST-LXMF] lxmf_build %d\n", int(built));
         value->flags |= ViaLink;
     }
     if (!_d.links || !_d.resources || route.kind != RS_HANDHELD_ROUTE_DIRECT) {
+        Serial.printf("[RUST-LXMF] FAILED: link path needs a direct route (kind %u)\n", unsigned(route.kind));
         releaseBody(ticket); value->phase = Phase::Settled; setStatus(ticket, LXMFStatus::FAILED); return;
     }
     value->route = route;
