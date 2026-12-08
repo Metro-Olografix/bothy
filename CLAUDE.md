@@ -4,14 +4,15 @@ You are working on **Bothy**, a custom firmware for the **LilyGO T-Deck Max (H80
 e-paper touch display, QWERTY keyboard, SX1262 LoRa, SIMCom A7682E LTE Cat-1 modem, GNSS, ES8311 audio, haptics.
 
 Bothy has two jobs:
-1. **Reticulum/LXMF node over LoRa** that joins the owner's Reticulum mesh network (LoRa only for now — no Reticulum over LTE yet).
-2. **Phone substitute** when out: SMS and voice calls through the A7682E.
+1. **Reticulum/LXMF node** that joins the owner's Reticulum mesh network over LoRa, and over LTE through the modem.
+2. **Phone substitute** when out, **over Reticulum** (D24, 2026-12-08): messages are LXMF, voice is voice notes (D21)
+   and later live calls (LXST, D22). The A7682E is a **data link only** (PPP over CMUX, `docs/14-lte-data.md` option
+   B); cellular calls/SMS are frozen behind a feature flag that is off, **except 112**.
 
-**Deferred by the owner on 2026-11-25** (`docs/16-decision-log.md`, D1): LTE data (`docs/14-lte-data.md`) and apps /
-messenger gateway (`docs/15-apps-and-messengers.md`). Do not build them; keep their UI behind feature flags that are off.
-If they come back: never route user data through the modem's own TLS/HTTP stacks.
+Never route user data through the modem's own TLS/HTTP stacks. **Still deferred** (D1): apps / messenger gateway
+(`docs/15-apps-and-messengers.md`); keep their UI behind feature flags that are off.
 
-Owner decisions are in `docs/16-decision-log.md` (D1–D20); the plan is `docs/10-roadmap.md` (Phase A without hardware,
+Owner decisions are in `docs/16-decision-log.md` (D1–D24); the plan is `docs/10-roadmap.md` (Phase A without hardware,
 then M0–M5, then phase C). Add a row to `16` for every new owner decision.
 
 Everything researched before this repo existed lives in `docs/`. Read `docs/00-project-brief.md` first, then the doc
@@ -84,8 +85,9 @@ for the area you are touching. Upstream code and datasheets are fetched with `sc
   Reference implementations: Meck `examples/companion_radio/ui-new/ModemManager.cpp` (MIT) and LilyGO
   `examples/factory/factory.ino`. Name things `modem_*`, not `a7682e_*` (an A7670G board variant exists).
 - Power manager: automatic light sleep with GPIO wake; peripherals off unless used (see `docs/03-power-and-sleep.md`).
-- LTE data (deferred, D1): if it comes back, the modem task owns CMUX; DLC for AT keeps calls/SMS working, DLC for PPP
-  feeds lwIP through `esp_modem`.
+- LTE data (D24): the modem task owns CMUX; one DLC carries AT (status, registration, 112, the D14 SMS sweep), one
+  carries PPP into lwIP. Data is on demand by default (`docs/14` §5: a held-open socket keeps the modem awake). A
+  Reticulum TCP client interface runs over it to the owner's transport node.
 
 ## Build and flash
 
@@ -114,7 +116,12 @@ for the area you are touching. Upstream code and datasheets are fetched with `sc
   `cmake -S tests/host -B tests/host/build-fuzz -DCMAKE_CXX_COMPILER=clang++ -DBOTHY_FUZZ=ON` then
   `tests/host/build-fuzz/fuzz_<pdu|at|cbm|modem> -max_total_time=1800 <corpus copy>` (never fuzz the committed corpus
   directory in place).
-- Module map: `src/modem/` telephony core (portable C++, A6), `src/entropy/` key material (A7), `src/ui/` + `src/epd/`
+- Firmware app modules (`src/boards/tdeckmax/app/`): `Mesh` (src/core runtime: LoRa, identity, LXMF, service task;
+  TCP hub over LTE), `Telephony` (modem task: UART1/RI/DTR, CMUX, data DLCI dial), `DataLink` (PPP into lwIP),
+  `FirmwareBackend` (Backend.h for the UI), `EpdPanel`. Flags: `BOTHY_CELLULAR` (0, D24: SMS/calls off, 112 kept),
+  `BOTHY_LTE_DATA` (1: CMUX at modem boot). USB console: `mesh`, `nodes`, `announce`, `send <hex> <text>`, `hub`,
+  `hub <host> <port>`, `lte`, `lte up`, `lte down`.
+- Module map: `src/modem/` telephony core (portable C++, A6; `ModemCmux` 27.010 decoder for D24), `src/entropy/` key material (A7), `src/ui/` + `src/epd/`
   UI and refresh policy, `src/boards/tdeckmax/` board config, HAL, firmware backend and `compat/NoVoice.cpp` (inert
   live-call stubs, D22), `src/audio/` Codec2 700C adapter for voice notes (library built from `third_party/codec2`
   via `src/audio/codec2.cmake`, D21), `src/core/` ratspeak's runtime (Wi-Fi/TCP and its UI glue removed, D23;

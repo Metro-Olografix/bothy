@@ -1,0 +1,27 @@
+// DataLink — PPP over the modem's CMUX data DLCI into lwIP (D24, docs/14 option B). Firmware only (ESP-IDF esp_netif).
+//
+// The modem task owns the multiplexer and drives this: it dials ATD*99# on the data DLCI, and on CONNECT calls
+// start(); every byte the modem sends on that DLCI then goes to input(), and lwIP's PPP frames come back through the
+// writer given to start(). IP and TLS run on the ESP32: the modem only carries encrypted bytes (CLAUDE.md).
+// Pattern after esp_modem's netif glue (Apache-2.0): references/esp-protocols/components/esp_modem/src/
+// esp_modem_netif.cpp (driver post_attach + transmit, esp_netif_receive, NETIF_PPP_STATUS / IP_EVENT_PPP_*).
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <functional>
+
+namespace bothy::fw::datalink {
+
+enum class State : uint8_t { Down, Starting, Up, Failed };
+
+using Writer = std::function<void(const uint8_t*, size_t)>;
+
+bool init();                       // esp_netif + event loop + the PPP netif; once, from the modem task
+void start(Writer toModem);        // the data DLCI answered CONNECT: run PPP over it
+void input(const uint8_t* data, size_t len);  // bytes from the data DLCI while PPP runs
+void stop();                       // close PPP (LCP terminate); the DLCI and CMUX stay up (docs/14 §3)
+State state();
+uint32_t ipv4();                   // network byte order, 0 = none
+
+}  // namespace bothy::fw::datalink

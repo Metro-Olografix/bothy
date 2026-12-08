@@ -97,6 +97,7 @@ Modem::Command Modem::make(Cmd k) const {
         case Cmd::Clvl: break;                                                        // not in V1.09
         case Cmd::Clcc: c.text = "AT+CLCC"; c.prefix = "+CLCC:"; break;               // §7.2.6
         case Cmd::Cpof: c.text = "AT+CPOF"; break;                                    // §3.2.5
+        case Cmd::CmuxEnable: c.text = "AT+CMUX=0"; break;                            // §10.2.8 basic mode, NO_SAVE
     }
     return c;
 }
@@ -676,6 +677,13 @@ void Modem::handle(const Command& c, const Result& r, Pending& p) {
         case Cmd::EchoOff:
         case Cmd::Cmee:
             return;  // harmless if refused: echo lines are filtered, verbose errors parsed as code -1
+        case Cmd::CmuxEnable:
+            if (!r.ok()) {
+                warn(Warning::CmuxRefused, r.code);
+                return;
+            }
+            if (!d_.uart.enterMux()) fail(ErrorReason::InitFailed);  // the modem now expects frames
+            return;
         case Cmd::Cgmm:
             if (r.ok() && !p.lines.empty()) {
                 ModemEvent e;
@@ -919,6 +927,7 @@ void Modem::beginInit() {
     consecutive_timeouts_ = 0;
     push(make(Cmd::EchoOff));
     push(make(Cmd::Cmee));
+    if (cfg_.cmux) push(make(Cmd::CmuxEnable));
     push(make(Cmd::Cgmm));
     push(make(Cmd::CpinQuery));
 }
@@ -1223,16 +1232,30 @@ void Modem::endCall(CallEndReason why, int32_t seconds) {
                             c.kind == Cmd::Answer || c.kind == Cmd::Hangup;
                  }),
                  queue_.end());
-    setState(registered_ ? ModemState::Idle : ModemState::Registering);
+    if (nosim_before_call_) {  // an emergency call without a SIM: back to polling for one
+        nosim_before_call_ = false;
+        setState(ModemState::NoSim);
+        next_nosim_poll_ = now_ + cfg_.nosim_poll_ms;
+    } else {
+        setState(registered_ ? ModemState::Idle : ModemState::Registering);
+    }
     emit(e);
     next_sweep_ = now_;  // SMS that arrived during the call
 }
 
+bool Modem::isEmergencyNumber(std::string_view n) { return n == "112"; }  // D24: 112 is kept
+
 bool Modem::dial(std::string_view number) {
     now_ = d_.clock.nowMs();
-    if (state_ != ModemState::Idle) return false;
     std::string n;
     if (!validateDialNumber(number, n)) return false;  // docs/13 §9: no ';' or CR can reach the ATD line
+    // 112 also goes out unregistered or without a SIM (limited service; whether the network accepts a call without
+    // a SIM is the network's decision). Everything else needs a registered, idle modem.
+    const bool emergency = isEmergencyNumber(n);
+    if (state_ != ModemState::Idle &&
+        !(emergency && (state_ == ModemState::Registering || state_ == ModemState::NoSim)))
+        return false;
+    nosim_before_call_ = state_ == ModemState::NoSim;
     Command c = make(Cmd::Dial);
     c.text = "ATD" + n + ";";  // §2.2.1: ';' = voice call
     if (!push(c)) return false;

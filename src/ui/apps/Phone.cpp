@@ -17,7 +17,7 @@ enum PageKind { kPad, kRecent };
 class Phone final : public PagedApp {
 public:
     const char* id() const override { return "phone"; }
-    const char* name() const override { return "Phone"; }
+    const char* name() const override { return shell::model().features.cellular ? "Phone" : "112"; }
     const char* icon() const override { return LV_SYMBOL_CALL; }
     char shortcut() const override { return 'p'; }
     uint32_t badge() const override { return shell::model().missedCalls(); }
@@ -31,14 +31,14 @@ public:
     }
 
     bool onKey(uint32_t k) override {
-        if (top().kind == kPad && k == LV_KEY_ENTER) {
+        if (top().kind == kPad && k == LV_KEY_ENTER && number_) {
             call();
             return true;
         }
         return false;
     }
     bool onAction() override {
-        if (top().kind == kPad) call();
+        if (top().kind == kPad && number_) call();
         return true;
     }
 
@@ -68,7 +68,22 @@ private:
         shell::dial(n);
     }
 
+    // D24: with cellular calls off the app is only the emergency call.
+    void buildEmergency(lv_obj_t* pg) {
+        w::header(pg, "Emergency call");
+        w::label(pg,
+                 "Calls and messages go over Reticulum. The modem is a data link; it still calls 112, also without "
+                 "a SIM where the network allows it.",
+                 theme::kFontSmall);
+        lv_obj_t* r = w::buttonRow(pg);
+        lv_obj_t* b = w::button(r, LV_SYMBOL_CALL " Call 112", [] { shell::dial("112"); }, true);
+        lv_obj_set_width(b, 170);
+        status_ = w::label(pg, statusLine(), theme::kFontSmall, false);
+        lv_obj_set_style_text_align(status_, LV_TEXT_ALIGN_CENTER, 0);
+    }
+
     void buildPad(lv_obj_t* pg) {
+        if (!shell::model().features.cellular) return buildEmergency(pg);
         const uint32_t missed = shell::model().missedCalls();
         w::header(pg, "Phone", missed ? "Recent !" : "Recent", [this] { push(kRecent); });
         number_ = w::textarea(pg, "Number", true);

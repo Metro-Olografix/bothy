@@ -173,7 +173,8 @@ private:
         body_ = w::scrollBody(pg);
         Model& m = shell::model();
         std::vector<const Conversation*> convs;
-        for (const auto& c : m.conversations) convs.push_back(&c);
+        for (const auto& c : m.conversations)
+            if (c.kind != Kind::Sms || m.features.cellular) convs.push_back(&c);  // D24: SMS hidden while off
         std::stable_sort(convs.begin(), convs.end(),
                          [](const Conversation* a, const Conversation* b) { return lastTime(*a) > lastTime(*b); });
         const int64_t now = shell::now();
@@ -375,6 +376,12 @@ private:
     void buildNew(lv_obj_t* pg) {
         w::header(pg, "New message");
         body_ = w::scrollBody(pg);
+        Model& m = shell::model();
+        if (m.features.cellular) buildNewSms();
+        buildNewContacts(m);
+    }
+
+    void buildNewSms() {
         w::section(body_, "SMS to a number");
         lv_obj_t* r = lv_obj_create(body_);
         lv_obj_remove_style_all(r);
@@ -393,16 +400,19 @@ private:
             shell::compose(Kind::Sms, n, n);
         });
         lv_group_focus_obj(num);
+    }
 
-        Model& m = shell::model();
+    void buildNewContacts(Model& m) {
+        const bool sms = m.features.cellular;
         w::section(body_, "Contacts");
         for (const auto& ct : m.contacts) {
             const Contact c = ct;
+            if (c.lxmf.empty() && !sms) continue;
             std::string sub;
             if (!c.lxmf.empty()) sub += "LXMF";
-            if (!c.phone.empty()) sub += std::string(sub.empty() ? "" : " · ") + "SMS " + c.phone;
-            w::row(body_, c.name, sub, "", [c] {
-                if (!c.lxmf.empty() && !c.phone.empty()) {
+            if (!c.phone.empty() && sms) sub += std::string(sub.empty() ? "" : " · ") + "SMS " + c.phone;
+            w::row(body_, c.name, sub, "", [c, sms] {
+                if (!c.lxmf.empty() && !c.phone.empty() && sms) {
                     w::choose(c.name, {{"LXMF over the mesh", [c] { shell::compose(Kind::Lxmf, c.lxmf, c.name); }},
                                        {"SMS " + c.phone, [c] { shell::compose(Kind::Sms, c.phone, c.name); }}});
                 } else if (!c.lxmf.empty()) {
@@ -445,7 +455,8 @@ private:
                 w::section(body_, "Phone number");
                 w::label(body_, c->address);
                 w::label(body_, "SMS is not encrypted: the operator can read it.", theme::kFontSmall);
-                w::button(w::buttonRow(body_), LV_SYMBOL_CALL " Call", [n = c->address] { shell::dial(n); });
+                if (m.features.cellular)
+                    w::button(w::buttonRow(body_), LV_SYMBOL_CALL " Call", [n = c->address] { shell::dial(n); });
                 break;
         }
     }

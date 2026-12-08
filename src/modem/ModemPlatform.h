@@ -24,6 +24,10 @@ public:
     // DTR line (GPIO8 through the level shifter). HIGH + AT+CSCLK=1 lets the modem sleep; LOW wakes it
     // (docs/02 "Sleep and wake").
     virtual void setDtr(bool high) = 0;
+    // Called once AT+CMUX=0 answered OK (only with ModemConfig::cmux, D24): from now on the UART carries 27.010
+    // frames. The transport opens the DLCIs and routes write()/onBytes() through the AT DLCI. Return false if it
+    // cannot (the core then stops and reports an error: the modem is already in multiplexer mode).
+    virtual bool enterMux() { return false; }
 };
 
 // Monotonic milliseconds. Wraps after ~49 days; the core only uses differences.

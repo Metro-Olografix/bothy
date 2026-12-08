@@ -185,7 +185,14 @@ struct Settings {
 
 // ---------------------------------------------------------------- the whole thing
 
+// What the device offers (set by the backend at load). D24: the modem is a data link; cellular calls and SMS are
+// frozen behind a flag that is off, and only 112 stays callable.
+struct Features {
+    bool cellular = false;  // cellular voice calls and SMS
+};
+
 struct Model {
+    Features features;
     Status status;
     Settings settings;
     Mesh mesh;

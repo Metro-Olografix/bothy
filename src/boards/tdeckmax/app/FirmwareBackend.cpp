@@ -12,8 +12,16 @@
 #include "reticulum/LXMFStatus.h"
 #include "runtime/ServiceClient.h"
 
+// D24: cellular voice calls and SMS are frozen behind this flag (off). 112 always works.
+#ifndef BOTHY_CELLULAR
+#define BOTHY_CELLULAR 0
+#endif
+
 namespace bothy::fw {
 namespace {
+// After a 112 call, incoming cellular calls are let through for this long even with BOTHY_CELLULAR off: the
+// emergency services may call back.
+constexpr uint32_t kEmergencyCallbackMs = 30u * 60u * 1000u;
 // Log a stub once per name, so a UI action that fires every frame does not flood the console.
 void stub(const char* tag, const char* what) {
     static const char* seen[32];
@@ -246,6 +254,7 @@ void FirmwareBackend::pollPhone(model::Model& m, std::vector<ui::Change>& out) {
                 }
                 break;
             case T::SmsReceived: {
+                if (!m.features.cellular) break;  // D24: stored on SD by the modem task (D14), not shown
                 auto& c = smsConversation(e.number);
                 model::Message msg;
                 msg.id = 0x80000000u | next_msg_id_++;
@@ -274,6 +283,17 @@ void FirmwareBackend::pollPhone(model::Model& m, std::vector<ui::Change>& out) {
                 }
                 break;
             case T::Call: {
+                // D24: with cellular off an incoming call is rejected, unless it may be the 112 call-back.
+                if (!m.features.cellular && e.call_phase == modem::CallPhase::Incoming &&
+                    !(emergency_at_ && millis() - emergency_at_ < kEmergencyCallbackMs)) {
+                    phone::hangUp();
+                    rejecting_ = true;
+                    break;
+                }
+                if (rejecting_) {
+                    if (e.call_phase == modem::CallPhase::Ended) rejecting_ = false;
+                    break;
+                }
                 auto& call = m.call;
                 if (!e.number.empty()) {
                     call.number = e.number;
@@ -334,6 +354,7 @@ void FirmwareBackend::pollPhone(model::Model& m, std::vector<ui::Change>& out) {
 
 void FirmwareBackend::load(model::Model& m) {
     model_ = &m;
+    m.features.cellular = BOTHY_CELLULAR;
     m.status.storage_ok = false;          // set from the mesh service status (SD card)
     m.status.lora_ok = false;             // set from the mesh service status (M1)
     m.status.modem = model::ModemState::Off;  // modem task comes in M3
@@ -418,6 +439,7 @@ uint32_t FirmwareBackend::openConversation(model::Kind kind, const std::string& 
 void FirmwareBackend::sendMessage(uint32_t id, const std::string& text) {
     model::Conversation* conv = find(id);
     if (conv && conv->kind == model::Kind::Sms && phone::running()) {
+        if (!model_->features.cellular) return;  // D24
         model::Message msg;
         msg.id = 0x80000000u | next_msg_id_++;
         msg.outgoing = true;
@@ -457,7 +479,14 @@ void FirmwareBackend::markRead(uint32_t id) {
 }
 
 void FirmwareBackend::dial(const std::string& number) {
-    if (!phone::dial(number)) stub("modem", "dial");
+    const bool emergency = number == "112";
+    if (!model_ || (!model_->features.cellular && !emergency)) return;  // the shell already said why
+    if (emergency) {
+        emergency_at_ = millis();
+        if (!emergency_at_) emergency_at_ = 1;
+        Serial.println("[modem] emergency call requested");
+    }
+    if (!phone::dial(number)) Serial.println("[modem] dial refused (task queue)");
 }
 void FirmwareBackend::answer() { phone::answer(); }
 void FirmwareBackend::hangUp() { phone::hangUp(); }

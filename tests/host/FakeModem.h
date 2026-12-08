@@ -43,6 +43,12 @@ struct Uart : ModemTransport {
     std::string partial;
     bool dtr = false;
     bool in_write = false;
+    int mux_entered = 0;     // enterMux() calls (D24)
+    bool mux_ok = true;      // what enterMux() returns
+    bool enterMux() override {
+        ++mux_entered;
+        return mux_ok;
+    }
     void write(const uint8_t* d, size_t n) override {
         in_write = true;
         for (size_t i = 0; i < n; ++i) {

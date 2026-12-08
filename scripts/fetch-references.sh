@@ -23,6 +23,8 @@ fetch ratspeak-handheld https://github.com/ratspeak/ratspeak-handheld.git     2e
 fetch microReticulum    https://github.com/attermann/microReticulum.git       5dd9af9c0559271c0efba97ed24cf4d8600c90a6
 fetch ratdeck           https://github.com/ratspeak/ratdeck.git               405814e9766819e200e502d3d3b659bbb201333c
 fetch Meck              https://github.com/pelgraine/Meck.git                 9606b4202786490e872ab9f469c33cfb631450b3
+# esp_modem (CMUX, PPP) and its A76xx notes, for the D24 LTE data link (Apache-2.0)
+fetch esp-protocols     https://github.com/espressif/esp-protocols.git        c789aebbb27a29bcf98fdce277100220221755c2
 
 # Optional, unpinned (useful context):
 # git clone https://github.com/Xinyuan-LilyGO/T-Deck-Pro.git      "$DEST/T-Deck-Pro"

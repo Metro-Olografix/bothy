@@ -9,6 +9,7 @@
 | https://github.com/attermann/microReticulum | 5dd9af9c0559271c0efba97ed24cf4d8600c90a6 | 2026-11-10 | README (roadmap, limitations), CHANGELOG, test_interop, LICENSE |
 | https://github.com/ratspeak/ratdeck | 405814e9766819e200e502d3d3b659bbb201333c | 2026-11-02 | README, LICENSE (AGPL) |
 | https://github.com/pelgraine/Meck | 9606b4202786490e872ab9f469c33cfb631450b3 | 2026-10-18 | variants/lilygo_tdeck_max, ModemManager.cpp, license.txt, guides |
+| https://github.com/espressif/esp-protocols | c789aebbb27a29bcf98fdce277100220221755c2 | 2026-12-08 | components/esp_modem: esp_modem_cmux.cpp (27.010 constants, FCS, frame layouts), esp_modem_netif.cpp (PPP netif glue), esp_modem_command_library.cpp (ATD*99#), test/README (A76xx notes); followed, not copied (D24) |
 
 ## Key documents inside the LilyGO repo
 
@@ -81,6 +82,7 @@ Local copies only under `.pio/etsi/` (not committed).
 | Ratdeck/rsDeck | AGPL-3.0-or-later |
 | RNode Firmware / CE | GPL-3.0 |
 | Meck | MIT |
+| esp-protocols / esp_modem | Apache-2.0 (Bothy's ModemCmux and DataLink follow its structure; no code copied) |
 | LilyGO T-Deck-MAX | LICENSE.txt contains an MIT text (Adafruit copyright line) — clarify before copying large parts |
 | mautrix bridges (gateway only, `15`) | AGPL-3.0 — server-side, never linked into the firmware |
 | libsignal (not used on device) | AGPL-3.0 |

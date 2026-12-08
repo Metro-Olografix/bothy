@@ -292,7 +292,8 @@ TEST(registration_lost_and_regained) {
     CHECK(!reg.empty() && reg.back().registered && reg.back().roaming);
     r.feed(L("+CEREG: 2"));
     CHECK(r.m->state() == ModemState::Registering);
-    CHECK(!r.m->dial("112"));  // no network: dial refused by the core
+    CHECK(!r.m->dial("3331234567"));  // no network: ordinary calls refused by the core
+    CHECK(r.m->dial("112"));          // D24: 112 still goes out (limited service)
 }
 
 TEST(clock_from_ctzv_and_implausible_cclk) {
@@ -662,6 +663,66 @@ TEST(send_refused_for_bad_input) {
 }
 
 // ---- calls --------------------------------------------------------------------------------------------------------
+
+TEST(emergency_112_dials_without_a_sim_and_returns_to_no_sim) {  // D24
+    Rig r;
+    r.resp["AT+CPIN?"] = L("+CME ERROR: 10");
+    r.m->start();
+    r.step(5000);
+    CHECK(r.m->state() == ModemState::NoSim);
+    CHECK(!r.m->dial("3331234567"));  // ordinary numbers need a registered modem
+    const size_t mark = r.uart.cmds.size();
+    CHECK(r.m->dial("112"));
+    CHECK(r.m->state() == ModemState::Outgoing);
+    r.step(300);
+    CHECK_EQ(r.cmdsFrom(mark).front(), std::string("ATD112;"));
+    CHECK(r.m->hangUp());
+    r.step(300);
+    CHECK(r.m->state() == ModemState::NoSim);
+}
+
+TEST(cmux_is_entered_right_after_the_base_init_when_configured) {  // D24
+    ModemConfig c;
+    c.cmux = true;
+    Rig r(nullptr, c);
+    CHECK(r.bootToIdle());
+    CHECK_EQ(r.uart.mux_entered, 1);
+    const auto& cmds = r.uart.cmds;
+    const auto at = std::find(cmds.begin(), cmds.end(), "AT+CMUX=0");
+    CHECK(at != cmds.end());
+    CHECK(std::find(cmds.begin(), at, "AT+CMEE=1") != at);   // after ATE0 / AT+CMEE
+    CHECK(std::find(cmds.begin(), at, "AT+CPIN?") == at);    // before everything else
+}
+
+TEST(cmux_refused_warns_and_keeps_going) {
+    ModemConfig c;
+    c.cmux = true;
+    Rig r(nullptr, c);
+    r.resp["AT+CMUX=0"] = L("ERROR");
+    CHECK(r.bootToIdle());
+    CHECK_EQ(r.uart.mux_entered, 0);
+    bool warned = false;
+    for (const auto& e : r.events.of(ModemEvent::Type::Warning)) warned |= e.warning == Warning::CmuxRefused;
+    CHECK(warned);
+}
+
+TEST(cmux_without_transport_support_is_an_init_error) {
+    ModemConfig c;
+    c.cmux = true;
+    Rig r(nullptr, c);
+    r.uart.mux_ok = false;
+    r.m->start();
+    r.step(5000);
+    CHECK(r.m->state() == ModemState::Error);
+    CHECK(r.m->error() == ErrorReason::InitFailed);
+}
+
+TEST(no_cmux_by_default) {
+    Rig r;
+    CHECK(r.bootToIdle());
+    CHECK_EQ(r.uart.mux_entered, 0);
+    CHECK(std::find(r.uart.cmds.begin(), r.uart.cmds.end(), "AT+CMUX=0") == r.uart.cmds.end());
+}
 
 TEST(dial_validates_and_runs_a_call) {
     Rig r;

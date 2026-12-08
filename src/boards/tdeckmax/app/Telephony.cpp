@@ -13,7 +13,11 @@
 #include <deque>
 #include <memory>
 #include <mutex>
+#include <string>
+#include <vector>
 
+#include "ModemCmux.h"
+#include "app/DataLink.h"
 #include "ModemCore.h"
 #include "config/BoardConfig.h"
 #include "hal/SharedSPIBus.h"
@@ -24,12 +28,173 @@ namespace {
 
 using namespace bothy::modem;
 
+// D24 LTE data link: the UART goes into the 27.010 multiplexer during the modem's base init.
+#ifndef BOTHY_LTE_DATA
+#define BOTHY_LTE_DATA 1
+#endif
+
 // ---------------------------------------------------------------- platform for the core (modem task only)
 
-class Uart final : public ModemTransport {
+// DLCI plan (A76XX AT manual §10.2.8: four virtual ports, all AT ports by default): 1 = AT for the core, 2 = PPP.
+constexpr uint8_t kAtDlci = 1, kDataDlci = 2;
+
+Modem* theModem = nullptr;  // set by taskMain; the mux sink feeds it
+
+class Uart final : public ModemTransport, public Cmux::Sink {
 public:
-    void write(const uint8_t* data, size_t len) override { Serial1.write(data, len); }
+    enum class Data : uint8_t { Idle, Dialing, Ppp };
+
+    void write(const uint8_t* data, size_t len) override {
+        if (!mux_) {
+            Serial1.write(data, len);
+        } else if (open_ & (1u << kAtDlci)) {
+            std::lock_guard<std::mutex> g(tx_);
+            cmux_.send(kAtDlci, data, len);
+        } else {
+            pending_.insert(pending_.end(), data, data + len);  // until the AT DLCI answered UA
+        }
+    }
     void setDtr(bool high) override { digitalWrite(MODEM_DTR, high ? HIGH : LOW); }
+    bool enterMux() override {
+        mux_ = true;
+        open_ = 0;
+        pending_.clear();
+        cmux_.reset();
+        std::lock_guard<std::mutex> g(tx_);
+        cmux_.sabm(0);  // control channel first (TS 27.010 §5.4.1)
+        cmux_.sabm(kAtDlci);
+        cmux_.sabm(kDataDlci);
+        Serial.println("[modem] CMUX on: opening DLCI 0, 1 (AT), 2 (data)");
+        return true;
+    }
+    void leaveMux() {  // the modem lost power: its multiplexer is gone too
+        if (mux_) Serial.println("[modem] CMUX off (modem rail off)");
+        if (data_ == Data::Ppp) datalink::stop();
+        data_ = Data::Idle;
+        mux_ = false;
+        open_ = 0;
+        pending_.clear();
+        cmux_.reset();
+    }
+    void rx(const uint8_t* data, size_t len) {
+        if (mux_) cmux_.feed(data, len);
+        else if (theModem) theModem->onBytes(data, len);
+    }
+    void stats() {
+        if (!mux_) return;
+        Serial.printf("[modem] CMUX frames ok %lu bad %lu short-fcs %lu, data DLCI %u bytes in %lu, open 0x%02x\n",
+                      (unsigned long)cmux_.goodFrames(), (unsigned long)cmux_.badFrames(),
+                      (unsigned long)cmux_.shortFcsFrames(), unsigned(kDataDlci), (unsigned long)data_in_,
+                      unsigned(open_));
+    }
+
+    void onCmuxData(uint8_t dlci, const uint8_t* data, size_t len) override {
+        if (dlci == kAtDlci) {
+            if (theModem) theModem->onBytes(data, len);
+        } else if (dlci == kDataDlci) {
+            data_in_ += len;
+            onDataDlci(data, len);
+        } else {
+            other_in_ += len;
+        }
+    }
+    void onCmuxControl(uint8_t dlci, uint8_t type) override {
+        if (type == Cmux::kUa && dlci < 8) {
+            open_ |= uint8_t(1u << dlci);
+            Serial.printf("[modem] CMUX DLCI %u open\n", unsigned(dlci));
+            if (dlci == kAtDlci && !pending_.empty()) {
+                std::lock_guard<std::mutex> g(tx_);
+                cmux_.send(kAtDlci, pending_.data(), pending_.size());
+                pending_.clear();
+            }
+        } else if (type == Cmux::kDm) {
+            Serial.printf("[modem] CMUX DLCI %u refused (DM)\n", unsigned(dlci));
+        }
+    }
+
+    // ---- data DLCI (D24): ATD*99# on it, then PPP. No AT+CGDCONT: the LTE attach's default bearer (context 1)
+    // is used, so nothing is written to the modem's NV (CLAUDE.md asks the owner before AT+CGDCONT-type writes).
+    bool dataUp(bool registered) {
+        if (!mux_ || !(open_ & (1u << kDataDlci)) || data_ != Data::Idle) return false;
+        if (!registered) {
+            Serial.println("[lte] data refused: not registered");
+            return false;
+        }
+        if (!datalink::init()) {
+            Serial.println("[lte] esp_netif PPP init failed");
+            return false;
+        }
+        // Data call on PDP context 1: SIMCom A76XX Linux USB Application Note V1.00 (references/_txt, line 431) and
+        // esp_modem set_data_mode() (esp_modem_command_library.cpp:299-303).
+        static const char kDial[] = "ATD*99#\r";
+        line_.clear();
+        data_ = Data::Dialing;
+        dial_at_ = millis();
+        std::lock_guard<std::mutex> g(tx_);
+        cmux_.send(kDataDlci, reinterpret_cast<const uint8_t*>(kDial), sizeof kDial - 1);
+        Serial.println("[lte] dialling the data DLCI");
+        return true;
+    }
+    void dataDown() {
+        if (data_ == Data::Ppp) datalink::stop();
+        data_ = Data::Idle;
+    }
+    void dataTick() {
+        if (data_ == Data::Dialing && millis() - dial_at_ > 30000) {
+            Serial.println("[lte] no CONNECT within 30 s");
+            data_ = Data::Idle;
+        }
+        if (data_ == Data::Ppp && datalink::state() != datalink::State::Up &&
+            datalink::state() != datalink::State::Starting) {
+            data_ = Data::Idle;  // PPP ended (stop() or the network dropped it)
+        }
+    }
+    Data data() const { return data_; }
+
+private:
+    void onDataDlci(const uint8_t* d, size_t n) {
+        if (data_ == Data::Ppp) {
+            datalink::input(d, n);
+            return;
+        }
+        for (size_t i = 0; i < n; ++i) {  // AT text on the data DLCI: wait for the dial result
+            const char c = char(d[i]);
+            if (c != '\n' && c != '\r') {
+                if (line_.size() < 64) line_ += c;
+                continue;
+            }
+            if (line_.empty()) continue;
+            if (data_ == Data::Dialing) {
+                if (line_.rfind("CONNECT", 0) == 0) {
+                    data_ = Data::Ppp;
+                    Serial.println("[lte] CONNECT: starting PPP");
+                    datalink::start([this](const uint8_t* p, size_t len) {
+                        std::lock_guard<std::mutex> g(tx_);  // lwIP's task: serialise with the AT DLCI
+                        cmux_.send(kDataDlci, p, len);
+                    });
+                    // Bytes after CONNECT in this same frame are already PPP.
+                    if (i + 1 < n) datalink::input(d + i + 1, n - i - 1);
+                    line_.clear();
+                    return;
+                }
+                if (line_ == "NO CARRIER" || line_ == "ERROR" || line_.rfind("+CME ERROR", 0) == 0) {
+                    Serial.printf("[lte] dial failed: %s\n", line_.c_str());
+                    data_ = Data::Idle;
+                }
+            }
+            line_.clear();
+        }
+    }
+
+    Cmux cmux_{[](const uint8_t* d, size_t n) { Serial1.write(d, n); }, *this};
+    std::mutex tx_;  // one whole CMUX frame at a time: the AT DLCI (modem task) and PPP (lwIP task) both send
+    Data data_ = Data::Idle;
+    std::string line_;
+    uint32_t dial_at_ = 0;
+    bool mux_ = false;
+    uint8_t open_ = 0;
+    std::vector<uint8_t> pending_;
+    uint32_t data_in_ = 0, other_in_ = 0;
 };
 
 class Clock final : public ModemClock {
@@ -39,8 +204,11 @@ public:
 
 class Board final : public ModemBoard {
 public:
-    explicit Board(hal::Xl9555& io) : io_(io) {}
-    void setPowerRail(bool on) override { io_.set(XL9555_MODEM_EN, on); }
+    Board(hal::Xl9555& io, Uart& uart) : io_(io), uart_(uart) {}
+    void setPowerRail(bool on) override {
+        if (!on) uart_.leaveMux();
+        io_.set(XL9555_MODEM_EN, on);
+    }
     void setPowerKey(bool pressed) override { io_.set(XL9555_MODEM_PWRKEY, pressed); }
     // Speakerphone only (CLAUDE.md): P12 HIGH routes the modem to the speaker, P06 HIGH enables the amplifier.
     // Off restores the defaults of expanderSafeDefaults (ES8311 route, amplifier off).
@@ -51,6 +219,7 @@ public:
 
 private:
     hal::Xl9555& io_;
+    Uart& uart_;
 };
 
 // D14: each SMS is appended to SD_PATH_SMS "/inbox.jsonl" and flushed before the core deletes it from the SIM.
@@ -129,7 +298,7 @@ public:
 // ---------------------------------------------------------------- queues between the UI task and the modem task
 
 struct Request {
-    enum class Op : uint8_t { Dial, Answer, HangUp, Dtmf, Mute, Volume, Sms, Power } op;
+    enum class Op : uint8_t { Dial, Answer, HangUp, Dtmf, Mute, Volume, Sms, Power, DataUp, DataDown } op;
     std::string a, b;
     uint32_t id = 0;
     int value = 0;
@@ -175,6 +344,8 @@ bool push(Request r) {
     return true;
 }
 
+Uart* theUart = nullptr;
+
 void apply(Modem& m, const Request& r) {
     switch (r.op) {
         case Request::Op::Dial: m.dial(r.a); break;
@@ -188,6 +359,12 @@ void apply(Modem& m, const Request& r) {
             if (r.value) m.start();
             else m.powerOff();
             break;
+        case Request::Op::DataUp:
+            if (theUart) theUart->dataUp(m.registered());
+            break;
+        case Request::Op::DataDown:
+            if (theUart) theUart->dataDown();
+            break;
     }
 }
 
@@ -195,14 +372,19 @@ void taskMain(void* arg) {
     auto& io = *static_cast<hal::Xl9555*>(arg);
     static Uart uart;
     static Clock clock;
-    static Board board(io);
+    static Board board(io, uart);
     static SdSmsStore sms;
     static NvsSimStore sim;
     static Sink sink;
     static Log log;
     ModemDeps deps{uart, clock, board, sms, sim, sink, &log};
-    static Modem modem(deps);
+    ModemConfig cfg;
+    cfg.cmux = BOTHY_LTE_DATA;
+    static Modem modem(deps, cfg);
+    theModem = &modem;
+    theUart = &uart;
     modem.start();
+    uint32_t lastStats = millis();
 
     uint8_t buf[256];
     uint32_t lastRi = riEdges;
@@ -216,7 +398,7 @@ void taskMain(void* arg) {
         while (const int n = Serial1.available()) {
             const size_t got = Serial1.readBytes(buf, std::min<size_t>(size_t(n), sizeof buf));
             if (!got) break;
-            modem.onBytes(buf, got);
+            uart.rx(buf, got);
         }
         const uint32_t ri = riEdges;
         if (ri != lastRi) {
@@ -224,6 +406,11 @@ void taskMain(void* arg) {
             modem.onRingIndicator();
         }
         modem.tick();
+        uart.dataTick();
+        if (millis() - lastStats >= 60000) {
+            lastStats = millis();
+            uart.stats();
+        }
         // UART bytes are polled: never block longer than 20 ms (115200 baud fills ~230 bytes in that time; the RX
         // buffer is 4 KB). RI and requests wake the task early.
         const uint32_t wait = std::min<uint32_t>(modem.msUntilNextWork(), 20);
@@ -272,5 +459,7 @@ bool sendSms(const std::string& number, const std::string& text, uint32_t client
     return push({Request::Op::Sms, number, text, client_id, 0});
 }
 bool setPower(bool on) { return push({Request::Op::Power, {}, {}, 0, on ? 1 : 0}); }
+bool dataUp() { return push({Request::Op::DataUp, {}, {}, 0, 0}); }
+bool dataDown() { return push({Request::Op::DataDown, {}, {}, 0, 0}); }
 
 }  // namespace bothy::fw::phone

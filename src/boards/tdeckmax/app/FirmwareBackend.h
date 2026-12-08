@@ -1,6 +1,7 @@
 // FirmwareBackend — the firmware side of src/ui/Backend.h on the T-Deck Max.
 //
-// M3: modem state, SMS, calls and network time come from the modem task (app/Telephony).
+// M3: modem state, network time and (BOTHY_CELLULAR, off by D24) SMS and calls come from the modem task
+// (app/Telephony); 112 always works.
 // M1: LXMF conversations, messages, announces and LoRa status come from the mesh runtime (app/Mesh, through
 // handheld::ServiceClient). Everything else is still an A4 stub (M3 modem task, M4 power, M5 GNSS share): each stub
 // logs once with its tag so a flashed board shows which UI actions are not wired yet. Never log numbers or message
@@ -74,6 +75,8 @@ private:
     std::vector<PendingSms> pending_sms_;
     uint32_t next_sms_client_ = 1;
     bool call_incoming_ = false;
+    uint32_t emergency_at_ = 0;  // millis() of the last 112 call, 0 = none (D24 call-back window)
+    bool rejecting_ = false;     // an incoming cellular call is being rejected (D24)
     bool battery_read_ = false;
     uint32_t battery_at_ = 0;  // the current call started as an incoming one (for the call log)
 };

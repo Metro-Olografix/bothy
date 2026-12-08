@@ -61,6 +61,7 @@ enum class Warning : uint8_t {
     CommandTimeout,       // value = internal command id (diagnostics only)
     RiStorm,              // RI pulses above the configured rate: the firmware may mask the RI wake for a while
     CbmUndecodable,       // a +CBM page failed validation (value = CbError, value2 = <length>); dropped
+    CmuxRefused,          // AT+CMUX=0 failed: no LTE data link this boot (D24); AT keeps working on the raw UART
 };
 
 struct ModemEvent {

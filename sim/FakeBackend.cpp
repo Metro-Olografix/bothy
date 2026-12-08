@@ -41,6 +41,7 @@ void FakeBackend::emit(Change::What what, uint32_t conv, uint32_t msg, bool inco
 
 void FakeBackend::load(Model& m) {
     m_ = &m;
+    m.features.cellular = cfg_.cellular;
     const int64_t t = now();
     Status& st = m.status;
     st.storage_ok = boot_.storage_ok;

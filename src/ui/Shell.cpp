@@ -1060,6 +1060,23 @@ void compose(model::Kind kind, const std::string& address, const std::string& ti
 
 void dial(const std::string& number) {
     if (number.empty()) return;
+    std::string digits;
+    for (char ch : number)
+        if (ch != ' ') digits += ch;
+    const bool emergency = digits == "112";  // D24: the only cellular call while cellular is off
+    if (!s.m.features.cellular && !emergency) {
+        showToast(LV_SYMBOL_CALL " Calls go over Reticulum", "Cellular calls are off. 112 still works.", 0);
+        return;
+    }
+    if (emergency) {
+        const ModemState st = s.m.status.modem;
+        if (st == ModemState::Off || st == ModemState::Booting || st == ModemState::Error) {
+            showToast(LV_SYMBOL_CALL " Cannot call 112", "The modem is not running", 0);
+            return;
+        }
+        s.be->dial(digits);
+        return;
+    }
     if (s.m.status.modem != ModemState::Idle) {
         showToast(LV_SYMBOL_CALL " Cannot call", "The modem is not registered", 0);
         return;

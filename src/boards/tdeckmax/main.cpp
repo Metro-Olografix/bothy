@@ -19,6 +19,7 @@
 #include <esp_idf_version.h>
 #include <esp_psram.h>
 #include <Wire.h>
+#include <cstring>
 #include <deque>
 #include <lvgl.h>
 
@@ -26,6 +27,7 @@
 #include "Theme.h"
 #include "app/EpdPanel.h"
 #include "app/FirmwareBackend.h"
+#include "app/DataLink.h"
 #include "app/Mesh.h"
 #include "app/Telephony.h"
 #include "config/BoardConfig.h"
@@ -161,7 +163,17 @@ void pollConsole() {
         const char c = char(Serial.read());
         if (c == '\r' || c == '\n') {
             line[len] = 0;
-            if (len && !bothy::fw::mesh::command(line)) Serial.println("[con] commands: mesh, announce, nodes, send <hex> <text>");
+            if (!len) {
+            } else if (!std::strcmp(line, "lte up")) {
+                bothy::fw::phone::dataUp();
+            } else if (!std::strcmp(line, "lte down")) {
+                bothy::fw::phone::dataDown();
+            } else if (!std::strcmp(line, "lte")) {
+                Serial.printf("[lte] data link state %d (0 down, 1 starting, 2 up, 3 failed)\n",
+                              int(bothy::fw::datalink::state()));
+            } else if (!bothy::fw::mesh::command(line)) {
+                Serial.println("[con] commands: mesh, announce, nodes, send <hex> <text>, lte, lte up, lte down");
+            }
             len = 0;
         } else if (len < sizeof(line) - 1) {
             line[len++] = c;

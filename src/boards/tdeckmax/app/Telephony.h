@@ -39,4 +39,9 @@ bool setVolume(uint8_t level);
 bool sendSms(const std::string& number, const std::string& text, uint32_t client_id);
 bool setPower(bool on);  // kill switch (docs/13 §9): AT+CPOF + rail off / power up again
 
+// D24 LTE data link, on demand (docs/14 §5): ATD*99# on the CMUX data DLCI, then PPP into lwIP (app/DataLink).
+// Needs a registered modem. The link state is datalink::state().
+bool dataUp();
+bool dataDown();
+
 }  // namespace bothy::fw::phone

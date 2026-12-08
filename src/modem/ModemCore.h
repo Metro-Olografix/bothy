@@ -83,6 +83,9 @@ struct ModemConfig {
     uint32_t ri_window_ms = 60000;
     uint16_t ri_storm_threshold = 30;
     bool at_trace = false;  // pass raw AT lines to the logger (contains numbers and PDUs: off by default)
+    // D24 LTE data link: switch the UART to the 27.010 multiplexer (AT+CMUX=0) right after ATE0/AT+CMEE, before
+    // anything else, so the AT channel and the PPP channel coexist. Needs ModemTransport::enterMux().
+    bool cmux = false;
 };
 
 struct ModemDeps {
@@ -110,7 +113,8 @@ public:
     void tick();
 
     // ---- requests (return false if refused: bad input, wrong state, queue full)
-    bool dial(std::string_view number);
+    bool dial(std::string_view number);  // needs Idle; 112 is also accepted while Registering or NoSim (D24)
+    static bool isEmergencyNumber(std::string_view validated_number);
     bool answer();
     bool hangUp();  // also rejects a ringing call
     bool sendDtmf(char digit);
@@ -137,6 +141,7 @@ private:
         CregQuery, CeregQuery, CopsFormat, CopsQuery, Csq, Cclk,
         Cmgl, Cmgr, Cmgd, Cmgs,
         Dial, Answer, Hangup, Vts, Cmut, Clvl, Clcc, Cpof,
+        CmuxEnable,
     };
     struct Command {
         Cmd kind = Cmd::Probe;
@@ -233,6 +238,7 @@ private:
     uint8_t consecutive_timeouts_ = 0;
     uint8_t sim_retries_ = 0;
     uint8_t sim_failure_retries_ = 0;
+    bool nosim_before_call_ = false;  // the current call is a 112 call placed without a SIM
     uint32_t cpin_retry_at_ = 0;
     bool cpin_retry_ = false;
     bool powering_off_ = false;

@@ -26,6 +26,7 @@ public:
     struct Config {
         std::string pin = "1234";
         bool seed = true;  // false = first-boot state: no conversations, contacts or call log
+        bool cellular = false;  // D24: cellular calls/SMS frozen (off); --cellular shows the frozen UI
     };
 
     FakeBackend(const Config& cfg, const Boot& boot) : cfg_(cfg), boot_(boot) {}

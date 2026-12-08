@@ -28,7 +28,8 @@
 #define HAS_TRACKBALL     false   // the Max has no trackball (docs/04)
 #define HAS_SCROLLWHEEL   false
 #define HAS_LORA          true
-#define HAS_WIFI          false   // LoRa only; Wi-Fi deferred with LTE data (D1, docs/13-security.md section 8)
+#define HAS_WIFI          false   // no Wi-Fi interfaces (docs/13-security.md section 8)
+#define HAS_TCP_CLIENT    true    // Reticulum TCP client over the LTE data link (D24)
 #define HAS_SD            true
 #define HAS_AUDIO         false   // ES8311 path comes later (M5); voice memos are not built (D3)
 #define HAS_GPS           true    // u-blox MIA-M10Q

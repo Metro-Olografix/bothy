@@ -7,6 +7,7 @@
 #include <SPI.h>
 #include <esp_heap_caps.h>
 
+#include <cstdio>
 #include <cstring>
 #include <string>
 
@@ -28,7 +29,9 @@
 #include "storage/FlashStore.h"
 #include "storage/MessageStore.h"
 #include "storage/SDStore.h"
+#include "app/DataLink.h"
 #include "transport/LoRaInterface.h"
+#include "transport/TCPClientInterface.h"
 #include "util/AnnounceData.h"
 
 namespace bothy::fw::mesh {
@@ -52,6 +55,28 @@ handheld::DeviceService deviceService(*backend, messageStore, userConfig, identi
 handheld::ServiceClient serviceClient(deviceService.mailbox());
 handheld::ServiceRunner serviceRunner(deviceService);
 handheld::AnnounceScheduler announceScheduler;
+
+// D24: Reticulum over the LTE data link, a TCP client to the owner's transport node. Host and port live in NVS
+// "bothy_lte" (console: hub <host> <port>); without them there is no TCP interface.
+TCPClientInterface* hub = nullptr;
+
+void startHub() {
+    Preferences p;
+    if (!p.begin("bothy_lte", true)) return;
+    const String host = p.getString("host", "");
+    const uint16_t port = p.getUShort("port", 0);
+    p.end();
+    if (!host.length() || !port) {
+        Serial.println("[lte] no Reticulum hub set (console: hub <host> <port>)");
+        return;
+    }
+    TCPClientInterface::setLinkUp([] { return datalink::state() == datalink::State::Up; });
+    hub = new TCPClientInterface(host.c_str(), port, "LTE hub");
+    const int id = protocolRuntime.pump().attachTcp(hub);
+    const bool ok = id >= 0 && hub->start();
+    Serial.printf("[lte] Reticulum TCP interface %s (connects while the LTE data link is up)\n",
+                  ok ? "ready" : "FAILED");
+}
 
 bool radioOnline = false;
 bool started = false;
@@ -129,6 +154,7 @@ void networkPoll() {
         lastRns = now;
         backend->loop();
     }
+    if (hub) hub->loop();
     if (backend->pollRadioBeforeBlockingWork()) pollScheduledAnnounces();
     if (announceRequested && backend->pollRadioBeforeBlockingWork()) {
         announceRequested = false;
@@ -238,6 +264,7 @@ bool begin() {
     applyRadio(userConfig.settings(), "committed");
     protocolRuntime.pump().attachLoRa(&loraIface);
     if (radioOnline && userConfig.settings().loraEnabled) loraIface.start();
+    startHub();
     Serial.printf("[rns] transport up, lxmf.delivery %s\n", protocolRuntime.destinationHashHex().c_str());
 
     lxmf.beginStoreOnly(&messageStore);
@@ -278,6 +305,27 @@ bool command(const char* line) {
         Serial.printf("[mesh] ready %d transport %d lora %d paths %lu links %lu queued %ld unread %ld dest %s\n",
                       s.ready, s.transport, s.lora, (unsigned long)s.paths, (unsigned long)s.links, (long)s.queued,
                       (long)s.unread, serviceClient.protocol.destinationHashHex().c_str());
+        return true;
+    }
+    if (std::strcmp(line, "hub") == 0) {
+        Serial.printf("[lte] hub %s, TCP %s\n", hub ? hub->host() : "(none)",
+                      hub && hub->isConnected() ? "connected" : "not connected");
+        return true;
+    }
+    if (std::strncmp(line, "hub ", 4) == 0) {
+        char host[128];
+        unsigned port = 0;
+        if (std::sscanf(line + 4, "%127s %u", host, &port) != 2 || !port || port > 65535) {
+            Serial.println("[lte] usage: hub <host> <port>  (takes effect after a reboot)");
+            return true;
+        }
+        Preferences p;
+        if (p.begin("bothy_lte", false)) {
+            p.putString("host", host);
+            p.putUShort("port", uint16_t(port));
+            p.end();
+            Serial.println("[lte] hub saved; reboot to use it");
+        }
         return true;
     }
     if (std::strcmp(line, "announce") == 0) {

@@ -49,6 +49,7 @@ struct Options {
     bool no_lock = false;
     bool start_locked = false;  // D13: the device starts unlocked
     bool fresh = false;
+    bool cellular = false;  // D24: off, like the firmware
     std::string device;  // --device: the frame BMP made by sim/make-device-frame.sh (+ its .txt layout)
     std::vector<std::pair<uint32_t, std::string>> shots;  // --shot MS:FILE, whole-window BMPs
     std::string pin = "1234";
@@ -87,6 +88,7 @@ void usage() {
         "  --snap-dir DIR       save a BMP of the panel after every refresh\n"
         "  --locked             start on the lock screen (the device starts unlocked, D13)\n"
         "  --no-lock            never auto-lock\n"
+        "  --cellular           cellular calls and SMS on (frozen in the firmware by D24; 112 always works)\n"
         "  --pin DIGITS         lock-screen PIN (default 1234)\n"
         "  --fresh              first-boot state: no conversations, contacts or call log\n"
         "  --event MS:NAME[=ARG]  run an event MS ms after the shell starts (repeatable). NAME is one of\n"
@@ -128,6 +130,7 @@ bool parseArgs(int argc, char** argv, Options& o) {
         else if (a == "--run-ms") o.run_ms = uint32_t(std::strtoul(next("--run-ms"), nullptr, 10));
         else if (a == "--snap-dir") o.snap_dir = next("--snap-dir");
         else if (a == "--no-lock") o.no_lock = true;
+        else if (a == "--cellular") o.cellular = true;
         else if (a == "--locked") o.start_locked = true;
         else if (a == "--fresh") o.fresh = true;
         else if (a == "--pin") o.pin = next("--pin");
@@ -483,6 +486,7 @@ int main(int argc, char** argv) {
         FakeBackend::Config cfg;
         cfg.pin = g.opt.pin;
         cfg.seed = !g.opt.fresh;
+        cfg.cellular = g.opt.cellular;
         FakeBackend::Boot b;
         b.storage_ok = boot.stageOk("storage");
         b.lora_ok = boot.stageOk("lora") && boot.stageOk("io");

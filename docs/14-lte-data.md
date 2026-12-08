@@ -8,6 +8,23 @@ calls and SMS. The app and messenger side is in `15-apps-and-messengers.md`; the
 
 Items marked *inferred*, *estimate* or *unverified* are not facts yet (see CLAUDE.md).
 
+
+## Status (2026-12-08, D24 — this document is the design again)
+
+- **CMUX works on the A7682E** (firmware A7682M7_V1.11.1, no SIM): `AT+CMUX=0` right after `ATE0`/`AT+CMEE`, then
+  SABM on DLCI 0, 1, 2 all answered UA; the whole AT dialogue of the telephony core ran over DLCI 1 (boot to
+  `no_sim`), 26 frames, 0 bad. DLCI 2 received 44 bytes of unsolicited AT text before any dial (URCs appear to be
+  copied to every AT port). Bothy's own decoder `src/modem/ModemCmux.*` (host tests, fuzz target `fuzz_cmux`),
+  not `esp_modem`: the modem task already owns the UART and the AT state machine.
+- **PPP is written, not yet run:** `ATD*99#` on DLCI 2 (no `AT+CGDCONT`: it is **AUTO_SAVE**, manual V1.09 §5.2.5,
+  so writing an APN needs the owner first), `CONNECT` hands DLCI 2 to `esp_netif` PPP (`src/boards/tdeckmax/app/
+  DataLink.*`). Needs a SIM. Console: `lte up`, `lte down`, `lte`.
+- **Reticulum over LTE:** ratspeak's `TCPClientInterface` is back (`NetworkClient` instead of `WiFiClient`), attached to
+  the pump as a TCP interface, connecting only while PPP is up. The transport node is set with `hub <host> <port>`
+  (NVS `bothy_lte`). Needs the owner's node address.
+- Still open: Q17 second half (AT + PPP at the same time), Q18-Q20, the APN question, and whether the modem's sleep
+  (`AT+CSCLK`, DTR) behaves with CMUX up.
+
 ## 1. What changes compared to phase 1
 
 In phase 1 the modem is a phone: one UART, AT commands, SMS and voice, sleeping with `AT+CSCLK=1` between events.

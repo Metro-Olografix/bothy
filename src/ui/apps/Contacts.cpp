@@ -69,7 +69,7 @@ private:
         w::header(pg, c->name, "Edit", [this, id] { push(kEdit, id); });
         body_ = w::scrollBody(pg);
         const Contact ct = *c;
-        if (!ct.phone.empty()) {
+        if (!ct.phone.empty() && shell::model().features.cellular) {
             w::section(body_, "Phone");
             w::label(body_, ct.phone, theme::kFontTitle);
             lv_obj_t* r = w::buttonRow(body_);
