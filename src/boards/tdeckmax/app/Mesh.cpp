@@ -491,7 +491,11 @@ bool command(const char* line) {
         return true;
     }
     if (std::strcmp(line, "hub") == 0) {
-        Serial.printf("[lte] hub %s, TCP %s\n", hubSet ? "set" : "(none)", hubUp ? "connected" : "not connected");
+        const NetSettings ns = netSettings();
+        Serial.printf("[lte] hub %s, TCP %s; access code (IFAC) hub %s, LoRa %s\n", hubSet ? "set" : "(none)",
+                      hubUp ? "connected" : "not connected",
+                      ns.hub_ifac_name.empty() && ns.hub_ifac_pass.empty() ? "off" : "stored",
+                      ns.lora_ifac_name.empty() && ns.lora_ifac_pass.empty() ? "off" : "stored");
         return true;
     }
     if (std::strcmp(line, "gps") == 0) {

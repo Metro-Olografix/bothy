@@ -130,7 +130,8 @@ for the area you are touching. Upstream code and datasheets are fetched with `sc
   `FirmwareBackend` (Backend.h for the UI; drives the LTE data link with `src/net/DataPolicy.h`, on demand by
   default, D25), `EpdPanel`. Flags: `BOTHY_CELLULAR` (0, D24: SMS/calls off, 112 kept),
   `BOTHY_LTE_DATA` (1: CMUX at modem boot). USB console: `mesh`, `nodes`, `announce`, `send <hex> <text>`, `hub`,
-  `hub <host> <port>` (saved like the Settings page, applied live), `gps`, `lte`, `lte up` / `lte down` (hold /
+  `hub <host> <port>` (saved like the Settings page, applied live), `ifac <lora|hub> <network_name> <passphrase>` /
+  `ifac <lora|hub> off` (never echoed), `gps`, `lte`, `lte up` / `lte down` (hold /
   release the link through the on-demand policy), `apn`, `apn <name>` (NV write: owner only), `audio`, `haptic`, `memo <hash>`, `memo discard`,
   `inbox`, `read` (the last two print message text: only on the owner's explicit request).
 - Settings (D25) are grouped by Reticulum interface: Interfaces (LoRa; LTE with data mode and the hub), Reticulum

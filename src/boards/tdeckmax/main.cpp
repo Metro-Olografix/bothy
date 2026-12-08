@@ -266,6 +266,25 @@ void pollConsole() {
                 if (!bothy::fw::phone::pdp(line + 4)) Serial.println("[lte] invalid APN or modem busy");
             } else if (!std::strcmp(line, "lte down")) {
                 backend.consoleData(false);
+            } else if (!std::strncmp(line, "ifac ", 5)) {
+                // ifac <lora|hub> <network_name> <passphrase> | ifac <lora|hub> off. Same path as Reticulum >
+                // Advanced (D8): saved and applied live. Never echoes the name or the passphrase.
+                char which[8] = {}, name[65] = {}, pass[65] = {};
+                const int n = std::sscanf(line + 5, "%7s %64s %64s", which, name, pass);
+                const bool lora = !std::strcmp(which, "lora"), hub = !std::strcmp(which, "hub");
+                const bool off = n == 2 && !std::strcmp(name, "off");
+                if ((!lora && !hub) || (n != 3 && !off)) {
+                    Serial.println("[rns] usage: ifac <lora|hub> <network_name> <passphrase> | ifac <lora|hub> off");
+                } else {
+                    auto& st = bothy::ui::shell::model().settings;
+                    bothy::model::Ifac& f = lora ? st.lora_ifac : st.hub_ifac;
+                    f = off ? bothy::model::Ifac{} : bothy::model::Ifac{name, pass};
+                    bothy::ui::shell::settingsChanged();
+                    Serial.printf("[rns] IFAC for %s %s (saved, applied live)\n", lora ? "LoRa" : "the hub",
+                                  off ? "removed" : "set");
+                }
+                std::memset(line, 0, sizeof line);
+                std::memset(pass, 0, sizeof pass);
             } else if (!std::strncmp(line, "hub ", 4)) {
                 // Same path as Settings > Interfaces > LTE > Hub: saved and applied live (D25).
                 char host[128];
@@ -325,7 +344,7 @@ void pollConsole() {
                 Serial.printf("[lte] data link state %d (0 down, 1 starting, 2 up, 3 failed)\n",
                               int(bothy::fw::datalink::state()));
             } else if (!bothy::fw::mesh::command(line)) {
-                Serial.println("[con] commands: mesh, announce, nodes, send <hex> <text>, hub, gps, lte, lte up, lte down, apn [name], audio, haptic, inbox, read");
+                Serial.println("[con] commands: mesh, announce, nodes, send <hex> <text>, hub, ifac, gps, lte, lte up, lte down, apn [name], audio, haptic, inbox, read");
             }
             len = 0;
         } else if (len < sizeof(line) - 1) {
