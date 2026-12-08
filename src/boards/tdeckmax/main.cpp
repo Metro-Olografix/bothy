@@ -224,6 +224,29 @@ void pollConsole() {
                 bothy::fw::phone::dataDown();
             } else if (!std::strncmp(line, "memo ", 5) && std::strlen(line) == 5 + 32) {
                 backend.startMemo(backend.openConversation(bothy::model::Kind::Lxmf, line + 5, ""));
+            } else if (!std::strcmp(line, "inbox")) {
+                // Owner's explicit request on the console only: conversation titles and unread counts, and the most
+                // recent LXMF conversation is loaded for "read". Never called automatically (CLAUDE.md).
+                auto& m = bothy::ui::shell::model();
+                const bothy::model::Conversation* top = nullptr;
+                for (const auto& c : m.conversations) {
+                    Serial.printf("[inbox] #%lu %s \"%s\" %s, %u unread, %u loaded\n", (unsigned long)c.id,
+                                  c.kind == bothy::model::Kind::Lxmf ? "LXMF" : "SMS", c.title.c_str(),
+                                  c.address.c_str(), unsigned(c.unread), unsigned(c.messages.size()));
+                    if (c.kind == bothy::model::Kind::Lxmf && (!top || c.unread > top->unread)) top = &c;
+                }
+                if (top) backend.openConversation(top->kind, top->address, top->title);
+                Serial.printf("[inbox] %u conversations%s\n", unsigned(m.conversations.size()),
+                              top ? "; loading the top one, then: read" : "");
+            } else if (!std::strcmp(line, "read")) {
+                // Owner's explicit request: print the loaded conversation (message text included). Not marked read.
+                for (const auto& c : bothy::ui::shell::model().conversations) {
+                    if (c.messages.size() < 2 && !c.unread) continue;
+                    Serial.printf("[read] %s (%s)\n", c.title.c_str(), c.address.c_str());
+                    for (const auto& msg : c.messages)
+                        Serial.printf("[read]   %s t=%lld state=%d: %s\n", msg.outgoing ? "out" : "in ",
+                                      (long long)msg.time, int(msg.state), msg.text.c_str());
+                }
             } else if (!std::strcmp(line, "memo discard")) {
                 backend.stopMemo(false);
             } else if (!std::strcmp(line, "audio")) {
@@ -232,7 +255,7 @@ void pollConsole() {
                 Serial.printf("[lte] data link state %d (0 down, 1 starting, 2 up, 3 failed)\n",
                               int(bothy::fw::datalink::state()));
             } else if (!bothy::fw::mesh::command(line)) {
-                Serial.println("[con] commands: mesh, announce, nodes, send <hex> <text>, hub, lte, lte up, lte down, audio");
+                Serial.println("[con] commands: mesh, announce, nodes, send <hex> <text>, hub, lte, lte up, lte down, audio, inbox, read");
             }
             len = 0;
         } else if (len < sizeof(line) - 1) {
