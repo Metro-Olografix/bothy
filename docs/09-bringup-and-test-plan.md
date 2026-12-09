@@ -149,10 +149,40 @@ with M4/M5. Driver notes found while writing them:
 
 ## Acceptance tests (phase-1 "daily carry")
 
+Rewritten 2026-12-09 for D24 (messages and voice over Reticulum, the modem as a data link, cellular calls/SMS
+frozen except 112) and D29 (Wi-Fi). The SMS and call tests of the earlier list are kept at the end and apply only
+if `BOTHY_CELLULAR` is turned back on.
+
+Messages and mesh:
+- LXMF message to/from a Sideband user over the owner's LoRa network, with delivery confirmation; works after reboot.
+- LXMF message to/from a Sideband user over the hub with LoRa out of reach, once over LTE and once over Wi-Fi, with
+  delivery confirmation.
+- On demand (D25, Q28): a message LoRa cannot deliver within 15 s brings the LTE link up, connects the hub, sends,
+  and the link goes down 60 s later; the UI shows the link state throughout.
+- An LXMF message that arrives while the device has been idle (light sleep) ≥ 1 h wakes it: notification within
+  seconds over LoRa; over the hub within the sync interval the owner chose (Q20 decides whether faster is possible).
+- Uplink switch (D29): with "Wi-Fi, then LTE", leaving Wi-Fi range moves the hub to LTE and coming back moves it to
+  Wi-Fi, without losing a queued message.
+- Own announces are stamped and accepted by a node that enforces stamps (D8).
+- Radio silence stops every transmission, LoRa included, until it is turned off.
+
+Voice:
+- A voice note recorded with Wi-Fi up reaches a Sideband user and plays back intelligibly on both ends.
+
+Emergency:
+- 112 dial path tested with the owner present, without completing a call, with and without a registered SIM.
+- An IT-alert (or operator test broadcast) is shown as an interrupting alert (D19).
+
+UI and power:
+- Typing a 100-char message does not trigger more than a few partial refreshes; no ghosting after 1 h.
+- Idle ≥ 48 h with LoRa RX on and the modem registered, data on demand (target; measure). Current also measured with
+  Wi-Fi connected and idle.
+
+Storage:
+- Removing the tray while running does not corrupt the message store (or the UI forces unmount first).
+- Identity and messages survive a reboot and a firmware update.
+
+Only if cellular calls/SMS come back (`BOTHY_CELLULAR=1`, owner decision superseding D24):
 - Receive an SMS while the device has been idle (light sleep) ≥ 1 h: notification within seconds, stored on SD.
 - Incoming call wakes the device, rings (speaker or haptic), shows caller ID, can be answered and hung up.
 - Outgoing call with dial pad; DTMF works.
-- LXMF message to/from a Sideband user over the owner's LoRa network, with delivery confirmation; works after reboot.
-- Typing a 100-char message does not trigger more than a few partial refreshes.
-- Idle ≥ 48 h with LoRa RX on and modem registered (target; measure).
-- Removing the tray while running does not corrupt the message store (or the UI forces unmount first).
