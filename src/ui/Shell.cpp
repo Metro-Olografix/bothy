@@ -786,6 +786,12 @@ void handle(const Change& c) {
             break;
         case Change::Memo:
             break;  // the Messages app redraws its thread (D21)
+        case Change::Rrc:
+        case Change::RrcLines:
+            // D31: the app list shows the unread count of RRC rooms. How chatter in a room is notified is decided
+            // with the RRC app (roadmap M3R step 3); for now no buzz.
+            s.menu_dirty = true;
+            break;
         case Change::Warning:
             // Interrupts like a call: strong alert, full refresh so no ghost of the previous screen remains.
             s.be->alert(Alert::PublicWarning);

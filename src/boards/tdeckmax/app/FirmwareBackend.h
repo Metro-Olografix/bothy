@@ -15,6 +15,7 @@
 #include "Backend.h"
 #include "net/DataPolicy.h"
 #include "net/LinkPolicy.h"
+#include "app/RrcBridge.h"
 #include "voice/MemoUi.h"
 
 namespace bothy::fw {
@@ -49,6 +50,14 @@ public:
 
     void saveSettings(const model::Settings& s) override;
     void saveContact(const model::Contact& c) override;
+
+    void rrcConnect(const std::string& hub) override;
+    void rrcSaveHub(const std::string& hub, bool saved) override;
+    void rrcNickname(const std::string& nick) override;
+    void rrcDirectory() override;
+    void rrcJoin(const std::string& room, bool join) override;
+    void rrcOpenRoom(const std::string& room) override;
+    void rrcSend(const std::string& text) override;
 
     void wifiScan() override;
     void restart() override;
@@ -116,6 +125,7 @@ private:
     uint8_t sync_status_ = 0;  // last propagation SyncStatus seen
     size_t wifi_nets_ = SIZE_MAX;  // Wi-Fi networks handed to WifiLink
     bool wifi_nets_dirty_ = true;
+    RrcBridge rrc_;  // D31
 };
 
 }  // namespace bothy::fw

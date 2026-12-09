@@ -251,7 +251,7 @@ void FirmwareBackend::pollConversationList(model::Model& m, std::vector<ui::Chan
 }
 
 void FirmwareBackend::pollHistory(std::vector<ui::Change>& out) {
-    if (!open_conv_) return;
+    if (!open_conv_ || rrc_.roomOpen()) return;  // the window holds an RRC room's lines (RrcBridge)
     auto& h = mesh::client().historyWindow();
     if (!h.visible() || h.revision() == history_revision_) return;
     model::Conversation* conv = find(open_conv_);
@@ -464,6 +464,7 @@ void FirmwareBackend::load(model::Model& m) {
     m.mesh.lora_summary = summary;
     if (mesh::running()) mesh::client().watchConversations();
     loadSettings(m);
+    rrc_.begin();
     Serial.printf("[ui] backend: mesh %s, phone %s, cellular %s; power manager and GNSS are stubs\n",
                   mesh::running() ? "on" : "OFF", phone::running() ? "on" : "OFF", BOTHY_CELLULAR ? "on" : "off (D24)");
 }
@@ -733,6 +734,21 @@ void FirmwareBackend::pollData(model::Model& m, uint32_t now_ms, std::vector<ui:
     if (changed) out.push_back({ui::Change::Status});
 }
 
+// RRC (D31): app/RrcBridge.
+void FirmwareBackend::rrcConnect(const std::string& hub) { rrc_.connect(hub); }
+void FirmwareBackend::rrcSaveHub(const std::string& hub, bool saved) { rrc_.saveHub(hub, saved); }
+void FirmwareBackend::rrcNickname(const std::string& nick) { rrc_.nickname(nick); }
+void FirmwareBackend::rrcDirectory() { rrc_.directory(); }
+void FirmwareBackend::rrcJoin(const std::string& room, bool join) { rrc_.join(room, join); }
+void FirmwareBackend::rrcOpenRoom(const std::string& room) {
+    if (!room.empty()) {
+        open_conv_ = 0;  // the room takes the history window; the next openConversation binds the thread again
+        history_revision_ = UINT32_MAX;
+    }
+    rrc_.openRoom(room);
+}
+void FirmwareBackend::rrcSend(const std::string& text) { rrc_.send(text); }
+
 void FirmwareBackend::wifiScan() {
     if (!model_) return;
     model_->wifi_scanning = wifi::startScan();
@@ -754,6 +770,7 @@ void FirmwareBackend::poll(model::Model& m, uint32_t now_ms, std::vector<ui::Cha
     pollConversationList(m, out);
     pollHistory(out);
     pollMemo(m, out);
+    rrc_.poll(m, now_ms, out);
 }
 
 // Network time (D17) once the modem reported it; GNSS replaces it in M5. 0 = unknown.
@@ -785,7 +802,8 @@ uint32_t FirmwareBackend::openConversation(model::Kind kind, const std::string& 
     for (char ch : address)
         if (isxdigit(uint8_t(ch))) hex += char(tolower(uint8_t(ch)));
     auto& conv = lxmfConversation(hex, title.empty() ? nameFor(hex) : title);
-    if (hex.size() == 32 && open_conv_ != conv.id) {
+    if (hex.size() == 32 && (open_conv_ != conv.id || rrc_.roomOpen())) {
+        rrc_.closeRoom();  // the thread takes the core's one history window back from an RRC room (D31)
         open_conv_ = conv.id;
         history_revision_ = UINT32_MAX;
         mesh::client().watchHistory(hex);  // ServiceClient ignores a repeat for the same peer

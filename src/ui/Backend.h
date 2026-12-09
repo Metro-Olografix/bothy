@@ -27,6 +27,8 @@ struct Change {
         Settings,     // the backend adjusted settings
         Warning,      // a public warning arrived (model.warnings, D19)
         Memo,         // model.memo changed (recording / playback of a voice note, D21)
+        Rrc,          // model.rrc: session, hubs, rooms, directory (D31)
+        RrcLines,     // model.rrc.lines of the open room; incoming = a new line from someone else
     };
     What what;
     uint32_t conv = 0;  // Message: conversation id
@@ -79,6 +81,19 @@ public:
     // ---- mesh
     virtual void announce() = 0;
     virtual void syncPropagation() = 0;  // over whatever link Reticulum has (LoRa first)
+
+    // ---- RRC, Reticulum Relay Chat (D31): results land in model.rrc (Change::Rrc, Change::RrcLines)
+    // Hubs are addressed by destination hash hex. The backend remembers the last hub connected to and reconnects to
+    // it at boot; rrcConnect("") closes the session and forgets it.
+    virtual void rrcConnect(const std::string& hub) = 0;
+    virtual void rrcSaveHub(const std::string& hub, bool saved) = 0;  // bookmark / forget
+    virtual void rrcNickname(const std::string& nick) = 0;
+    virtual void rrcDirectory() = 0;  // ask the hub for its room list
+    virtual void rrcJoin(const std::string& room, bool join) = 0;  // join or leave
+    // Load the lines of one room into model.rrc.lines and keep them current (marks the room read while open);
+    // "" closes it. Shares the core's one history window with LXMF threads: opening a room closes a thread's.
+    virtual void rrcOpenRoom(const std::string& room) = 0;
+    virtual void rrcSend(const std::string& text) = 0;  // to the open room; model.rrc.sending until it settles
 
     // ---- Wi-Fi (D29): results land in model.wifi_scan (Change::Status)
     virtual void wifiScan() = 0;

@@ -134,6 +134,7 @@ for the area you are touching. Upstream code and datasheets are fetched with `sc
 - Firmware app modules (`src/boards/tdeckmax/app/`): `Mesh` (src/core runtime: LoRa, identity, LXMF, service task;
   TCP hub over the active uplink), `Telephony` (modem task: UART1/RI/DTR, CMUX, data DLCI dial), `DataLink` (PPP into
   lwIP), `WifiLink` (Wi-Fi station, D29: saved networks, scan; uplink chosen by `src/net/LinkPolicy.h`),
+  `RrcBridge` (D31: the core's RRC session onto `model::Rrc`; owns the history window while a room is open; last hub in NVS `bothy_rrc`, reconnected at boot),
   `FirmwareBackend` (Backend.h for the UI; drives the LTE data link with `src/net/DataPolicy.h`, on demand by
   default, D25), `EpdPanel`. Flags: `BOTHY_CELLULAR` (0, D24: SMS/calls off, 112 kept),
   `BOTHY_LTE_DATA` (1: CMUX at modem boot). USB console: `mesh`, `nodes`, `announce`, `send <hex> <text>`, `hub`,

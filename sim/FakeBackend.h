@@ -62,6 +62,13 @@ public:
     void syncPropagation() override;
     void saveSettings(const bothy::model::Settings& s) override;
     void saveContact(const bothy::model::Contact& c) override;
+    void rrcConnect(const std::string& hub) override;
+    void rrcSaveHub(const std::string& hub, bool saved) override;
+    void rrcNickname(const std::string& nick) override;
+    void rrcDirectory() override;
+    void rrcJoin(const std::string& room, bool join) override;
+    void rrcOpenRoom(const std::string& room) override;
+    void rrcSend(const std::string& text) override;
     void wifiScan() override;
     void restart() override;
     void powerOff() override;
@@ -93,6 +100,14 @@ private:
     void pollData(uint32_t now_ms);
     void pollWifi(bool allowed);
     void dataDown();
+    // RRC (D31), sim/FakeRrc.cpp: a scripted hub. Lines of every room live here; the open room's are copied into
+    // model.rrc.lines.
+    void rrcLoad();
+    bool rrcInject(const std::string& name);
+    void rrcPhase(bothy::model::RrcPhase p, const char* notice);
+    void rrcAdd(const std::string& room, bothy::model::RrcLine line, bool incoming);
+    void rrcShowRoom();
+    bothy::model::RrcRoom* rrcRoom(const std::string& name);
     void flushQueued();
 
     Config cfg_;
@@ -121,4 +136,12 @@ private:
     bothy::net::DataPolicy data_;
     uint32_t data_gen_ = 0;  // invalidates link timers after a down
     uint32_t wifi_gen_ = 0, hub_gen_ = 0;
+    struct RrcRoomLines {
+        std::string room;
+        std::vector<bothy::model::RrcLine> lines;
+    };
+    std::vector<RrcRoomLines> rrc_lines_;
+    uint32_t rrc_gen_ = 0;  // invalidates session timers after a disconnect
+    uint32_t rrc_next_line_ = 1;
+    int rrc_rot_ = 0;
 };

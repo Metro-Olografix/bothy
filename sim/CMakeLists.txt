@@ -43,7 +43,7 @@ target_compile_options(bothy_epd PRIVATE -Wall -Wextra)
 
 # --- Simulator ---
 find_package(SDL2 REQUIRED)
-add_executable(bothy_sim main.cpp EpdPanelSim.cpp FakeBoot.cpp FakeBackend.cpp)
+add_executable(bothy_sim main.cpp EpdPanelSim.cpp FakeBoot.cpp FakeBackend.cpp FakeRrc.cpp)
 target_link_libraries(bothy_sim PRIVATE bothy_ui bothy_epd SDL2::SDL2)
 target_compile_options(bothy_sim PRIVATE -Wall -Wextra)
 target_include_directories(bothy_sim PRIVATE ${BOTHY_ROOT}/src)  # net/DataPolicy.h (D25)

@@ -54,6 +54,7 @@ void FakeBackend::load(Model& m) {
     m.mesh.lora_summary = "868.000 MHz, BW 125 kHz, SF 8, CR 4/5 (D9; simulated radio)";
     m.mesh.last_announce = t - 600;
     m.mesh.paths = 5;
+    rrcLoad();  // D31: heard hubs, and with seed data a saved session to reconnect to
 
     if (cfg_.seed) {
         m.settings.hub_host = "hub.example.org";  // the owner's transport node (simulated)
@@ -737,7 +738,7 @@ void FakeBackend::setFrontlight(uint8_t level) {
 // ---------------------------------------------------------------- the outside world
 
 const char* FakeBackend::injectHelp() {
-    return "sms, call, lxmf, memo, alert, hangup, announce, battery=N, charge, tray";
+    return "sms, call, lxmf, memo, rrc, rrc_drop, alert, hangup, announce, battery=N, charge, tray";
 }
 
 bool FakeBackend::inject(const std::string& name, const std::string& arg) {
@@ -797,6 +798,7 @@ bool FakeBackend::inject(const std::string& name, const std::string& arg) {
             emit(Change::Conversations);
             break;
         }
+    } else if (rrcInject(name)) {
     } else if (name == "alert") {
         // Simulated public warning (D19). The message identifier 0 is a placeholder: the real IT-alert identifiers
         // come from the modem core once their source is confirmed.

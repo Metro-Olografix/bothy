@@ -149,6 +149,75 @@ struct Mesh {
     std::vector<Announce> announces;
 };
 
+// ---------------------------------------------------------------- RRC, Reticulum Relay Chat (D31)
+
+// Session with one hub at a time (the core's RustRrcEngine). Same order as handheld::rrc::Phase, with Off for
+// Disconnected.
+enum class RrcPhase : uint8_t { Off, Finding, Connecting, Identifying, Greeting, Online, Recovering };
+// Same order as handheld::rrc::RoomPhase. Saved = known (joined before) but not joined in this session.
+enum class RrcRoomState : uint8_t { Saved, Joining, Joined, Leaving, Recovering, NeedsKey, Error, Available };
+
+struct RrcHub {
+    std::string address;  // destination hash hex
+    std::string name;     // from the hub's announce, sanitised
+    std::string route;    // "LoRa", "TCP", "" = no path yet
+    uint8_t hops = 0;
+    bool saved = false;   // bookmarked (persisted by the core)
+    bool heard = false;   // announce heard since boot
+    bool active = false;  // the session's hub
+};
+
+struct RrcRoom {
+    std::string name;   // normalised by the core
+    std::string topic;  // sanitised
+    RrcRoomState state = RrcRoomState::Saved;
+    uint16_t unread = 0;
+    bool muted = false;
+    std::string problem;  // why a join failed ("Banned from this channel"), empty = none
+};
+
+struct RrcLine {
+    uint32_t id = 0;       // stable across reloads of the room
+    bool outgoing = false;
+    std::string nick;      // "nick / 1a2b3c..." as the core shows it (nicknames are not unique), sanitised
+    std::string text;      // sanitised
+    int64_t time = 0;      // unix seconds
+    Delivery state = Delivery::Received;  // outgoing: Sending, Sent (hub confirmed: Delivered), Failed
+};
+
+struct RrcTopic {
+    std::string name, topic;
+};
+
+struct Rrc {
+    RrcPhase phase = RrcPhase::Off;
+    std::string hub;       // hex of the session's hub, empty = none
+    std::string hub_name;
+    std::string nickname;
+    std::string notice;    // last hub or session notice ("Connected", "Connection lost; reconnecting"), sanitised
+    uint16_t body_limit = 350;  // bytes per message on this hub
+    std::vector<RrcHub> hubs;
+    std::vector<RrcRoom> rooms;           // joined and saved rooms of the session's hub
+    std::vector<RrcTopic> directory;      // the hub's room list (/list)
+    bool directory_pending = false;
+    std::string open_room;                // room whose lines are loaded, empty = none
+    std::vector<RrcLine> lines;           // newest last
+    bool sending = false;                 // a message to open_room is on its way (one at a time)
+
+    bool online() const { return phase == RrcPhase::Online; }
+    const RrcRoom* room(const std::string& name) const {
+        for (const auto& r : rooms)
+            if (r.name == name) return &r;
+        return nullptr;
+    }
+    uint32_t unreadTotal() const {
+        uint32_t n = 0;
+        for (const auto& r : rooms)
+            if (!r.muted) n += r.unread;
+        return n;
+    }
+};
+
 // ---------------------------------------------------------------- voice notes (D21)
 
 // Longest voice note: ratspeak's recorder limit, RS_HANDHELD_MEMO_RECORD_BYTES (1500) of Codec2 700C at 4 bytes per
@@ -283,6 +352,7 @@ struct Model {
     std::vector<CallLogEntry> call_log;  // newest first
     std::vector<PublicWarning> warnings;  // newest first
     MemoState memo;
+    Rrc rrc;  // D31
     std::vector<WifiScanResult> wifi_scan;  // last scan, strongest first
     bool wifi_scanning = false;
 
