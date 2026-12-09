@@ -125,6 +125,13 @@ target_compile_options(test_propagation_nodes PRIVATE ${WARN} $<$<BOOL:${BOTHY_S
 target_link_options(test_propagation_nodes PRIVATE $<$<BOOL:${BOTHY_SANITIZE}>:${SAN}>)
 add_test(NAME propagation_nodes COMMAND test_propagation_nodes)
 
+# GNSS time from UBX-NAV-TIMEUTC before a fix (src/core/hal/UbxTime.h, 2026-12-09).
+add_executable(test_ubx_time test_ubx_time.cpp)
+target_include_directories(test_ubx_time PRIVATE ${BOTHY_ROOT}/src/core)
+target_compile_options(test_ubx_time PRIVATE ${WARN} $<$<BOOL:${BOTHY_SANITIZE}>:${SAN}>)
+target_link_options(test_ubx_time PRIVATE $<$<BOOL:${BOTHY_SANITIZE}>:${SAN}>)
+add_test(NAME ubx_time COMMAND test_ubx_time)
+
 # Fuzz entry points replayed over the seed corpus and fixed-seed random inputs.
 foreach(t pdu at modem cbm cmux)
   add_executable(replay_${t} fuzz/fuzz_${t}.cpp fuzz/replay_main.cpp)

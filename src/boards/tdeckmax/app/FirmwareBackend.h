@@ -110,6 +110,7 @@ private:
     uint32_t memo_conv_ = 0;
     bool memo_begun_ = false;
     bool battery_read_ = false;
+    uint32_t battery_failures_ = 0;
     bool applied_modem_power_ = true;
     uint32_t next_contact_id_ = 1;
     // Names of LXMF peers. The node list only holds nodes heard since boot; the names the core saved (announce

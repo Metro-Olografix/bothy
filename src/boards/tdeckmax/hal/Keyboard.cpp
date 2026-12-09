@@ -3,6 +3,8 @@
 #include <Adafruit_TCA8418.h>
 #include <Arduino.h>
 #include <Wire.h>
+
+#include "hal/I2cBus.h"
 #include <freertos/FreeRTOS.h>
 #include <freertos/idf_additions.h>
 #include <freertos/queue.h>
@@ -46,6 +48,7 @@ Adafruit_TCA8418 tca;
 // Events waiting in the chip's FIFO (KEY_LCK_EC bits 0-3), or -1 when the chip did not answer. Adafruit's
 // available() cannot tell a failed read from a count (its buffer is uninitialised on failure).
 int eventCount() {
+    const bothy::hal::I2cGuard i2c;
     Wire.beginTransmission(KB_I2C_ADDR);
     Wire.write(uint8_t(0x03));  // TCA8418_REG_KEY_LCK_EC (Adafruit_TCA8418_registers.h)
     if (Wire.endTransmission(false) != 0) return -1;
@@ -61,6 +64,7 @@ constexpr UBaseType_t kTaskPriority = 3;  // above the UI loop (1) and the e-pap
 }  // namespace
 
 bool Keyboard::begin() {
+    const bothy::hal::I2cGuard i2c;
     present_ = tca.begin(KB_I2C_ADDR, &Wire);
     if (!present_) return false;
     tca.matrix(kRows, kCols);
@@ -109,6 +113,7 @@ uint32_t Keyboard::poll() {
 }
 
 uint32_t Keyboard::readChip() {
+    const bothy::hal::I2cGuard i2c;
     for (;;) {
         const int n = eventCount();
         if (n < 0) bus_ok_ = false;

@@ -473,15 +473,20 @@ void FirmwareBackend::load(model::Model& m) {
 // Battery from the BQ27220 (read only), every 30 s. The first reading also logs the programmed design capacity
 // (docs/09 Q11: 1400 or 1500 mAh).
 void FirmwareBackend::pollBattery(model::Model& m, uint32_t now_ms, std::vector<ui::Change>& out) {
-    if (battery_read_ && now_ms - battery_at_ < 30000) return;
-    battery_at_ = now_ms;
+    // Until the first good reading, retry every 2 s (2026-12-09: the first read at boot failed, and the bar
+    // showed "--" for the next 30 s).
+    if (now_ms - battery_at_ < (battery_read_ ? 30000u : 2000u) && battery_at_) return;
+    battery_at_ = now_ms ? now_ms : 1;
     static hal::FuelGauge gauge;
     hal::GaugeReading r;
     if (!gauge.read(r)) {
-        if (!battery_read_) Serial.println("[pwr] BQ27220 not answering");
-        battery_read_ = true;
+        if (battery_failures_++ < 5)
+            Serial.printf("[pwr] BQ27220 not answering (cmd 0x%02X, %s, code %d)\n", gauge.failedCmd(),
+                          gauge.failedStep(), gauge.failedCode());
         return;
     }
+    if (battery_failures_ && !battery_read_)
+        Serial.printf("[pwr] BQ27220 answering after %u failed reads\n", unsigned(battery_failures_));
     if (!battery_read_)
         Serial.printf("[pwr] BQ27220: %u%%, %u mV, %d mA, full %u mAh, design %u mAh, present %d\n", r.soc_pct,
                       r.voltage_mv, r.current_ma, r.full_mah, r.design_mah, r.present);

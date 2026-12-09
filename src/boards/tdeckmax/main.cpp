@@ -19,6 +19,8 @@
 #include <esp_idf_version.h>
 #include <esp_psram.h>
 #include <Wire.h>
+
+#include "hal/I2cBus.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -576,6 +578,7 @@ void pollBootButton(uint32_t now) {
 // PowersBQ25896.tpp:923; LilyGO factory ui_shutdown_on() calls PPM.shutdown()). It cuts the battery path, so it only
 // switches the device off when it runs from the battery; power comes back with USB (XPowersLib comment, :835-837).
 bool chargerBatfet(bool off) {
+    const bothy::hal::I2cGuard i2c;
     for (const uint8_t addr : {uint8_t(CHARGER_ADDR_SY6970), uint8_t(CHARGER_ADDR_BQ25896)}) {
         Wire.beginTransmission(addr);
         Wire.write(0x09);
@@ -593,6 +596,7 @@ bool chargerBatfet(bool off) {
 // BUS_STATE_NOINPUT first in its enum). True if USB powers the device, or if the charger cannot be read (then
 // cutting the battery is not attempted).
 bool bothyOnUsb() {
+    const bothy::hal::I2cGuard i2c;
     for (const uint8_t addr : {uint8_t(CHARGER_ADDR_SY6970), uint8_t(CHARGER_ADDR_BQ25896)}) {
         Wire.beginTransmission(addr);
         Wire.write(0x0B);

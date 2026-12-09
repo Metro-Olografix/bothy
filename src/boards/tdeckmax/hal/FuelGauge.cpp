@@ -2,6 +2,8 @@
 
 #include <Wire.h>
 
+#include "hal/I2cBus.h"
+
 #include "config/BoardConfig.h"
 
 namespace bothy::hal {
@@ -9,8 +11,11 @@ namespace bothy::hal {
 bool FuelGauge::word(uint8_t cmd, uint16_t& v) {
     Wire.beginTransmission(FUEL_GAUGE_ADDR);
     Wire.write(cmd);
-    if (Wire.endTransmission(false) != 0) return false;
-    if (Wire.requestFrom(uint8_t(FUEL_GAUGE_ADDR), uint8_t(2)) != 2) return false;
+    failed_cmd_ = cmd;
+    const uint8_t sent = Wire.endTransmission(false);
+    if (sent != 0) { failed_step_ = "write"; failed_code_ = sent; return false; }
+    const uint8_t got = Wire.requestFrom(uint8_t(FUEL_GAUGE_ADDR), uint8_t(2));
+    if (got != 2) { failed_step_ = "read"; failed_code_ = got; return false; }
     const uint8_t lo = Wire.read();
     const uint8_t hi = Wire.read();
     v = uint16_t(hi) << 8 | lo;
@@ -18,6 +23,7 @@ bool FuelGauge::word(uint8_t cmd, uint16_t& v) {
 }
 
 bool FuelGauge::read(GaugeReading& out) {
+    const bothy::hal::I2cGuard i2c;
     uint16_t soc, mv, cur, st, full, design;
     if (!word(0x2C, soc) || !word(0x08, mv) || !word(0x0C, cur) || !word(0x0A, st) || !word(0x12, full) ||
         !word(0x3C, design))

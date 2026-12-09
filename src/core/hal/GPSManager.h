@@ -1,6 +1,7 @@
 #pragma once
 
 #include <Arduino.h>
+#include <atomic>
 #include "config/Config.h"
 
 #if HAS_GPS
@@ -8,6 +9,7 @@
 #include <HardwareSerial.h>
 #include <Preferences.h>
 #include "hal/NMEAParser.h"
+#include "hal/UbxTime.h"
 #include "config/BoardConfig.h"
 
 class GPSManager {
@@ -38,6 +40,10 @@ public:
     uint32_t baudRate() const { return _running ? BAUD_RATES[_baudAttemptIdx] : 0; }
     bool baudDetected() const { return _baudDetected; }
     void printDiagnostics() const;
+    // UBX-NAV-TIMEUTC answers seen and the last one (diagnostics; console `gps`, `gps ubx` polls once).
+    uint32_t ubxAnswers() const { return _ubxAnswers; }
+    const handheld::gnss::UbxUtc& ubxLast() const { return _ubx.utc(); }
+    void requestUbxTime() { _ubxRequested.store(true); }  // any task
 
     // Configuration (set from outside before or after begin())
     void setPosixTZ(const char* tz);
@@ -53,6 +59,14 @@ public:
 
 private:
     bool syncSystemTime();
+    bool setClock(int year, int month, int day, int hour, int minute, int second, bool trusted, const char* source);
+    void pollUbxTime();
+    void onUbxTime();
+    uint32_t _ubxAnswers = 0;
+    std::atomic<bool> _ubxRequested{false};
+    handheld::gnss::UbxReader _ubx;
+    unsigned long _lastUbxPollMs = 0;
+    static constexpr unsigned long UBX_POLL_INTERVAL_MS = 5000;
     void restoreTimeFromNVS();
     void persistToNVS();
 

@@ -3,6 +3,8 @@
 #include <Arduino.h>
 #include <Wire.h>
 
+#include "hal/I2cBus.h"
+
 #include "config/BoardConfig.h"
 #include "hal/Xl9555.h"
 
@@ -11,6 +13,7 @@ namespace {
 
 // hyn_i2c.c hyn_wr_reg: big-endian register address, STOP, then an optional separate read.
 bool wr(uint32_t reg, uint8_t* out = nullptr, size_t n = 0) {
+    const bothy::hal::I2cGuard i2c;
     Wire.beginTransmission(TOUCH_I2C_ADDR_1);
     for (int i = 3; i >= 0; --i) Wire.write(uint8_t(reg >> (8 * i)));
     if (Wire.endTransmission(true) != 0) return false;
@@ -59,6 +62,7 @@ bool Touch::begin(Xl9555& io) {
 
 bool Touch::poll(TouchReport& out) {
     if (!ready_ || digitalRead(TOUCH_INT) != LOW) return false;
+    const bothy::hal::I2cGuard i2c;
     uint8_t b[9 + 5 * 4] = {};
     if (!wr(0xD0070000, b, 9)) return false;
     const uint8_t fingers = b[3] & 0x0F, keys = b[3] >> 4;

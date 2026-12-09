@@ -155,8 +155,11 @@ Radio init values used by LilyGO examples and Meck for this board:
 Serial name in LilyGO code: `SerialGPS = Serial2`.
 
 **On the device (2026-12-08):** the module answers at 38400 baud right after the safe defaults (P02 HIGH); indoors it
-reports 0 satellites but sends NMEA with a plausible time. **Still open (2026-12-09):** a real fix outdoors was never
-seen; the owner reported no clock after a day outdoors. The status bar now shows the satellites in use ("➤N", with a
+reports 0 satellites but sends NMEA with a plausible time. **First fix (2026-12-09, late afternoon, weak sky view):** 0-5 satellites in
+use, oscillating; one valid RMC with 4 satellites set the clock (`[GPS] System time synced`, `[time] clock set (GNSS)`),
+then the fix was lost again. A fix with a clear sky view is still to be seen. **UBX on the same UART works (2026-12-09):** the module answers a
+UBX-NAV-TIMEUTC poll at 38400 baud alongside NMEA (flags 0x37: validTOW, validWKN, validUTC, UTC standard 3;
+accuracy ~110 ns with 5-6 satellites); D35 uses it to set the clock before a fix. Before that, the owner reported no clock after a day outdoors. The status bar now shows the satellites in use ("➤N", with a
 check mark on a fix; `FirmwareBackend::pollGnss`) so the next outdoor run can tell "no satellites" from "not long enough". Haptics: the part is a **DRV2605L** (STATUS device id 7).
 Touch: **CST66xx** family (Hynitron), 3 touch keys, 240 x 320 (`09` Q1).
 

@@ -3,6 +3,8 @@
 #include <Arduino.h>
 #include <Wire.h>
 
+#include "hal/I2cBus.h"
+
 #include "config/BoardConfig.h"
 #include "hal/Xl9555.h"
 
@@ -16,6 +18,7 @@ constexpr uint8_t kStatus = 0x00, kMode = 0x01, kRtpIn = 0x02, kLibrary = 0x03, 
 constexpr uint8_t kStandby = 0x40;  // MODE bit 6 (drv2605.txt register 0x01)
 
 bool w(uint8_t reg, uint8_t v) {
+    const bothy::hal::I2cGuard i2c;
     Wire.beginTransmission(HAPTIC_I2C_ADDR);
     Wire.write(reg);
     Wire.write(v);
@@ -23,6 +26,7 @@ bool w(uint8_t reg, uint8_t v) {
 }
 
 bool r(uint8_t reg, uint8_t& v) {
+    const bothy::hal::I2cGuard i2c;
     Wire.beginTransmission(HAPTIC_I2C_ADDR);
     Wire.write(reg);
     if (Wire.endTransmission(false) != 0) return false;

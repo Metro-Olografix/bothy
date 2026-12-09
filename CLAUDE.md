@@ -45,6 +45,9 @@ for the area you are touching. Upstream code and datasheets are fetched with `sc
   modem PWRKEY P10, audio route P12 (HIGH = modem, LOW = ES8311), amp P06, touch reset P07, keyboard reset P11,
   GPS P02, IMU 1.8 V P03, haptics P05. Initialise the expander **before** touching LoRa, touch, keyboard or modem.
   Its INT pin is not connected.
+- **Shared I2C across tasks** (SDA 13, SCL 14; UI loop, `kbd`, modem and service tasks): Arduino 3.3's `Wire` lock does
+  not cover `Wire.read()` nor the byte count, so every Wire user holds `hal::I2cGuard` (`hal/I2cBus.h`) for the whole
+  transaction (2026-12-09: without it the fuel gauge got 0-1 bytes at boot once the keyboard had its own task).
 - **Shared SPI** (SCK 36, MOSI 33, MISO 47): e-paper (CS 34), microSD (CS 48), SX1262 (CS 3). Every SPI access goes
   through one mutex (ratspeak `SharedSPILock`). GxEPD2 waits on BUSY outside the transaction — use its busy callback to yield.
 - **SX1262**: CS 3, RST 4, DIO1/IRQ 5, BUSY 6; **TCXO on DIO3 at 2.4 V**; DIO2 as RF switch; current limit 140 mA.
@@ -76,7 +79,9 @@ for the area you are touching. Upstream code and datasheets are fetched with `sc
   a memo is in the foreground (an e-paper refresh no longer blocks the loop since D33).
   Internal RAM is the limit with Wi-Fi up: the voice task's 32 KB stack is reserved at boot, Wi-Fi IRAM opts are off
   and allocations of 4 KB+ go to PSRAM (`config/sdkconfig.defaults`, `docs/04`, 2026-12-09).
-- GNSS (u-blox MIA-M10Q, UART2 38400, P02): NMEA verified, **an outdoor fix not yet** (2026-12-09). The status bar shows
+- GNSS (u-blox MIA-M10Q, UART2 38400, P02): NMEA verified; first fix 2026-12-09 with a weak sky view (4 satellites, clock set).
+  The clock does not wait for a fix (D35): until it is synchronized, `GPSManager` polls UBX-NAV-TIMEUTC every 5 s
+  (`src/core/hal/UbxTime.h`) and trusts it with validTOW, validWKN, validUTC and accuracy < 1 s. The status bar shows
   the satellites in use (`➤N`, check mark on a fix) from `mesh::gnss()`, polled every 10 s by `FirmwareBackend`.
 - Wake GPIOs (all RTC-capable): LoRa DIO1 5, modem RI 7, keyboard INT 15, touch INT 12, IMU INT 21, BOOT 0.
 - SIM (nano, inferred) shares a tray with the microSD → handle SD removal gracefully.
@@ -143,7 +148,7 @@ for the area you are touching. Upstream code and datasheets are fetched with `sc
   default, D25), `EpdPanel`. Flags: `BOTHY_CELLULAR` (0, D24: SMS/calls off, 112 kept),
   `BOTHY_LTE_DATA` (1: CMUX at modem boot). USB console: `mesh`, `nodes`, `announce`, `send <hex> <text>`, `hub`,
   `hub <host> <port>` (saved like the Settings page, applied live), `ifac <lora|hub> <network_name> <passphrase>` /
-  `ifac <lora|hub> off` (never echoed), `gps`, `wifi`, `wifi scan`, `wifi on|off`, `wifi add "<name>" <password>` (D29; state and counts only, never echoes names or passwords), `lte`, `lte up` / `lte down` (hold /
+  `ifac <lora|hub> off` (never echoed), `gps`, `gps ubx` (poll the UBX time once; `gps` shows the answer), `wifi`, `wifi scan`, `wifi on|off`, `wifi add "<name>" <password>` (D29; state and counts only, never echoes names or passwords), `lte`, `lte up` / `lte down` (hold /
   release the link through the on-demand policy), `apn`, `apn <name>` (NV write: owner only), `audio`, `haptic`, `memo <hash>`, `memo send`, `memo discard`, `rrc` (D31, Reticulum Relay Chat: `rrc hubs`, `rrc connect <hex>`, `rrc list`, `rrc join|leave <room>`, `rrc say <room> <text>`, `rrc off`; `app/RrcConsole.h`, never prints message text),
   `prop` (propagation sync state and the candidate nodes; they are kept in flash across reboots, D34),
   `inbox`, `read` (the last two print message text: only on the owner's explicit request).

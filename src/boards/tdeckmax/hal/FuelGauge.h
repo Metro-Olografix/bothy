@@ -24,8 +24,15 @@ struct GaugeReading {
 class FuelGauge {
 public:
     bool read(GaugeReading& out);
+    // Why the last read() failed (diagnostics): the command and the Wire step and code.
+    uint8_t failedCmd() const { return failed_cmd_; }
+    const char* failedStep() const { return failed_step_; }
+    int failedCode() const { return failed_code_; }
 
 private:
+    uint8_t failed_cmd_ = 0;
+    const char* failed_step_ = "";
+    int failed_code_ = 0;
     bool word(uint8_t cmd, uint16_t& v);
 };
 

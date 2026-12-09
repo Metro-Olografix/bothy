@@ -51,8 +51,11 @@ void GPSManager::loop() {
     while (_serial.available() && count < 64) {
         char c = _serial.read();
         _parser.feed(c);
+        // The UBX answer shares the UART; NMEA's checksum drops any '$' inside a binary frame.
+        if (_ubx.feed(uint8_t(c))) onUbxTime();
         count++;
     }
+    pollUbxTime();
 
     // Baud rate auto-detection: if no valid sentence after timeout, try next rate
     if (!_baudDetected) {
@@ -132,14 +135,47 @@ void GPSManager::stop() {
     Serial.println("[GPS] Stopped");
 }
 
+// Until the clock is synchronized, ask the receiver for UBX-NAV-TIMEUTC every 5 s: it knows UTC from a single
+// satellite, well before the position fix NMEA needs (UbxTime.h).
+void GPSManager::pollUbxTime() {
+    if (!_baudDetected) return;
+    const bool asked = _ubxRequested.exchange(false);
+    if (!asked && (!_timeEnabled || handheld::ClockConfidence::synchronized() ||
+                   millis() - _lastUbxPollMs < UBX_POLL_INTERVAL_MS)) return;
+    _lastUbxPollMs = millis();
+    uint8_t poll[8];
+    _serial.write(poll, handheld::gnss::ubxPollTimeUtc(poll));
+}
+
+void GPSManager::onUbxTime() {
+    ++_ubxAnswers;
+    const auto& utc = _ubx.utc();
+    if (!_timeEnabled || !utc.trusted() || handheld::ClockConfidence::synchronized()) return;
+    // nano corrects the rounded fields by -5 ms .. +995 ms (manual §3.7.6): one second is fine for the clock.
+    if (setClock(utc.year, utc.month, utc.day, utc.hour, utc.minute, utc.second, true, "UBX")) {
+        persistToNVS();
+        _lastPersistMs = millis();
+    }
+}
+
 uint32_t GPSManager::fixAgeMs() const {
     if (!_hadLocationFix) return UINT32_MAX;
     return millis() - _lastFixMs;
 }
 
 bool GPSManager::syncSystemTime() {
-    const NMEAData& d = _parser.data();
-    if (!d.timeValid || (!d.timeFromFix && !handheld::ClockConfidence::canSeedApproximate())) return false;
+    const NMEAData& n = _parser.data();
+    if (!n.timeValid) return false;
+    return setClock(n.year, n.month, n.day, n.hour, n.minute, n.second, n.timeFromFix, "NMEA");
+}
+
+// BOTHY (2026-12-09): one clock setter for the NMEA fix and for UBX-NAV-TIMEUTC (UbxTime.h). trusted = UTC
+// from the satellites (RMC 'A', or the UBX validity flags); otherwise only an approximate seed is allowed.
+bool GPSManager::setClock(int year, int month, int day, int hour, int minute, int second, bool trusted,
+                          const char* source) {
+    const struct { int year, month, day, hour, minute, second; } d{year, month, day, hour, minute, second};
+    if (!trusted && !handheld::ClockConfidence::canSeedApproximate()) return false;
+    if (month < 1 || month > 12 || day < 1 || day > 31 || hour > 23 || minute > 59 || second > 60) return false;
 
     // Sanity check year range (reject spoofed/garbage data)
     if (d.year < 2024 || d.year > 2030) {
@@ -171,8 +207,8 @@ bool GPSManager::syncSystemTime() {
     tv.tv_usec = 0;
     if (settimeofday(&tv, nullptr) != 0) return false;
 
-    _timeValid = d.timeFromFix;
-    if (d.timeFromFix) handheld::ClockConfidence::markSynchronized(epoch);
+    _timeValid = trusted;
+    if (trusted) handheld::ClockConfidence::markSynchronized(epoch);
     _lastTimeSyncMs = millis();
     _timeSyncCount++;
 
@@ -180,10 +216,10 @@ bool GPSManager::syncSystemTime() {
     setenv("TZ", _posixTZ, 1);
     tzset();
 
-    Serial.printf("[GPS] System time %s: %04d-%02d-%02d %02d:%02d:%02d UTC (sync #%lu, sats=%d)\n",
-                  d.timeFromFix ? "synced" : "approximate",
+    Serial.printf("[GPS] System time %s (%s): %04d-%02d-%02d %02d:%02d:%02d UTC (sync #%lu, sats=%d)\n",
+                  trusted ? "synced" : "approximate", source,
                   d.year, d.month, d.day, d.hour, d.minute, d.second,
-                  (unsigned long)_timeSyncCount, (int)d.satellites);
+                  (unsigned long)_timeSyncCount, (int)_parser.data().satellites);
     return true;
 }
 

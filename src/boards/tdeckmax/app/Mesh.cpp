@@ -532,7 +532,16 @@ bool command(const char* line) {
                       ns.lora_ifac_name.empty() && ns.lora_ifac_pass.empty() ? "off" : "stored");
         return true;
     }
+    if (std::strcmp(line, "gps ubx") == 0) {
+        gps.requestUbxTime();
+        Serial.println("[gps] UBX-NAV-TIMEUTC polled; `gps` shows the answer");
+        return true;
+    }
     if (std::strcmp(line, "gps") == 0) {
+        const auto& u = gps.ubxLast();
+        Serial.printf("[gps] UBX time answers %lu, last flags 0x%02x (TOW %d, WKN %d, UTC %d), accuracy %lu ns, trusted %d\n",
+                      (unsigned long)gps.ubxAnswers(), unsigned(u.flags), u.flags & 1, (u.flags >> 1) & 1,
+                      (u.flags >> 2) & 1, (unsigned long)u.accuracyNs, u.trusted());
         // No coordinates on the console: fix state only.
         Serial.printf("[gps] running %d, baud %lu (detected %d), chars %lu, sentences %lu, sats %d, fix quality %u, "
                       "time fix %d, location fix %d, time syncs %lu\n",

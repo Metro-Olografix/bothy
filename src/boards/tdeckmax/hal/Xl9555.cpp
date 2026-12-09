@@ -3,6 +3,8 @@
 #include <Arduino.h>
 #include <Wire.h>
 
+#include "hal/I2cBus.h"
+
 #include "config/BoardConfig.h"
 
 namespace bothy::hal {
@@ -22,6 +24,7 @@ constexpr uint16_t kSafeConfig = uint16_t(~kUsedPins);
 }  // namespace
 
 bool Xl9555::write16(uint8_t reg, uint16_t v) {
+    const bothy::hal::I2cGuard i2c;
     Wire.beginTransmission(XL9555_ADDR);
     Wire.write(reg);
     Wire.write(uint8_t(v & 0xFF));  // port 0 (P00..P07)
@@ -31,6 +34,7 @@ bool Xl9555::write16(uint8_t reg, uint16_t v) {
 }
 
 bool Xl9555::read16(uint8_t reg, uint16_t& v) {
+    const bothy::hal::I2cGuard i2c;
     Wire.beginTransmission(XL9555_ADDR);
     Wire.write(reg);
     if (Wire.endTransmission(false) != 0) return false;
@@ -42,6 +46,7 @@ bool Xl9555::read16(uint8_t reg, uint16_t& v) {
 }
 
 bool Xl9555::present() {
+    const bothy::hal::I2cGuard i2c;
     Wire.beginTransmission(XL9555_ADDR);
     return Wire.endTransmission() == 0;
 }

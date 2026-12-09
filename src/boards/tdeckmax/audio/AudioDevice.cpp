@@ -11,6 +11,8 @@
 
 #include <Arduino.h>
 #include <Wire.h>
+
+#include "hal/I2cBus.h"
 #include <driver/i2s_std.h>
 
 #include <algorithm>
@@ -44,6 +46,7 @@ bool IRAM_ATTR onOverflow(i2s_chan_handle_t, i2s_event_data_t*, void*) {
 }
 
 bool reg(uint8_t address, uint8_t value) {
+    const bothy::hal::I2cGuard i2c;
     Wire.beginTransmission(ES8311_I2C_ADDR);
     Wire.write(address);
     Wire.write(value);
@@ -125,8 +128,11 @@ bool AudioDevice::prepare(uint8_t value, bool record) {
     _rate.reset();
     _error = Code::AudioUnavailable;
     _writtenSamples = _playedSamples = 0;
-    Wire.beginTransmission(ES8311_I2C_ADDR);
-    if (Wire.endTransmission() != 0) return false;
+    {
+        const bothy::hal::I2cGuard i2c;
+        Wire.beginTransmission(ES8311_I2C_ADDR);
+        if (Wire.endTransmission() != 0) return false;
+    }
     if (record) {
         _ready = true;
         return capture(true);
