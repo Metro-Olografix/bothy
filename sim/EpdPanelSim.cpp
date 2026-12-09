@@ -1,6 +1,9 @@
 #include "EpdPanelSim.h"
 
 #include <algorithm>
+#include <cstring>
+
+#include "FrameDiff.h"
 
 using bothy::epd::Rect;
 using bothy::epd::RefreshKind;
@@ -40,21 +43,18 @@ EpdPanelSim::EpdPanelSim(int w, int h, Timing timing, bothy::epd::EpdRefreshPoli
     : w_(w), h_(h), timing_(timing), policy_(policy_cfg),
       frame_(size_t(w) * h, 0), shown_(size_t(w) * h, 0), target_(size_t(w) * h, 0), ghost_(size_t(w) * h, 0) {}
 
-void EpdPanelSim::setFrame(const std::vector<uint8_t>& ink, uint32_t now) {
+void EpdPanelSim::setFrame(const std::vector<uint8_t>& ink, const Rect& redrawn, uint32_t now) {
     Rect diff;
     if (!have_frame_) {
         diff = Rect{0, 0, int16_t(w_ - 1), int16_t(h_ - 1)};
         have_frame_ = true;
+        frame_ = ink;
     } else {
-        for (int y = 0; y < h_; ++y) {
-            const uint8_t* a = &ink[size_t(y) * w_];
-            const uint8_t* b = &frame_[size_t(y) * w_];
-            for (int x = 0; x < w_; ++x) {
-                if (a[x] != b[x]) diff.join(Rect{int16_t(x), int16_t(y), int16_t(x), int16_t(y)});
-            }
-        }
+        diff = bothy::epd::diffWithin(ink.data(), frame_.data(), w_, redrawn);
+        for (int y = redrawn.y1; y <= redrawn.y2 && !redrawn.empty(); ++y)
+            std::memcpy(&frame_[size_t(y) * w_ + redrawn.x1], &ink[size_t(y) * w_ + redrawn.x1],
+                        size_t(redrawn.x2 - redrawn.x1 + 1));
     }
-    frame_ = ink;
     policy_.markDirty(diff, now);
 }
 

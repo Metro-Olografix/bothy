@@ -30,6 +30,7 @@
 #include "runtime/ServiceClient.h"
 #include "runtime/ServiceRunner.h"
 #include "storage/FlashStore.h"
+#include "storage/Hex.h"
 #include "storage/MessageStore.h"
 #include "storage/SDStore.h"
 #include "app/DataLink.h"
@@ -216,6 +217,8 @@ void pollNetSettings() {
 // GNSS (u-blox MIA-M10Q on UART2, power XL9555 P02 from the safe defaults): system time from the fix (D17; the
 // modem's network time is the fallback, FirmwareBackend::now()). Position stays off unless the user enables it.
 GPSManager gps;
+// Service task -> UI task: low byte satellites (int8, -1 = off), bit 8 = fix.
+std::atomic<uint16_t> gnssState{0x00FF};
 
 const char* posixTz() {
     const auto& s = userConfig.settings();
@@ -332,6 +335,11 @@ void networkPoll() {
         gps.begin();
     }
     if (gps.isRunning()) gps.loop();
+    {
+        const bool talking = gps.isRunning() && gps.baudDetected();
+        const int sats = !talking ? -1 : gps.satellites() > 99 ? 99 : gps.satellites() < 0 ? 0 : gps.satellites();
+        gnssState.store(uint16_t(uint8_t(int8_t(sats))) | (talking && gps.fixQuality() > 0 ? 0x100 : 0));
+    }
     if (backend->pollRadioBeforeBlockingWork()) pollScheduledAnnounces();
     if (announceRequested && backend->pollRadioBeforeBlockingWork()) {
         announceRequested = false;
@@ -500,6 +508,10 @@ bool hubConfigured() { return hubSet; }
 void setUplinkUp(bool up) { uplinkUp = up; }
 void reconnectHub() { hubReconnect = true; }
 bool hubConnected() { return hubUp; }
+Gnss gnss() {
+    const uint16_t v = gnssState.load();
+    return {int8_t(uint8_t(v & 0xFF)), (v & 0x100) != 0};
+}
 
 handheld::ServiceClient& client() { return serviceClient; }
 
@@ -532,6 +544,27 @@ bool command(const char* line) {
     }
     if (std::strcmp(line, "announce") == 0) {
         announceRequested = true;
+        return true;
+    }
+    // Propagation node diagnosis (2026-12-09, "prop unavailable" with Wi-Fi and LTE off): the sync state and the
+    // candidates the core knows, with the route Reticulum has for each (interface 0 = LoRa; usable = selectable).
+    if (std::strcmp(line, "prop") == 0) {
+        const auto& p = serviceClient.status().propagation;
+        char hex[33];
+        handheld::storage::encodeHex(p.node, 16, hex);
+        Serial.printf("[prop] sync %s%s, node %s, received %u\n", handheld::propagation::syncLabel(p.status),
+                      p.busy ? " (busy)" : "", hex, unsigned(p.received));
+        serviceClient.requestPropagationNodes(
+            [](const handheld::Result& r, const handheld::propagation::NodeView* v, size_t n) {
+                Serial.printf("[prop] %u candidates (outcome %d)\n", unsigned(n), int(r.outcome));
+                for (size_t i = 0; i < n; ++i) {
+                    char h[33];
+                    handheld::storage::encodeHex(v[i].address, 16, h);
+                    Serial.printf("[prop]   %s \"%.31s\" interface %u hops %u cost %u%s%s\n", h, v[i].name,
+                                  unsigned(v[i].interface), unsigned(v[i].hops), unsigned(v[i].cost),
+                                  v[i].usable ? " usable" : " NOT usable", v[i].active ? " active" : "");
+                }
+            });
         return true;
     }
     if (std::strcmp(line, "nodes") == 0) {

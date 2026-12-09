@@ -4,6 +4,12 @@
 // 97-109, 372-380). Layer use (first mapping, to be tuned on the device in M2): the up-arrow key held = symbols,
 // a tap on "sym" toggles capitals. Keys come out as the codes the shell and LVGL take: ASCII, LV_KEY_ENTER,
 // LV_KEY_BACKSPACE, and shell::kKeyMic for the microphone key.
+//
+// The TCA8418 holds only 10 events (5 key presses with their releases) and drops the rest. Since D33 (2026-12-09)
+// a small task ("kbd") drains it every 10 ms into a 64-key queue, so a UI loop that is busy for a while (a thread
+// loading its history, a page rebuild) no longer loses what was typed meanwhile. Wire's bus lock is per task and
+// covers the repeated start, so the task can share the bus with touch, charger and expander.
+// TODO(M4): wake the task from KB_INT (GPIO15) instead of polling, once the power manager uses light sleep.
 #pragma once
 
 #include <cstdint>
@@ -12,13 +18,17 @@ namespace bothy::hal {
 
 class Keyboard {
 public:
-    bool begin();  // Wire must be running and the XL9555 must have released KEY_RST
+    bool begin();  // Wire must be running and the XL9555 must have released KEY_RST; starts the "kbd" task
     // Next key press as a shell/LVGL key code, or 0 when nothing is pending. Call often (from the UI loop).
     uint32_t poll();
     bool present() const { return present_; }
 
 private:
+    uint32_t readChip();  // decodes the chip's FIFO: the task's side (or the loop's, if the task did not start)
+    static void taskMain(void* self);
     bool present_ = false;
+    bool bus_ok_ = true;     // the last readChip() could talk to the chip
+    void* queue_ = nullptr;  // QueueHandle_t; null = no task, poll() reads the chip itself
     bool up_held_ = false;
     bool caps_ = false;
 };

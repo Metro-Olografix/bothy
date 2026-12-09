@@ -76,6 +76,8 @@ private:
     void pollHistory(std::vector<ui::Change>& out);
     void pollPhone(model::Model& m, std::vector<ui::Change>& out);
     void pollBattery(model::Model& m, uint32_t now_ms, std::vector<ui::Change>& out);
+    void pollGnss(model::Model& m, uint32_t now_ms, std::vector<ui::Change>& out);
+    uint32_t gnss_at_ = 0;
     void pollMemo(model::Model& m, std::vector<ui::Change>& out);
     void pollData(model::Model& m, uint32_t now_ms, std::vector<ui::Change>& out);
     void loadSettings(model::Model& m);

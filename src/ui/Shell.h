@@ -18,9 +18,9 @@ struct Hooks {
     // Ask the panel driver for a full refresh (clears ghosting). Used before showing the lock screen so the
     // previous content does not stay visible as a ghost (docs/13 §10, e-paper hygiene).
     void (*request_full_refresh)() = nullptr;
-    // A key is about to go into a focused text field: the panel holds the refresh until the word ends
-    // (EpdRefreshPolicy::typing). word_end = space, punctuation or Enter.
-    void (*typing)(bool word_end) = nullptr;
+    // A key is about to go into a focused text field: the panel refreshes as soon as it is free and holds the wear
+    // full refresh until typing stops (EpdRefreshPolicy::typing, D33).
+    void (*typing)() = nullptr;
 };
 
 struct Options {

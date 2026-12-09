@@ -30,9 +30,10 @@
 void bothyHaptic(uint8_t effect);  // main.cpp: one DRV2605 effect
 
 // A voice note is recording or playing with its view on screen. The memo worker stops a take when the UI heartbeat
-// (MemoUi::update -> VoiceWorker::keepInputAlive) is older than 1 s, and an e-paper refresh blocks the UI loop for
-// 0.7-1.5 s: starting a recording rebuilds the thread, so every take ended at once with "Recording stopped"
-// (owner, 2026-12-08). main.cpp keeps the heartbeat alive from the panel's BUSY wait while this is set.
+// (MemoUi::update -> VoiceWorker::keepInputAlive) is older than 1 s, and an e-paper refresh used to block the UI loop
+// for 0.7-1.5 s: starting a recording rebuilds the thread, so every take ended at once with "Recording stopped"
+// (owner, 2026-12-08). main.cpp feeds the heartbeat every loop while this is set; since D33 the refresh runs in its
+// own task and no longer holds the loop.
 static std::atomic<bool> memoForeground{false};
 bool bothyMemoForeground() { return memoForeground.load(); }
 void bothyShutdown(bool off, bool ready);  // main.cpp: restart / power off once the panel is idle
@@ -494,6 +495,18 @@ void FirmwareBackend::pollBattery(model::Model& m, uint32_t now_ms, std::vector<
     }
 }
 
+// GNSS satellites for the status bar. Every 10 s: the count moves often, and each change costs a partial refresh.
+void FirmwareBackend::pollGnss(model::Model& m, uint32_t now_ms, std::vector<ui::Change>& out) {
+    if (now_ms - gnss_at_ < 10000) return;
+    gnss_at_ = now_ms;
+    const auto g = mesh::gnss();
+    if (g.sats != m.status.gnss_sats || g.fix != m.status.gnss_fix) {
+        m.status.gnss_sats = g.sats;
+        m.status.gnss_fix = g.fix;
+        out.push_back({ui::Change::Status});
+    }
+}
+
 bool FirmwareBackend::memoOffers(handheld::memo::Ui::Choice c) const {
     for (unsigned i = 0; i < memo_ui_.count(); ++i)
         if (memo_ui_.choice(i) == c) return true;
@@ -763,6 +776,7 @@ void FirmwareBackend::consoleData(bool up) {
 
 void FirmwareBackend::poll(model::Model& m, uint32_t now_ms, std::vector<ui::Change>& out) {
     pollBattery(m, now_ms, out);
+    pollGnss(m, now_ms, out);
     if (phone::running()) pollPhone(m, out);
     if (phone::running()) pollData(m, now_ms, out);
     if (!mesh::running()) return;

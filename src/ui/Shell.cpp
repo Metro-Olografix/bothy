@@ -168,6 +168,13 @@ void buildBar() {
     s.bar_batt = lbl(s.bar);
 }
 
+// GNSS: satellites in use, with a check mark once there is a fix ("GPS 0" indoors, "GPS 7 ✓" outdoors).
+// Empty while the receiver is off or silent.
+std::string gnssText(const Status& st) {
+    if (st.gnss_sats < 0) return "";
+    return std::string(LV_SYMBOL_GPS) + std::to_string(st.gnss_sats) + (st.gnss_fix ? LV_SYMBOL_OK : "");
+}
+
 // Calm bar: time, battery and signal always; everything else only when it is unusual or costs battery
 // (data link up, GNSS on, a radio missing). Unread messages are counted in the menu, not here.
 void updateBar() {
@@ -183,6 +190,7 @@ void updateBar() {
 
     std::string r;
     if (st.wifi == WifiState::Connected) r += LV_SYMBOL_WIFI " ";  // D29
+    if (st.gnss_sats >= 0) r += gnssText(st) + " ";
     if (!st.lora_ok) r += "no LoRa ";
     else if (!s.m.loraTransmits()) r += "LoRa RX ";
     bool show_sig = false;
@@ -367,6 +375,7 @@ void buildStatusRow(lv_obj_t* parent) {
     if (!st.lora_ok) indicator(left, LV_SYMBOL_SHUFFLE " off");
     else indicator(left, m.loraTransmits() ? LV_SYMBOL_SHUFFLE : LV_SYMBOL_SHUFFLE " RX");
     if (st.wifi == WifiState::Connected) indicator(left, LV_SYMBOL_WIFI);
+    if (st.gnss_sats >= 0) indicator(left, gnssText(st));
     if (!st.storage_ok) indicator(left, LV_SYMBOL_SD_CARD "!");  // messages are not being saved
 
     const int p = st.battery_pct;
@@ -905,12 +914,11 @@ bool key(uint32_t k) {
     if (!s.running) return false;
     if (s.off) return true;
     activity();
-    // Refresh a word at a time while typing (CLAUDE.md: never per keystroke).
+    // Typing streams to the panel: it refreshes as soon as it is free, batching the keys typed meanwhile (D33).
     if (s.hooks.typing) {
         lv_obj_t* f = w::focused();
         const bool text = (k >= 0x20 && k < 0x7F) || k == LV_KEY_BACKSPACE || k == LV_KEY_ENTER;
-        if (f && text && lv_obj_check_type(f, &lv_textarea_class))
-            s.hooks.typing(k == ' ' || k == LV_KEY_ENTER || (k < 0x7F && std::ispunct(int(k))));
+        if (f && text && lv_obj_check_type(f, &lv_textarea_class)) s.hooks.typing();
     }
     if (w::modalOpen()) {
         if (k == LV_KEY_ESC) {

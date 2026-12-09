@@ -86,6 +86,83 @@ public:
         return retain(next, now);
     }
 
+    // BOTHY (2026-12-09): candidates survive a reboot (flash, ProtocolRuntime).
+    // A stored node comes back with no route, no backoff and no timebase: it is
+    // never usable until a fresh announce or path response passes learn(), so
+    // the stored metadata only decides whom to ask for a path. Keeping the
+    // timebase out keeps today's after-reboot acceptance unchanged.
+    bool restore(const Node& stored) {
+        if (!stored.used || stored.interface > 6 || find(stored.address)) return false;
+        Node next{};
+        std::memcpy(next.address, stored.address, 16); std::memcpy(next.publicKey, stored.publicKey, 64);
+        std::memcpy(next.name, stored.name, sizeof next.name); next.name[sizeof next.name - 1] = 0;
+        next.used = true; next.enabled = stored.enabled; next.costFp = stored.costFp;
+        next.transferBytes = stored.transferBytes; next.interface = stored.interface; next.hops = stored.hops;
+        if (_settings.hasManual && !std::memcmp(_settings.manual, next.address, 16)) _manual = next;
+        return retain(next, 0);
+    }
+    // Changes whenever the stored projection (fields written by encode) changes.
+    uint32_t revision() const { return _revision; }
+
+    // Auto selection asks for a path to a known candidate that lost its route
+    // (uplink off, or restored after a reboot), one per call, round robin.
+    const Node* nextUnrouted(uint64_t now, uint8_t& cursor) const {
+        for (size_t step = 0; step < Capacity; ++step) {
+            const auto& node = _nodes[(cursor + step) % Capacity];
+            if (!node.used || node.routed || !node.enabled || node.costFp > MaxStampCostFp ||
+                node.transferBytes < 256 || now < node.retryAt) continue;
+            cursor = uint8_t((cursor + step + 1) % Capacity);
+            return &node;
+        }
+        return nullptr;
+    }
+
+    // Stored form: "BPN1", count, then per node address, key, name, transfer
+    // bytes (LE), stamp cost (LE), enabled, interface, hops; FNV-1a 32 at the end.
+    static constexpr size_t RecordSize = 16 + 64 + 32 + 8 + 2 + 3;
+    static constexpr size_t BlobMax = 4 + 1 + Capacity * RecordSize + 4;
+    size_t encode(uint8_t* out, size_t capacity) const {
+        if (!out || capacity < BlobMax) return 0;
+        std::memcpy(out, "BPN1", 4);
+        size_t at = 5; uint8_t count = 0;
+        for (const auto& node : _nodes) {
+            if (!node.used) continue;
+            std::memcpy(out + at, node.address, 16); at += 16;
+            std::memcpy(out + at, node.publicKey, 64); at += 64;
+            std::memcpy(out + at, node.name, 32); at += 32;
+            for (int i = 0; i < 8; ++i) out[at++] = uint8_t(node.transferBytes >> (8 * i));
+            out[at++] = uint8_t(node.costFp); out[at++] = uint8_t(node.costFp >> 8);
+            out[at++] = node.enabled; out[at++] = node.interface; out[at++] = node.hops;
+            ++count;
+        }
+        out[4] = count;
+        const uint32_t sum = fnv(out, at);
+        for (int i = 0; i < 4; ++i) out[at++] = uint8_t(sum >> (8 * i));
+        return at;
+    }
+    // Restores every valid record; false for a damaged or foreign blob.
+    bool decode(const uint8_t* in, size_t length) {
+        if (!in || length < 9 || std::memcmp(in, "BPN1", 4)) return false;
+        const size_t count = in[4];
+        if (count > Capacity || length != 5 + count * RecordSize + 4) return false;
+        uint32_t sum = 0;
+        for (int i = 0; i < 4; ++i) sum |= uint32_t(in[length - 4 + i]) << (8 * i);
+        if (sum != fnv(in, length - 4)) return false;
+        size_t at = 5;
+        for (size_t n = 0; n < count; ++n) {
+            Node node{};
+            std::memcpy(node.address, in + at, 16); at += 16;
+            std::memcpy(node.publicKey, in + at, 64); at += 64;
+            std::memcpy(node.name, in + at, 32); at += 32;
+            for (int i = 0; i < 8; ++i) node.transferBytes |= uint64_t(in[at++]) << (8 * i);
+            node.costFp = uint16_t(in[at] | (in[at + 1] << 8)); at += 2;
+            node.enabled = in[at++] != 0; node.interface = in[at++]; node.hops = in[at++];
+            node.used = true;
+            restore(node);
+        }
+        return true;
+    }
+
     // Refresh once per scheduler interval; a route can move families only when
     // Reticulum actually replaced it. A vanished route leaves a visible candidate.
     void routeChanged(const uint8_t address[16], const rs_handheld_route_t& route,
@@ -150,6 +227,21 @@ private:
         if (a.seen != b.seen) return a.seen > b.seen;
         return std::memcmp(a.address, b.address, 16) < 0;
     }
+    static uint32_t fnv(const uint8_t* bytes, size_t length) {
+        uint32_t hash = 2166136261u;
+        for (size_t i = 0; i < length; ++i) { hash ^= bytes[i]; hash *= 16777619u; }
+        return hash;
+    }
+    static bool sameStored(const Node& a, const Node& b) {
+        return a.used == b.used && !std::memcmp(a.address, b.address, 16) &&
+            !std::memcmp(a.publicKey, b.publicKey, 64) && !std::memcmp(a.name, b.name, sizeof a.name) &&
+            a.transferBytes == b.transferBytes && a.costFp == b.costFp && a.enabled == b.enabled &&
+            a.interface == b.interface && a.hops == b.hops;
+    }
+    void store(Node& slot, const Node& candidate) {
+        if (!sameStored(slot, candidate)) ++_revision;
+        slot = candidate;
+    }
     bool retain(const Node& candidate, uint64_t now) {
         // A first observation without any selected route belongs only in the
         // separate manual pin; it cannot consume a fictitious interface bucket.
@@ -157,24 +249,24 @@ private:
         const size_t base = candidate.interface == 0 ? 0 : PerFamily;
         for (size_t i = 0; i < Capacity; ++i) {
             if (!_nodes[i].used || std::memcmp(_nodes[i].address, candidate.address, 16)) continue;
-            if (i >= base && i < base + PerFamily) { _nodes[i] = candidate; return true; }
-            _nodes[i] = {};
+            if (i >= base && i < base + PerFamily) { store(_nodes[i], candidate); return true; }
+            store(_nodes[i], Node{});
         }
         Node* worst = nullptr;
         for (size_t i = base; i < base + PerFamily; ++i) {
             auto& node = _nodes[i];
-            if (!node.used) { node = candidate; return true; }
+            if (!node.used) { store(node, candidate); return true; }
             if (_hasActive && !std::memcmp(node.address, _active, 16)) continue;
             if (!worst || better(*worst, node, now)) worst = &node;
         }
         const bool movingActive = _hasActive && !std::memcmp(candidate.address, _active, 16);
-        if (worst && (movingActive || better(candidate, *worst, now))) { *worst = candidate; return true; }
+        if (worst && (movingActive || better(candidate, *worst, now))) { store(*worst, candidate); return true; }
         return false;
     }
     Node _nodes[Capacity]{}, _manual;
     Settings _settings;
     uint8_t _active[16]{};
-    uint32_t _owner = 0, _sequence = 0;
+    uint32_t _owner = 0, _sequence = 0, _revision = 0;
     bool _hasActive = false;
 };
 static_assert(sizeof(Nodes) <= 2048, "Review propagation candidate retention budget");

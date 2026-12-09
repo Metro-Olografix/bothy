@@ -48,6 +48,13 @@ const char* posixTimezone();                  // the POSIX TZ string in use (set
 NetSettings netSettings();                    // UI task: as stored
 void setNetSettings(const NetSettings& ns);   // UI task: persist and apply live
 bool hubConfigured();
+// GNSS state for the status bar, updated by the service task: satellites in use (-1 = receiver off or silent)
+// and whether the last GGA reported a fix.
+struct Gnss {
+    int8_t sats = -1;
+    bool fix = false;
+};
+Gnss gnss();
 bool hubConnected();                          // the TCP interface to the hub is connected (updated by the service task)
 // D29: an IP uplink (Wi-Fi or LTE) is active. A change of uplink calls reconnectHub(): a TCP connection is bound to
 // the link it was opened on, so the hub opens a new one over the new default netif.

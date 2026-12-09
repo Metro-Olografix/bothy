@@ -29,13 +29,8 @@ void EpdRefreshPolicy::requestFull(uint32_t now_ms) {
     markDirty(Rect{0, 0, int16_t(cfg_.width - 1), int16_t(cfg_.height - 1)}, now_ms);
 }
 
-void EpdRefreshPolicy::typing(uint32_t now_ms, bool word_end) {
-    if (word_end) {
-        typing_hold_ = false;
-        return;
-    }
-    if (!typing_hold_) typing_start_ms_ = now_ms;
-    typing_hold_ = true;
+void EpdRefreshPolicy::typing(uint32_t now_ms) {
+    typing_ = true;
     typing_last_ms_ = now_ms;
 }
 
@@ -43,22 +38,20 @@ RefreshRequest EpdRefreshPolicy::poll(uint32_t now_ms, bool panel_busy) {
     RefreshRequest req;
     if (!pending_ || panel_busy) return req;
 
-    if (typing_hold_) {
-        const bool paused = now_ms - typing_last_ms_ >= cfg_.typing_pause_ms;
-        const bool too_long = now_ms - typing_start_ms_ >= cfg_.typing_max_ms;
-        if (!paused && !too_long && !full_requested_) return req;
-        typing_hold_ = false;
-    }
-
-    const bool settled = now_ms - last_change_ms_ >= cfg_.settle_ms;
+    const bool typing = typingActive(now_ms);
+    if (!typing) typing_ = false;  // also keeps a stale timestamp from reading as "typing" after millis() wraps
+    const bool settled = now_ms - last_change_ms_ >= (typing ? cfg_.typing_settle_ms : cfg_.settle_ms);
     const bool overdue = now_ms - first_change_ms_ >= cfg_.max_defer_ms;
     if (!settled && !overdue) return req;
 
     const int32_t screen = int32_t(cfg_.width) * cfg_.height;
     const bool big = dirty_.area() * 100 >= screen * cfg_.full_area_percent;
-    const bool worn = partials_since_full_ >= cfg_.full_every_n_partials;
+    const bool worn = !typing && partials_since_full_ >= cfg_.full_every_n_partials;
+    // While typing a big area still goes out as a partial (same 0.7 s, whatever its size): it is often just the
+    // status bar and the text field joined into one box. The full refresh it would have had comes once typing stops.
+    if (typing && big && !full_requested_) partials_since_full_ = cfg_.full_every_n_partials;
 
-    if (full_requested_ || big || worn) {
+    if (full_requested_ || (big && !typing) || worn) {
         req.kind = RefreshKind::Full;
         req.area = Rect{0, 0, int16_t(cfg_.width - 1), int16_t(cfg_.height - 1)};
         partials_since_full_ = 0;

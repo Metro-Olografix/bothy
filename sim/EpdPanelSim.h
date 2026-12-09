@@ -23,10 +23,11 @@ public:
 
     EpdPanelSim(int w, int h, Timing timing, bothy::epd::EpdRefreshPolicy::Config policy_cfg);
 
-    // New LVGL frame (1 byte per pixel, 1 = ink). Diffs against the previous frame and feeds the policy.
-    void setFrame(const std::vector<uint8_t>& ink, uint32_t now);
+    // New LVGL frame (1 byte per pixel, 1 = ink) in which only `redrawn` can have changed. Diffs that area against
+    // the previous frame and feeds the policy.
+    void setFrame(const std::vector<uint8_t>& ink, const bothy::epd::Rect& redrawn, uint32_t now);
     void requestFull(uint32_t now) { policy_.requestFull(now); }
-    void typing(bool word_end, uint32_t now) { policy_.typing(now, word_end); }
+    void typing(uint32_t now) { policy_.typing(now); }
     void tick(uint32_t now);
 
     bool busy() const { return active_.kind != bothy::epd::RefreshKind::None; }

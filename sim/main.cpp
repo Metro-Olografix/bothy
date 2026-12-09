@@ -12,6 +12,7 @@
 
 #include <memory>
 
+#include "EpdFlush.h"
 #include "EpdPanelSim.h"
 #include "FakeBackend.h"
 #include "FakeBoot.h"
@@ -171,16 +172,10 @@ bool parseArgs(int argc, char** argv, Options& o) {
 
 // ---- LVGL display + input drivers ----
 
-void flushCb(lv_disp_drv_t* drv, const lv_area_t* area, lv_color_t* color_p) {
-    // full_refresh = 1 (like LilyGO's test_lvgl): `color_p` is always the whole screen.
-    const int w = lv_area_get_width(area);
-    for (int y = area->y1; y <= area->y2; ++y) {
-        for (int x = area->x1; x <= area->x2; ++x) {
-            const lv_color_t c = color_p[(y - area->y1) * w + (x - area->x1)];
-            g.frame[size_t(y) * kW + x] = c.full ? 0 : 1;  // depth 1: full == 1 is white (paper)
-        }
-    }
-    if (lv_disp_flush_is_last(drv)) g.panel->setFrame(g.frame, g.now);
+// direct_mode = 1, like the firmware: LVGL redraws only what changed (src/ui/EpdFlush.h).
+void flushCb(lv_disp_drv_t* drv, const lv_area_t*, lv_color_t* color_p) {
+    if (lv_disp_flush_is_last(drv))
+        g.panel->setFrame(g.frame, bothy::ui::copyRedrawnAreas(color_p, g.frame.data(), kW, kH), g.now);
     lv_disp_flush_ready(drv);
 }
 
@@ -370,7 +365,7 @@ void runEvent(const TimedEvent& e) {
 }
 
 void requestFullRefresh() { g.panel->requestFull(g.now); }
-void typing(bool word_end) { g.panel->typing(word_end, g.now); }
+void typing() { g.panel->typing(g.now); }
 
 // ---- output ----
 
@@ -474,7 +469,7 @@ int main(int argc, char** argv) {
     disp_drv.ver_res = kH;
     disp_drv.flush_cb = flushCb;
     disp_drv.draw_buf = &draw_buf;
-    disp_drv.full_refresh = 1;
+    disp_drv.direct_mode = 1;
     lv_disp_t* disp = lv_disp_drv_register(&disp_drv);
 
     static lv_indev_drv_t ptr_drv;

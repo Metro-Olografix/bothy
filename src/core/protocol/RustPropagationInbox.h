@@ -41,6 +41,6 @@ private:
     uint8_t _node[16]{};
     Stage _stage = Stage::Idle;
     Status _status = Status::Off, _afterClear = Status::Idle, _skipped = Status::Complete;
-    uint8_t _index = 0, _attempts = 0, _received = 0, _interface = UINT8_MAX;
+    uint8_t _index = 0, _attempts = 0, _received = 0, _interface = UINT8_MAX, _probe = 0;
     bool _enabled = false, _requested = false, _stopping = false, _hasStarted = false;
 };

@@ -195,6 +195,16 @@ void RustPropagationInbox::poll() {
                     uint8_t tag[16]; RustEntropy::fill(tag, sizeof tag);
                     rs_handheld_rns_request_path(d.ctx, _node, tag, 0, now); _requestAt = now + 10000;
                 }
+            } else if (settings.selection == Selection::Auto && now >= _requestAt) {
+                // BOTHY (2026-12-09): like LXMRouter with a known node and no path,
+                // ask for one. Candidates that lost their route (uplink off) or
+                // were restored after a reboot answer with an announce, which
+                // learn() turns back into a usable node. One request per 10 s.
+                if (const auto* known = d.propagation->nextUnrouted(now, _probe)) {
+                    uint8_t tag[16]; RustEntropy::fill(tag, sizeof tag);
+                    rs_handheld_rns_request_path(d.ctx, known->address, tag, 0, now);
+                }
+                _requestAt = now + 10000;
             }
             if (now - _started >= 60000) finish(Status::Unavailable);
             return;

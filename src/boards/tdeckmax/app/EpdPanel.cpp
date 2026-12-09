@@ -4,8 +4,12 @@
 #include <GxEPD2_BW.h>
 #include <SPI.h>
 #include <cstring>
+#include <freertos/FreeRTOS.h>
+#include <freertos/idf_additions.h>
+#include <freertos/task.h>
 #include <optional>
 
+#include "FrameDiff.h"
 #include "config/BoardConfig.h"
 #include "hal/SharedSPIBus.h"
 
@@ -18,20 +22,24 @@ constexpr uint32_t kFullMs = 1207;
 GxEPD2_BW<GxEPD2_310_GDEQ031T10, GxEPD2_310_GDEQ031T10::HEIGHT> epd(
     GxEPD2_310_GDEQ031T10(EPD_CS, EPD_DC, EPD_RST, EPD_BUSY));
 
+// The refresh task. Its stack is in PSRAM (internal RAM is the limit with Wi-Fi up, CLAUDE.md): it only runs
+// GxEPD2's SPI writes, which copy from the frame buffer, and sleeps through the BUSY wait. Priority 2 on the UI's
+// core: its few ms of SPI work go ahead of the loop, then it sleeps until the panel is done.
+constexpr uint32_t kTaskStack = 4096;
+constexpr UBaseType_t kTaskPriority = 2;
+constexpr BaseType_t kTaskCore = 1;
+
 // The panel shares SPI with the SX1262 and the SD card (CLAUDE.md). A refresh holds the shared lock for its SPI
 // transfers but not for the 0.7-1.2 s BUSY wait: GxEPD2 calls this callback outside any transaction while it
-// polls BUSY, and the lock is handed back so the radio task can service DIO1 meanwhile.
+// polls BUSY, and the lock is handed back so the radio task can service DIO1 meanwhile. Only the refresh task (and
+// begin(), before that task exists) touches it.
 std::optional<SharedSPILock> busLock;
-void (*whileBusy)() = nullptr;
 void busyYield(const void*) {
-    if (whileBusy) whileBusy();
     busLock.reset();
     vTaskDelay(pdMS_TO_TICKS(2));
     busLock.emplace();
 }
 }  // namespace
-
-void EpdPanel::setWhileBusy(void (*fn)()) { whileBusy = fn; }
 
 bool EpdPanel::begin() {
     // Deselect the other devices on the shared bus first (LilyGO prepareSharedSpiBus).
@@ -51,8 +59,40 @@ bool EpdPanel::begin() {
     epd.setRotation(0);
     busLock.reset();
     ready_ = epd.width() == w_ && epd.height() == h_;
+    if (ready_) {
+        TaskHandle_t t = nullptr;
+        if (xTaskCreatePinnedToCoreWithCaps(taskMain, "epd", kTaskStack, this, kTaskPriority, &t, kTaskCore,
+                                            MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) != pdPASS) {
+            Serial.println("[epd] cannot start the refresh task: panel not used");
+            ready_ = false;
+        }
+        task_ = t;
+    }
     Serial.printf("[epd] GDEQ031T10 %dx%d %s\n", epd.width(), epd.height(), ready_ ? "ready" : "size mismatch");
     return ready_;
+}
+
+void EpdPanel::taskMain(void* self) {
+    auto* p = static_cast<EpdPanel*>(self);
+    for (;;) {
+        ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+        p->runJob();
+        p->busy_.store(false, std::memory_order_release);
+    }
+}
+
+void EpdPanel::runJob() {
+    const Job j = job_;
+    const uint32_t t0 = millis();
+    busLock.emplace();
+    if (j.full) epd.display(false);
+    else epd.displayWindow(j.x0, j.y0, uint16_t(j.x1 - j.x0 + 1), uint16_t(j.y1 - j.y0 + 1));
+    epd.powerOff();  // panel off between refreshes (docs/03); the image stays
+    busLock.reset();
+    Serial.printf("[epd] %s refresh %dx%d at (%d,%d) in %lu ms (budget %lu) [total %lu partial, %lu full]\n",
+                  j.full ? "full" : "partial", j.x1 - j.x0 + 1, j.y1 - j.y0 + 1, j.x0, j.y0,
+                  (unsigned long)(millis() - t0), (unsigned long)(j.full ? kFullMs : kPartialMs),
+                  (unsigned long)policy_.partialCount(), (unsigned long)policy_.fullCount());
 }
 
 EpdPanel::EpdPanel(int16_t width, int16_t height)
@@ -64,20 +104,17 @@ EpdPanel::EpdPanel(int16_t width, int16_t height)
           return c;
       }()) {}
 
-void EpdPanel::setFrame(const uint8_t* ink, uint32_t now_ms) {
+void EpdPanel::setFrame(const uint8_t* ink, const epd::Rect& redrawn, uint32_t now_ms) {
     epd::Rect diff;
     if (!have_frame_) {
         diff = epd::Rect{0, 0, int16_t(w_ - 1), int16_t(h_ - 1)};
         have_frame_ = true;
-    } else {
-        for (int y = 0; y < h_; ++y) {
-            const uint8_t* a = &ink[size_t(y) * w_];
-            const uint8_t* b = &frame_[size_t(y) * w_];
-            for (int x = 0; x < w_; ++x)
-                if (a[x] != b[x]) diff.join(epd::Rect{int16_t(x), int16_t(y), int16_t(x), int16_t(y)});
-        }
+        std::memcpy(frame_.data(), ink, frame_.size());
+    } else if (!redrawn.empty()) {
+        diff = epd::diffWithin(ink, frame_.data(), w_, redrawn);
+        for (int y = diff.y1; y <= diff.y2 && !diff.empty(); ++y)
+            std::memcpy(&frame_[size_t(y) * w_ + diff.x1], &ink[size_t(y) * w_ + diff.x1], size_t(diff.x2 - diff.x1 + 1));
     }
-    std::memcpy(frame_.data(), ink, frame_.size());
     policy_.markDirty(diff, now_ms);
 }
 
@@ -95,20 +132,13 @@ void EpdPanel::start(const epd::RefreshRequest& r, uint32_t now_ms) {
         busy_timed_ = true;
         return;
     }
+    // The task is idle (tick() only starts a refresh when the panel is free), so the frame buffer is the loop's.
     for (int16_t y = y0; y <= y1; ++y)
         for (int16_t x = x0; x <= x1; ++x)
             epd.drawPixel(x, y, frame_[size_t(y) * w_ + x] ? GxEPD_BLACK : GxEPD_WHITE);
-    const uint32_t t0 = millis();
-    busLock.emplace();
-    if (full) epd.display(false);
-    else epd.displayWindow(x0, y0, uint16_t(x1 - x0 + 1), uint16_t(y1 - y0 + 1));
-    epd.powerOff();  // panel off between refreshes (docs/03); the image stays
-    busLock.reset();
-    busy_timed_ = false;  // GxEPD2 returned after BUSY dropped
-    Serial.printf("[epd] %s refresh %dx%d at (%d,%d) in %lu ms (budget %lu) [total %lu partial, %lu full]\n",
-                  full ? "full" : "partial", x1 - x0 + 1, y1 - y0 + 1, x0, y0, (unsigned long)(millis() - t0),
-                  (unsigned long)(full ? kFullMs : kPartialMs), (unsigned long)policy_.partialCount(),
-                  (unsigned long)policy_.fullCount());
+    job_ = Job{full, x0, y0, x1, y1};
+    busy_.store(true, std::memory_order_release);
+    xTaskNotifyGive(static_cast<TaskHandle_t>(task_));
 }
 
 }  // namespace bothy::fw

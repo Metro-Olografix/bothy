@@ -8,8 +8,12 @@
 //    changed areas in one refresh.
 //  - The panel is busy for ~700 ms (partial) / ~1100 ms (full) — GxEPD2 GDEQ031T10 wait budgets. Changes that arrive
 //    while it is busy are accumulated and pushed when it is free.
-//  - Typing: a key inside a word holds the refresh until the word ends (space, punctuation, Enter) or typing pauses
-//    for `typing_pause_ms`, so the text shows a word at a time instead of a letter or two at a time.
+//  - Typing streams (owner, D33, 2026-12-09; it replaced the word-at-a-time hold of 2026-12-08): while keys go into a
+//    text field the settle time drops to `typing_settle_ms`, so the panel shows what was typed as soon as it is free
+//    again. Keys typed during a refresh are batched into the next one: text appears a few letters at a time, every
+//    ~0.75 s, and the panel never refreshes more often than it can. The periodic full refresh (`full_every_n_partials`)
+//    waits until typing has been idle for `typing_idle_ms`, so a 1.2 s flash never lands in the middle of a sentence;
+//    so does the full refresh a big changed area would get (it is often only the status bar and the text field).
 //  - Use a full refresh (clears ghosting) when most of the screen changed, when explicitly requested, or after
 //    `full_every_n_partials` partial refreshes.
 #pragma once
@@ -43,8 +47,8 @@ public:
         uint32_t max_defer_ms = 1500;     // refresh anyway if changes keep coming for this long
         uint8_t full_area_percent = 60;   // changed area above this → full refresh
         uint16_t full_every_n_partials = 30;
-        uint32_t typing_pause_ms = 1200;  // a pause inside a word shows what was typed so far
-        uint32_t typing_max_ms = 8000;    // a very long word still shows at least this often
+        uint32_t typing_settle_ms = 30;   // settle time while typing (the next frame is at most one LVGL period away)
+        uint32_t typing_idle_ms = 2500;   // no key for this long = no longer typing (the wear full refresh may run)
     };
 
     explicit EpdRefreshPolicy(const Config& cfg) : cfg_(cfg) {}
@@ -54,9 +58,9 @@ public:
     void markDirty(const Rect& r, uint32_t now_ms);
     // Force the next refresh to be a full one (e.g. after wake from sleep, screen switch, ghosting cleanup).
     void requestFull(uint32_t now_ms);
-    // A key was typed into a text field. `word_end` = space, punctuation or Enter: refresh as usual; any other key
-    // (letters, digits, Backspace) holds the refresh until the word ends or typing pauses.
-    void typing(uint32_t now_ms, bool word_end);
+    // A key was typed into a text field: refresh as soon as the panel is free, and hold the wear full refresh.
+    void typing(uint32_t now_ms);
+    bool typingActive(uint32_t now_ms) const { return typing_ && now_ms - typing_last_ms_ < cfg_.typing_idle_ms; }
 
     // Call regularly. Returns the refresh to start now, or kind == None.
     // `panel_busy` = a refresh is still in progress (BUSY pin high / simulated timer running).
@@ -77,8 +81,7 @@ private:
     uint16_t partials_since_full_ = 0;
     uint32_t partial_total_ = 0;
     uint32_t full_total_ = 0;
-    bool typing_hold_ = false;
-    uint32_t typing_start_ms_ = 0;
+    bool typing_ = false;
     uint32_t typing_last_ms_ = 0;
 };
 

@@ -49,6 +49,8 @@ void FakeBackend::load(Model& m) {
     st.lora_ok = boot_.lora_ok;
     st.modem = boot_.modem_ok ? ModemState::Registering : ModemState::Error;
     st.battery_pct = 87;
+    st.gnss_sats = 7;  // the simulated receiver has a fix
+    st.gnss_fix = true;
 
     m.mesh.identity_hash = kIdentity;
     m.mesh.lora_summary = "868.000 MHz, BW 125 kHz, SF 8, CR 4/5 (D9; simulated radio)";

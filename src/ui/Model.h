@@ -124,6 +124,11 @@ struct Status {
 
     int8_t battery_pct = -1;  // -1 unknown
     bool charging = false;
+
+    // GNSS (owner request 2026-12-09: no clock outdoors, is the GNSS working?): satellites in use from the last
+    // GGA, -1 while the receiver is off or silent; fix = the last GGA reported a fix.
+    int8_t gnss_sats = -1;
+    bool gnss_fix = false;
 };
 
 // ---------------------------------------------------------------- Reticulum

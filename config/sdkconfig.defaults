@@ -15,6 +15,12 @@ CONFIG_SPIRAM=y
 CONFIG_SPIRAM_MODE_QUAD=y
 CONFIG_SPIRAM_SPEED_80M=y
 
+# UI fluency (D33, 2026-12-09): the S3 at full speed and an optimised build. Both used to be ESP-IDF's defaults,
+# 160 MHz and -Og (debug optimisation), in dev and release alike. LVGL rendering, the frame diff and the Rust core
+# all run faster. ESP-IDF keeps an existing sdkconfig.<env>: delete it after changing these lines.
+CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_240=y
+CONFIG_COMPILER_OPTIMIZATION_PERF=y
+
 # Arduino as an ESP-IDF component: its CMakeLists.txt requires a 1000 Hz tick; autostart gives setup()/loop().
 CONFIG_FREERTOS_HZ=1000
 CONFIG_AUTOSTART_ARDUINO=y

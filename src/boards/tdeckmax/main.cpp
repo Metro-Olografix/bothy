@@ -26,6 +26,7 @@
 #include <lvgl.h>
 
 #include "BootScreen.h"
+#include "EpdFlush.h"
 #include "InputQueue.h"
 #include "Shell.h"
 #include "Theme.h"
@@ -115,15 +116,9 @@ void checkProtocolCore() {
     rs_handheld_rns_shutdown(ctx);
 }
 
-// full_refresh = 1 (like the simulator and LilyGO's test_lvgl): `color_p` is always the whole screen.
-void flushCb(lv_disp_drv_t* drv, const lv_area_t* area, lv_color_t* color_p) {
-    const int w = lv_area_get_width(area);
-    for (int y = area->y1; y <= area->y2; ++y)
-        for (int x = area->x1; x <= area->x2; ++x) {
-            const lv_color_t c = color_p[(y - area->y1) * w + (x - area->x1)];
-            ink[size_t(y) * kW + x] = c.full ? 0 : 1;  // depth 1: full == 1 is white (paper), as in sim/main.cpp
-        }
-    if (lv_disp_flush_is_last(drv)) panel.setFrame(ink, millis());
+// direct_mode = 1 (like the simulator): LVGL redraws only what changed, src/ui/EpdFlush.h copies it into `ink`.
+void flushCb(lv_disp_drv_t* drv, const lv_area_t*, lv_color_t* color_p) {
+    if (lv_disp_flush_is_last(drv)) panel.setFrame(ink, bothy::ui::copyRedrawnAreas(color_p, ink, kW, kH), millis());
     lv_disp_flush_ready(drv);
 }
 
@@ -412,7 +407,7 @@ void pollConsole() {
                 Serial.printf("[lte] data link state %d (0 down, 1 starting, 2 up, 3 failed)\n",
                               int(bothy::fw::datalink::state()));
             } else if (!bothy::fw::mesh::command(line) && !bothy::fw::rrc::command(line)) {
-                Serial.println("[con] commands: mesh, announce, nodes, send <hex> <text>, rrc, hub, ifac, wifi [scan|on|off|add \"<name>\" <password>], gps, lte, lte up, lte down, apn [name], audio, haptic, inbox, read");
+                Serial.println("[con] commands: mesh, announce, nodes, prop, send <hex> <text>, rrc, hub, ifac, wifi [scan|on|off|add \"<name>\" <password>], gps, lte, lte up, lte down, apn [name], audio, haptic, inbox, read");
             }
             len = 0;
         } else if (len < sizeof(line) - 1) {
@@ -422,8 +417,8 @@ void pollConsole() {
 }
 
 void requestFullRefresh() { panel.requestFull(millis()); }
-void typing(bool word_end) { panel.typing(word_end, millis()); }
-void keepMemoAliveWhileRefreshing() {
+void typing() { panel.typing(millis()); }
+void keepMemoAlive() {
     if (::bothyMemoForeground()) handheld::voice::VoiceWorker::keepInputAlive();
 }
 
@@ -447,7 +442,7 @@ bool startDisplay() {
     disp_drv.ver_res = kH;
     disp_drv.flush_cb = flushCb;
     disp_drv.draw_buf = &draw_buf;
-    disp_drv.full_refresh = 1;
+    disp_drv.direct_mode = 1;
     lv_disp_t* disp = lv_disp_drv_register(&disp_drv);
     bothy::ui::theme::init(disp);
     // A fresh panel holds unknown content: the first refresh is always full.
@@ -506,8 +501,7 @@ void setup() {
     const bool io = bothy::hal::expanderSafeDefaults(expander);
     Serial.printf("[io] XL9555 safe defaults %s\n", io ? "applied" : "FAILED");
     delay(50);  // rails settle before the devices behind them are touched
-    panel.begin();
-    bothy::fw::EpdPanel::setWhileBusy(keepMemoAliveWhileRefreshing);
+    panel.begin();  // starts the refresh task: the UI loop never waits for the panel (D33)
     const bool ui = startDisplay();
 
     using bothy::ui::boot::StageResult;
@@ -655,7 +649,7 @@ void loop() {
     if (bothy::ui::shell::running()) bothy::ui::shell::tick(now);
     mark(4);
     lv_timer_handler();
-    keepMemoAliveWhileRefreshing();  // a thread redraw takes up to ~0.5 s before the panel's BUSY wait starts
+    keepMemoAlive();  // a thread redraw can take ~0.5 s; the panel's refresh no longer holds the loop (D33)
     mark(5);
     panel.tick(now);
     mark(6);

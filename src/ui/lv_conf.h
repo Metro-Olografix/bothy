@@ -34,9 +34,11 @@
 
 /*-------- HAL --------*/
 /* LVGL renders at most every LV_DISP_DEF_REFR_PERIOD ms. The e-paper refresh policy (src/epd/) batches the
- * resulting frames into panel refreshes, so a short period here only costs CPU, not panel refreshes. */
-#define LV_DISP_DEF_REFR_PERIOD 100
-#define LV_INDEV_DEF_READ_PERIOD 30
+ * resulting frames into panel refreshes, so a short period here only costs CPU, not panel refreshes. Direct mode
+ * redraws only what changed (src/ui/EpdFlush.h), so 30 ms is cheap; it was 100 ms, which was up to 0.1 s more
+ * between a key and the frame the panel shows (D33, 2026-12-09). */
+#define LV_DISP_DEF_REFR_PERIOD 30
+#define LV_INDEV_DEF_READ_PERIOD 15
 /* 3.1" diagonal, 240x320 → ~129 px/inch (LilyGO uses 130). */
 #define LV_DPI_DEF 130
 

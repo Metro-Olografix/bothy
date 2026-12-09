@@ -62,18 +62,22 @@ for the area you are touching. Upstream code and datasheets are fetched with `sc
   Calls have their own MEMS mic wired to the modem; the ESP32 does not process call audio.
 - **Modem policy during testing** (D14, D15, D17): no SIM PIN; never write `AT+CNMP` (automatic mode stays); store each
   SMS on SD, then delete it from the SIM; clock from network time, replaced by GNSS time when there is a fix.
-- **E-paper** GDEQ031T10 (UC8253) via GxEPD2: measured 705 ms partial / 1207 ms full (2026-12-08). Batch updates; never
-  refresh per keystroke: while typing the panel refreshes a word at a time (`EpdRefreshPolicy::typing`). Front light PWM GPIO41, keyboard backlight PWM GPIO42.
+- **E-paper** GDEQ031T10 (UC8253) via GxEPD2: measured 705 ms partial / 1207 ms full (2026-12-08). Batch updates; while
+  typing the panel streams: it refreshes as soon as it is free, with the keys typed meanwhile (D33,
+  `EpdRefreshPolicy::typing`). Refreshes run in the `epd` task and the keyboard is read by the `kbd` task: the UI
+  loop never waits for the panel. LVGL runs in direct mode (`src/ui/EpdFlush.h`). Front light PWM GPIO41, keyboard backlight PWM GPIO42.
 - Touch is the **CST66xx** family (CST3530; I2C 0x1A, INT 12; identified 2026-12-08, `hal/Touch`); charger may be
   **SY6970 (0x6A) or BQ25896 (0x6B)** (this unit: SY6970). Haptics: DRV2605L (0x5A, P05).
 - The two side buttons are RST (hardware reset) and BOOT (GPIO0): BOOT scrolls pages (short = down, hold = up).
   The power button is on the +Z long side (charger QON, inferred; not readable by the firmware).
   There are no volume keys. Power off / restart: app list > Power (BATFET_DIS on the charger; not on USB).
   The three touch keys are configurable (Settings > Touch keys, NVS `bothy_ui` tk0-tk2).
-- Voice notes: ratspeak's memo worker stops a take when the UI heartbeat is older than 1 s; an e-paper refresh blocks
-  the UI loop for 0.7-1.5 s, so the panel's BUSY wait keeps it alive while a memo is in the foreground.
+- Voice notes: ratspeak's memo worker stops a take when the UI heartbeat is older than 1 s; the UI loop feeds it while
+  a memo is in the foreground (an e-paper refresh no longer blocks the loop since D33).
   Internal RAM is the limit with Wi-Fi up: the voice task's 32 KB stack is reserved at boot, Wi-Fi IRAM opts are off
   and allocations of 4 KB+ go to PSRAM (`config/sdkconfig.defaults`, `docs/04`, 2026-12-09).
+- GNSS (u-blox MIA-M10Q, UART2 38400, P02): NMEA verified, **an outdoor fix not yet** (2026-12-09). The status bar shows
+  the satellites in use (`➤N`, check mark on a fix) from `mesh::gnss()`, polled every 10 s by `FirmwareBackend`.
 - Wake GPIOs (all RTC-capable): LoRa DIO1 5, modem RI 7, keyboard INT 15, touch INT 12, IMU INT 21, BOOT 0.
 - SIM (nano, inferred) shares a tray with the microSD → handle SD removal gracefully.
 
@@ -141,6 +145,7 @@ for the area you are touching. Upstream code and datasheets are fetched with `sc
   `hub <host> <port>` (saved like the Settings page, applied live), `ifac <lora|hub> <network_name> <passphrase>` /
   `ifac <lora|hub> off` (never echoed), `gps`, `wifi`, `wifi scan`, `wifi on|off`, `wifi add "<name>" <password>` (D29; state and counts only, never echoes names or passwords), `lte`, `lte up` / `lte down` (hold /
   release the link through the on-demand policy), `apn`, `apn <name>` (NV write: owner only), `audio`, `haptic`, `memo <hash>`, `memo send`, `memo discard`, `rrc` (D31, Reticulum Relay Chat: `rrc hubs`, `rrc connect <hex>`, `rrc list`, `rrc join|leave <room>`, `rrc say <room> <text>`, `rrc off`; `app/RrcConsole.h`, never prints message text),
+  `prop` (propagation sync state and the candidate nodes; they are kept in flash across reboots, D34),
   `inbox`, `read` (the last two print message text: only on the owner's explicit request).
 - Settings (D25) are grouped by Reticulum interface: Interfaces (LoRa; LTE with data mode and the hub), Reticulum
   (name, announces, propagation node, Advanced = IFAC/stamps/ratchets, D8), Privacy (radio silence), Security,

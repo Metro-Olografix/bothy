@@ -15,12 +15,20 @@
   ratspeak-handheld also uses **lvgl 8.3.11** → same major/minor. Use a 1-bit (or 8-bit grey → threshold) flush to the
   GxEPD2 framebuffer and a refresh policy (partial for small areas, periodic full refresh for ghosting).
 - Front light: PWM on **GPIO41** (`BOARD_EPD_BL`).
-- **Typing** (2026-12-08): while a key goes into a text field the refresh waits for the end of the word (space,
-  punctuation, Enter), a 1.2 s pause or 8 s at most (`EpdRefreshPolicy::typing`, host tests in `sim/tests`).
+- **Typing** (D33, 2026-12-09; it replaced the word-at-a-time hold of 2026-12-08): while keys go into a text field
+  the settle time drops to 30 ms, so the panel refreshes as soon as it is free and shows every key typed meanwhile
+  (a few letters every ~0.75 s). The wear full refresh, and the full refresh a big changed area would get (often
+  just the status bar plus the text field), wait until no key has come for 2.5 s (`EpdRefreshPolicy::typing`, host
+  tests in `sim/tests`).
+- **LVGL direct mode** (2026-12-09): LVGL redraws only the invalidated areas into one screen-sized buffer, and the
+  flush copies and diffs only those (`src/ui/EpdFlush.h`, `src/epd/FrameDiff.h`). With `full_refresh` it redrew and
+  diffed all 76,800 pixels for every typed letter. `LV_DISP_DEF_REFR_PERIOD` is 30 ms (was 100).
 - **Boot screen** (2026-12-08): the panel and LVGL start right after the XL9555, before the other peripherals, and
   `src/ui/BootScreen` shows each stage (keyboard & touch, mesh, modem); a stage is drawn before it blocks.
-- A refresh **blocks the UI loop** for its BUSY wait (0.7-1.5 s). Anything that needs a heartbeat from the UI has to
-  be kept alive from GxEPD2's busy callback (`EpdPanel::setWhileBusy`; the voice-note worker needs one every 1 s).
+- Refreshes run in their own task (`epd`, stack in PSRAM, D33, 2026-12-09). Before that a refresh **blocked the UI
+  loop** for its BUSY wait (0.7-1.5 s): keys beyond the TCA8418's 10-event FIFO (5 presses) were lost, and the
+  voice-note heartbeat had to be fed from GxEPD2's busy callback. The loop now hands over one refresh at a time and
+  keeps running; the keyboard is drained every 10 ms by its own task (`kbd`, 64-key queue, `hal/Keyboard`).
 - Other e-paper libs mentioned around T-Deck Pro: `bb_epaper` (listed in LilyGO T-Deck-Pro README as "frustration-free
   e-paper library"). LovyanGFX (used by ratspeak for ST7789) does not target UC8253 as far as known — plan on GxEPD2.
 

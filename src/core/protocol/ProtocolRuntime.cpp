@@ -12,6 +12,8 @@
 #include <Arduino.h>
 #include <esp_heap_caps.h>
 #include <string.h>
+#include <memory>
+#include <new>
 
 namespace {
 
@@ -155,6 +157,8 @@ bool ProtocolRuntime::startEngines(FlashStore* flash, SDStore* sd, MessageStore*
     ed.ourDestHash = _destHash;
     ed.propagation = &_propagationNodes;
     if (!_lxmf.begin(ed)) return false;
+    _propagationFlash = flash;
+    restorePropagationNodes();
     _rrc.begin({_ctx, &_clock, &_pump, &_links, store, _identityHash});
     // Keep qualified telephony internals, but no live-call hardware owner or
     // admission in the memo release. One worker belongs exclusively to memos.
@@ -359,6 +363,7 @@ void ProtocolRuntime::end() {
     if (_ctx) {
         _keymap.flush(_clock.nowMs(), true);
         _ratchets.flushPeers(_ctx, millis(), true);
+        flushPropagationNodes(true);
     }
     // Teardown order (header contract): pump quiesce (no late sink RX/TX into a
     // freed node) -> resource closes + link zeroize -> shutdown(ctx) -> free(buf).
@@ -375,6 +380,9 @@ void ProtocolRuntime::end() {
     _links.endAll();
     _propagationNodes.reset();
     _nextPropagationPoll = 0;
+    _propagationFlash = nullptr;
+    _propagationSaved = 0;
+    _propagationSaveAt = 0;
     if (_ctx) {
         rs_handheld_rns_shutdown(_ctx);
         _ctx = nullptr;
@@ -431,6 +439,7 @@ void ProtocolRuntime::loop() {
     if (!pollRadioBeforeBlockingWork()) return;
     _ratchets.flushPeers(_ctx, millis(), false);
     _keymap.loop(_clock.nowMs());
+    if (_enginesUp) flushPropagationNodes(false);
     if (_enginesUp && _voiceEnabled && !_maintenanceRadio && _clock.nowMs() >= _nextVoiceAnnounce) {
         uint8_t raw[200], seed[5];size_t length=0;RustEntropy::fill(seed,sizeof seed);
         const bool sent=rs_handheld_voice_announce(_ctx,seed,RustClock::epochSecs(),0,raw,sizeof raw,&length)==RS_HANDHELD_OK && _pump.sendAll(raw,length);
@@ -444,7 +453,8 @@ bool ProtocolRuntime::persistData() {
     if (!_ctx) return true;
     const bool keys = _keymap.flush(_clock.nowMs(), true);
     const bool peers = _ratchets.flushPeers(_ctx, millis(), true);
-    return keys && peers;
+    const bool nodes = !_enginesUp || flushPropagationNodes(true);
+    return keys && peers && nodes;
 }
 
 size_t ProtocolRuntime::pathCount() const {
@@ -559,6 +569,42 @@ void ProtocolRuntime::onVoiceAnnounce(const rs_handheld_announce_event_t& event,
 void ProtocolRuntime::onRrcAnnounce(const rs_handheld_announce_event_t& event, uint8_t) {
     handheld::assertDeviceOwner();
     if (_enginesUp && !_maintenanceRadio) _rrc.learn(event);
+}
+
+void ProtocolRuntime::restorePropagationNodes() {
+    if (!_propagationFlash) return;
+    std::unique_ptr<uint8_t[]> blob(new (std::nothrow) uint8_t[handheld::propagation::Nodes::BlobMax]);
+    size_t length = 0;
+    if (!blob || !_propagationFlash->exists(PATH_PROPAGATION_NODES) ||
+        !_propagationFlash->readFileFully(PATH_PROPAGATION_NODES, blob.get(),
+                                          handheld::propagation::Nodes::BlobMax, length)) return;
+    if (!_propagationNodes.decode(blob.get(), length)) {
+        Serial.println("[prop] stored propagation nodes unreadable; starting empty");
+        return;
+    }
+    _propagationSaved = _propagationNodes.revision();
+    size_t count = 0;
+    for (size_t i = 0; i < handheld::propagation::Nodes::Capacity; ++i) count += _propagationNodes.at(i) != nullptr;
+    Serial.printf("[prop] %u propagation node(s) restored from flash\n", (unsigned)count);
+}
+
+bool ProtocolRuntime::flushPropagationNodes(bool force) {
+    if (!_propagationFlash || _propagationNodes.revision() == _propagationSaved) return true;
+    const auto now = _clock.nowMs();
+    // Announces refresh the same facts for hours; a change is written at most
+    // once a minute, and a failed write waits as long.
+    if (!force && now < _propagationSaveAt) return false;
+    _propagationSaveAt = now + 60000;
+    std::unique_ptr<uint8_t[]> blob(new (std::nothrow) uint8_t[handheld::propagation::Nodes::BlobMax]);
+    if (!blob) return false;
+    const uint32_t revision = _propagationNodes.revision();
+    const size_t length = _propagationNodes.encode(blob.get(), handheld::propagation::Nodes::BlobMax);
+    if (!length || !_propagationFlash->writeAtomic(PATH_PROPAGATION_NODES, blob.get(), length)) {
+        Serial.println("[prop] saving propagation nodes failed");
+        return false;
+    }
+    _propagationSaved = revision;
+    return true;
 }
 
 void ProtocolRuntime::pollPropagation() {

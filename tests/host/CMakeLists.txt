@@ -118,6 +118,13 @@ target_compile_options(test_input_queue PRIVATE ${WARN} $<$<BOOL:${BOTHY_SANITIZ
 target_link_options(test_input_queue PRIVATE $<$<BOOL:${BOTHY_SANITIZE}>:${SAN}>)
 add_test(NAME input_queue COMMAND test_input_queue)
 
+# Propagation candidates kept across a reboot (src/core/protocol/PropagationNodes.h, 2026-12-09).
+add_executable(test_propagation_nodes test_propagation_nodes.cpp)
+target_include_directories(test_propagation_nodes PRIVATE ${BOTHY_ROOT}/src/core ${BOTHY_ROOT}/protocol/include)
+target_compile_options(test_propagation_nodes PRIVATE ${WARN} $<$<BOOL:${BOTHY_SANITIZE}>:${SAN}>)
+target_link_options(test_propagation_nodes PRIVATE $<$<BOOL:${BOTHY_SANITIZE}>:${SAN}>)
+add_test(NAME propagation_nodes COMMAND test_propagation_nodes)
+
 # Fuzz entry points replayed over the seed corpus and fixed-seed random inputs.
 foreach(t pdu at modem cbm cmux)
   add_executable(replay_${t} fuzz/fuzz_${t}.cpp fuzz/replay_main.cpp)

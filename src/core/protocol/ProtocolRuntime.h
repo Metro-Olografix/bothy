@@ -172,6 +172,9 @@ private:
     void pollPathResponses();
     void promotePathResponse(uint8_t ifaceId, uint64_t now);
     void pollPropagation();
+    // BOTHY (2026-12-09): propagation candidates survive a reboot (flash).
+    void restorePropagationNodes();
+    bool flushPropagationNodes(bool force);
 
     rs_handheld_rns_t* _ctx = nullptr;
     uint8_t* _nodeBuf = nullptr;
@@ -251,6 +254,10 @@ private:
     bool _voiceEnabled=false;
     handheld::propagation::Nodes _propagationNodes;
     uint64_t _nextPropagationPoll = 0;
+    FlashStore* _propagationFlash = nullptr;
+    uint32_t _propagationSaved = 0;
+    uint64_t _propagationSaveAt = 0;
+    static constexpr const char* PATH_PROPAGATION_NODES = "/transport/prop_nodes.bin";
     static_assert(sizeof(handheld::propagation::Nodes) <= handheld::ResourceBudget::PropagationNodes,
                   "Review propagation candidate retention");
     AnnounceManager* _announceMgr = nullptr;
