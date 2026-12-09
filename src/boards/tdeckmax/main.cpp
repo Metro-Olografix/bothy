@@ -33,6 +33,7 @@
 #include "app/FirmwareBackend.h"
 #include "app/DataLink.h"
 #include "app/Mesh.h"
+#include "app/RrcConsole.h"
 #include "app/Telephony.h"
 #include "config/BoardConfig.h"
 #include "entropy/EspEntropySource.h"
@@ -405,8 +406,8 @@ void pollConsole() {
             } else if (!std::strcmp(line, "lte")) {
                 Serial.printf("[lte] data link state %d (0 down, 1 starting, 2 up, 3 failed)\n",
                               int(bothy::fw::datalink::state()));
-            } else if (!bothy::fw::mesh::command(line)) {
-                Serial.println("[con] commands: mesh, announce, nodes, send <hex> <text>, hub, ifac, wifi [scan|on|off|add \"<name>\" <password>], gps, lte, lte up, lte down, apn [name], audio, haptic, inbox, read");
+            } else if (!bothy::fw::mesh::command(line) && !bothy::fw::rrc::command(line)) {
+                Serial.println("[con] commands: mesh, announce, nodes, send <hex> <text>, rrc, hub, ifac, wifi [scan|on|off|add \"<name>\" <password>], gps, lte, lte up, lte down, apn [name], audio, haptic, inbox, read");
             }
             len = 0;
         } else if (len < sizeof(line) - 1) {

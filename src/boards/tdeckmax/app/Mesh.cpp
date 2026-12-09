@@ -5,6 +5,7 @@
 #include <Arduino.h>
 #include <Preferences.h>
 #include <SPI.h>
+#include <esp_attr.h>
 #include <esp_heap_caps.h>
 
 #include <atomic>
@@ -50,7 +51,9 @@ FlashStore flash;
 SDStore sdStore;
 MessageStore messageStore;
 LXMFManager lxmf;
-ProtocolRuntime protocolRuntime;
+// In PSRAM (CONFIG_SPIRAM_ALLOW_BSS_SEG_EXTERNAL_MEMORY): ~48 KB with the RRC session (D31), and internal RAM is
+// what Wi-Fi and voice notes run short of (CLAUDE.md). Only tasks touch it, never an ISR.
+EXT_RAM_BSS_ATTR ProtocolRuntime protocolRuntime;
 ProtocolBackend* backend = &protocolRuntime;
 LoRaInterface loraIface(&radio);
 AnnounceManager* announceManager = nullptr;

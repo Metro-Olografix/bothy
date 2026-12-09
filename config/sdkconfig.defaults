@@ -46,6 +46,9 @@ CONFIG_ESP_WIFI_STATIC_RX_BUFFER_NUM=6
 CONFIG_ESP_WIFI_IRAM_OPT=n
 CONFIG_ESP_WIFI_RX_IRAM_OPT=n
 CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=4096
+# RRC (D31) adds ~14 KB to the ProtocolRuntime object, a 34 KB global. Globals marked EXT_RAM_BSS_ATTR live in
+# PSRAM (app/Mesh.cpp: protocolRuntime); none of them is touched from an ISR or with the cache disabled.
+CONFIG_SPIRAM_ALLOW_BSS_SEG_EXTERNAL_MEMORY=y
 
 # D24 LTE data: PPP over the CMUX data channel into lwIP (app/DataLink). These were only in the generated
 # sdkconfig.tdeckmax until 2026-12-09; a fresh one did not build DataLink.cpp without them.

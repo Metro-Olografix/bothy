@@ -734,7 +734,12 @@ void RustRrcEngine::loop() {
         } else _d.links->identifyRrc(_link, _identifyBorn, uint32_t(_deadline - _identifyBorn));
     }
     auto offer = [&](Control& item) {
-        if (item.length && time - item.born >= item.waitMs) {
+        // Bothy fix (2026-12-09): `time` is read at the top of loop(), but the Identifying branch above can create
+        // the HELLO in this same pass with born = now(), a few ms later (the Rust encode). time - born then
+        // wrapped around (uint64) and the HELLO "timed out" before it was ever offered: the session never left
+        // Identifying. Measure the age against a fresh clock that is never earlier than born.
+        const uint64_t current = std::max(now(), item.born);
+        if (item.length && current - item.born >= item.waitMs) {
             if (&item == &_control) { wipeControl(); notice("Command transmission timed out"); }
             else item = {};
             return;
