@@ -17,6 +17,18 @@ goes out as Codec2 voice notes.
   <img src="images/screens/gallery.png" alt="Eight screens of the Bothy UI: home face, apps, messages, a LoRa conversation, mesh, settings, a Reticulum Relay Chat room and a public warning" width="900">
 </p>
 
+## Contents
+
+- [Abruzzo Off-Grid](#abruzzo-off-grid)
+- [On real hardware](#on-real-hardware)
+- [The name](#the-name)
+- [What works](#what-works)
+- [Try it without the hardware](#try-it-without-the-hardware)
+- [Build and flash](#build-and-flash)
+- [Repository map](#repository-map)
+- [Documentation](#documentation)
+- [Licence](#licence)
+
 ## Abruzzo Off-Grid
 
 Bothy came out of the Reticulum and LoRa experiments of [Metro Olografix](https://olografix.org/), the hacker
