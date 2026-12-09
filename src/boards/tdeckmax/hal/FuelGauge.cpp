@@ -24,10 +24,13 @@ bool FuelGauge::word(uint8_t cmd, uint16_t& v) {
 
 bool FuelGauge::read(GaugeReading& out) {
     const bothy::hal::I2cGuard i2c;
-    uint16_t soc, mv, cur, st, full, design;
+    uint16_t soc, mv, cur, st, full, design, avg, rem, temp;
     if (!word(0x2C, soc) || !word(0x08, mv) || !word(0x0C, cur) || !word(0x0A, st) || !word(0x12, full) ||
-        !word(0x3C, design))
+        !word(0x3C, design) || !word(0x14, avg) || !word(0x10, rem) || !word(0x06, temp))
         return false;
+    out.avg_current_ma = int16_t(avg);
+    out.remaining_mah = rem;
+    out.temp_dc = int16_t(int32_t(temp) - 2731);  // 0.1 K -> 0.1 °C
     out.soc_pct = soc > 100 ? 100 : uint8_t(soc);
     out.voltage_mv = mv;
     out.current_ma = int16_t(cur);

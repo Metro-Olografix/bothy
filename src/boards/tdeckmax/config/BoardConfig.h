@@ -51,6 +51,7 @@
 #define SD_PATH_IMPORT_ID       "/bothy/identity/import.key"
 #define SD_PATH_TRANSPORT       "/bothy/transport"
 #define SD_PATH_SMS             "/bothy/sms"     // Bothy: SMS store (D14)
+#define SD_PATH_POWER           "/bothy/power"   // Bothy: power log (D38, app/PowerLog)
 
 // --- I2C bus: TDeckMaxBoard.h:29-30 ---
 #define I2C_SDA       13

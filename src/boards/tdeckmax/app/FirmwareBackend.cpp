@@ -14,6 +14,7 @@
 #include "app/DataLink.h"
 #include "app/WifiLink.h"
 #include "app/Mesh.h"
+#include "app/PowerLog.h"
 #include "app/Telephony.h"
 #include "config/AnnounceInterval.h"
 #include "config/BoardConfig.h"
@@ -39,6 +40,8 @@ static std::atomic<bool> memoForeground{false};
 bool bothyMemoForeground() { return memoForeground.load(); }
 void bothyShutdown(bool off, bool ready);  // main.cpp: restart / power off once the panel is idle
 bool bothyOnUsb();                         // main.cpp: VBUS present (charger REG0B)
+uint32_t bothyEpdRefreshes();              // main.cpp: e-paper refreshes since boot (power log, D38)
+uint16_t bothyRails();                     // main.cpp: XL9555 output word, every rail (power log, D38)
 
 // D24: cellular voice calls and SMS are frozen behind this flag (off). 112 always works.
 #ifndef BOTHY_CELLULAR
@@ -471,21 +474,26 @@ void FirmwareBackend::load(model::Model& m) {
                   mesh::running() ? "on" : "OFF", phone::running() ? "on" : "OFF", BOTHY_CELLULAR ? "on" : "off (D24)");
 }
 
-// Battery from the BQ27220 (read only), every 30 s. The first reading also logs the programmed design capacity
-// (docs/09 Q11: 1400 or 1500 mAh).
+// Battery from the BQ27220 (read only), every 10 s: each reading also feeds the power log on the SD (D38,
+// app/PowerLog), which needs several Current readings per minute; the status bar only changes when the percentage
+// or the charging state does. The first reading also logs the programmed design capacity (docs/09 Q11).
 void FirmwareBackend::pollBattery(model::Model& m, uint32_t now_ms, std::vector<ui::Change>& out) {
+    pollPowerLog(m, now_ms);
     // Until the first good reading, retry every 2 s (2026-12-09: the first read at boot failed, and the bar
     // showed "--" for the next 30 s).
-    if (now_ms - battery_at_ < (battery_read_ ? 30000u : 2000u) && battery_at_) return;
+    if (now_ms - battery_at_ < (battery_read_ ? 10000u : 2000u) && battery_at_) return;
     battery_at_ = now_ms ? now_ms : 1;
+    on_usb_ = bothyOnUsb();
     static hal::FuelGauge gauge;
     hal::GaugeReading r;
     if (!gauge.read(r)) {
+        powerlog::sample(nullptr);
         if (battery_failures_++ < 5)
             Serial.printf("[pwr] BQ27220 not answering (cmd 0x%02X, %s, code %d)\n", gauge.failedCmd(),
                           gauge.failedStep(), gauge.failedCode());
         return;
     }
+    powerlog::sample(&r);
     if (battery_failures_ && !battery_read_)
         Serial.printf("[pwr] BQ27220 answering after %u failed reads\n", unsigned(battery_failures_));
     if (!battery_read_)
@@ -499,6 +507,29 @@ void FirmwareBackend::pollBattery(model::Model& m, uint32_t now_ms, std::vector<
         m.status.charging = charging;
         out.push_back({ui::Change::Status});
     }
+}
+
+// What is on and what is off, for the power log (D38): the model the UI shows, plus what it does not carry (GNSS,
+// modem DTR, the CPU clock, the expander's rails).
+void FirmwareBackend::pollPowerLog(const model::Model& m, uint32_t now_ms) {
+    power::PowerState s;
+    s.usb = on_usb_;
+    s.lora = m.status.lora_ok;
+    s.modem = uint8_t(m.status.modem);
+    s.data = uint8_t(m.status.data);
+    s.hub = m.status.hub_up;
+    s.wifi = uint8_t(m.status.wifi);
+    s.gnss = mesh::gnss().powered;
+    s.front = m.settings.frontlight;
+    s.kbd_light = m.settings.kbd_backlight;
+    s.silence = m.settings.radio_silence;
+    s.cpu_mhz = uint16_t(getCpuFrequencyMhz());
+    s.modem_sleep = phone::running() && phone::modemMaySleep();
+    s.sd = m.status.storage_ok;
+    s.rrc = m.rrc.phase != model::RrcPhase::Off;
+    s.rails = bothyRails();
+    const int64_t utc = handheld::ClockConfidence::synchronized() ? int64_t(time(nullptr)) : 0;
+    powerlog::tick(now_ms, utc, s, bothyEpdRefreshes());
 }
 
 // GNSS satellites for the status bar. Every 10 s: the count moves often, and each change costs a partial refresh.

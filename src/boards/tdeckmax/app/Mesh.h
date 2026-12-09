@@ -53,6 +53,7 @@ bool hubConfigured();
 struct Gnss {
     int8_t sats = -1;
     bool fix = false;
+    bool powered = false;  // receiver rail on (D38: on demand, src/power/GnssPolicy.h)
 };
 Gnss gnss();
 bool hubConnected();                          // the TCP interface to the hub is connected (updated by the service task)

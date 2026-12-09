@@ -224,6 +224,10 @@ bool GPSManager::setClock(int year, int month, int day, int hour, int minute, in
 }
 
 void GPSManager::restoreTimeFromNVS() {
+    // BOTHY (D38): begin() now runs once per GNSS window. The stored epoch is only a seed for the first one: later it
+    // would set an unsynchronized clock back to the time of the last save.
+    if (_nvsRestored) return;
+    _nvsRestored = true;
     if (!handheld::ClockConfidence::canSeedApproximate()) return;
     Preferences prefs;
     if (!prefs.begin(NVS_NAMESPACE, true)) return;  // read-only

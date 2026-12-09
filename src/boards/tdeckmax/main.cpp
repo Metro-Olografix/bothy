@@ -36,6 +36,7 @@
 #include "app/FirmwareBackend.h"
 #include "app/DataLink.h"
 #include "app/Mesh.h"
+#include "app/PowerLog.h"
 #include "app/RrcConsole.h"
 #include "app/Telephony.h"
 #include "config/BoardConfig.h"
@@ -209,6 +210,17 @@ void bothyLoraAntenna(bool external) {
     if (expander.set(XL9555_LORA_SEL, !external)) applied = int(external);
     Serial.printf("[lora] antenna %s%s\n", external ? "external (SMA)" : "internal", applied == int(external) ? "" : " FAILED");
 }
+// GNSS rail (D38, src/power/GnssPolicy.h): XL9555 P02 (docs/01 "XL9555 pins", TDeckMaxBoard.h BOARD_XL9555_02_GPS_EN).
+// With the rail off the ESP32's TX pin (GPS_TX, GPIO16) would drive the unpowered receiver's RX through its
+// protection diodes: it goes back to a plain input first (GPSManager::stop has already ended the UART).
+// TODO(D38): measure the receiver's start after a power cycle (does V_BCKP keep its RTC? docs/09 Q29).
+bool bothyGnssPower(bool on) {
+    if (!on) pinMode(GPS_TX, INPUT);
+    return expander.set(XL9555_GPS_EN, on);
+}
+// Power log (D38): e-paper refreshes since boot and the expander's output word (every rail and route at once).
+uint32_t bothyEpdRefreshes() { return panel.policy().partialCount() + panel.policy().fullCount(); }
+uint16_t bothyRails() { return expander.outputs(); }
 // Power menu (FirmwareBackend::restart / powerOff). `ready` = the mesh reported it is quiesced; without that answer
 // the shutdown goes ahead after 8 s anyway. The loop runs it once the panel has drawn the last frame.
 namespace {
@@ -279,6 +291,11 @@ void pollConsole() {
         if (c == '\r' || c == '\n') {
             line[len] = 0;
             if (!len) {
+            } else if (!std::strcmp(line, "power")) {
+                bothy::fw::powerlog::print();  // D38: battery, what is on, the SD log's status
+            } else if (!std::strcmp(line, "power flush")) {
+                bothy::fw::powerlog::flush();
+                bothy::fw::powerlog::print();
             } else if (!std::strcmp(line, "lte up")) {
                 backend.consoleData(true);  // held up until "lte down" (D25 on-demand policy)
             } else if (!std::strcmp(line, "apn")) {
@@ -633,6 +650,7 @@ void runShutdown(uint32_t now) {
     if (!shutdownKind || int32_t(now - shutdownAt) < 0 || !panel.idle(now)) return;
     const bool off = shutdownKind == 2;
     shutdownKind = 0;
+    bothy::fw::powerlog::flush();  // D38: the rows still in RAM reach the card before the power goes
     // Both ways the modem is shut down with AT+CPOF first: the next boot cuts its rail (expanderSafeDefaults), and
     // a restart used to do that to a registered modem. The modem task sends AT+CPOF, then cuts the rail itself.
     Serial.println(off ? "[pwr] power off: modem off (AT+CPOF), touch in reset, battery path off"

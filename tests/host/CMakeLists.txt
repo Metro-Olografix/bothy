@@ -111,6 +111,15 @@ target_compile_options(test_link_policy PRIVATE ${WARN} $<$<BOOL:${BOTHY_SANITIZ
 target_link_options(test_link_policy PRIVATE $<$<BOOL:${BOTHY_SANITIZE}>:${SAN}>)
 add_test(NAME link_policy COMMAND test_link_policy)
 
+# Power (D38): GNSS on demand and the rows of the power log on the SD card.
+foreach(t gnss_policy power_row)
+  add_executable(test_${t} test_${t}.cpp)
+  target_include_directories(test_${t} PRIVATE ${BOTHY_ROOT}/src)
+  target_compile_options(test_${t} PRIVATE ${WARN} $<$<BOOL:${BOTHY_SANITIZE}>:${SAN}>)
+  target_link_options(test_${t} PRIVATE $<$<BOOL:${BOTHY_SANITIZE}>:${SAN}>)
+  add_test(NAME ${t} COMMAND test_${t})
+endforeach()
+
 # Key order between the shell and LVGL (src/ui/InputQueue.h, owner report 2026-12-09: half-sent messages).
 add_executable(test_input_queue test_input_queue.cpp)
 target_include_directories(test_input_queue PRIVATE ${BOTHY_ROOT}/src)

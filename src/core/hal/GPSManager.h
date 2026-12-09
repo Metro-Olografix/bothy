@@ -75,6 +75,7 @@ private:
     HardwareSerial _serial{2};   // UART2 on ESP32-S3
     bool _running = false;
     bool _timeEnabled = true;
+    bool _nvsRestored = false;  // BOTHY (D38): the NVS seed is applied once per boot
     bool _timeValid = false;
     bool _locationValid = false;
     unsigned long _lastTimeSyncMs = 0;

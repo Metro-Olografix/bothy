@@ -14,7 +14,7 @@ Bothy has two jobs:
 Never route user data through the modem's own TLS/HTTP stacks. Wi-Fi is back (D29: station, off by default, uplink priority in Settings). **Still deferred** (D1): apps / messenger gateway
 (`docs/15-apps-and-messengers.md`); keep their UI behind feature flags that are off.
 
-Owner decisions are in `docs/16-decision-log.md` (D1–D37); the plan is `docs/10-roadmap.md` (Phase A without hardware,
+Owner decisions are in `docs/16-decision-log.md` (D1–D38); the plan is `docs/10-roadmap.md` (Phase A without hardware,
 then M0–M5, then phase C). Add a row to `16` for every new owner decision.
 
 Everything researched before this repo existed lives in `docs/`. Read `docs/00-project-brief.md` first, then the doc
@@ -82,7 +82,7 @@ for the area you are touching. Upstream code and datasheets are fetched with `sc
   a memo is in the foreground (an e-paper refresh no longer blocks the loop since D33).
   Internal RAM is the limit with Wi-Fi up: the voice task's 32 KB stack is reserved at boot, Wi-Fi IRAM opts are off
   and allocations of 4 KB+ go to PSRAM (`config/sdkconfig.defaults`, `docs/04`, 2026-12-09).
-- GNSS (u-blox MIA-M10Q, UART2 38400, P02): NMEA verified; first fix 2026-12-09 with a weak sky view (4 satellites, clock set).
+- GNSS (u-blox MIA-M10Q, UART2 38400, P02): **powered on demand** (D38, `src/power/GnssPolicy.h`: clock sync at boot, daily refresh, `gps on`; location opt-in keeps it on). NMEA verified; first fix 2026-12-09 with a weak sky view (4 satellites, clock set).
   The clock does not wait for a fix (D35): until it is synchronized, `GPSManager` polls UBX-NAV-TIMEUTC every 5 s
   (`src/core/hal/UbxTime.h`) and trusts it with validTOW, validWKN, validUTC and accuracy < 1 s. The status bar shows
   the satellites in use (`➤N`, check mark on a fix) from `mesh::gnss()`, polled every 10 s by `FirmwareBackend`.
@@ -112,6 +112,8 @@ for the area you are touching. Upstream code and datasheets are fetched with `sc
   Reference implementations: Meck `examples/companion_radio/ui-new/ModemManager.cpp` (MIT) and LilyGO
   `examples/factory/factory.ino`. Name things `modem_*`, not `a7682e_*` (an A7670G board variant exists).
 - Power manager: automatic light sleep with GPIO wake; peripherals off unless used (see `docs/03-power-and-sleep.md`).
+  D38: no feature lost to save power; LoRa + LTE first; power diagnostics in `/bothy/power/log.csv` (`app/PowerLog`,
+  what is on and off at each moment, never message content). Light sleep is not active yet (`03` "State of the firmware").
 - LTE data (D24): the modem task owns CMUX; one DLC carries AT (status, registration, 112, the D14 SMS sweep), one
   carries PPP into lwIP. Data is on demand by default (`docs/14` §5: a held-open socket keeps the modem awake). A
   Reticulum TCP client interface runs over it to the owner's transport node.
@@ -151,7 +153,7 @@ for the area you are touching. Upstream code and datasheets are fetched with `sc
   default, D25), `EpdPanel`. Flags: `BOTHY_CELLULAR` (0, D24: SMS/calls off, 112 kept),
   `BOTHY_LTE_DATA` (1: CMUX at modem boot). USB console: `mesh`, `nodes`, `announce`, `send <hex> <text>`, `hub`,
   `hub <host> <port>` (saved like the Settings page, applied live), `ifac <lora|hub> <network_name> <passphrase>` /
-  `ifac <lora|hub> off` (never echoed), `gps`, `gps ubx` (poll the UBX time once; `gps` shows the answer), `wifi`, `wifi scan`, `wifi on|off`, `wifi add "<name>" <password>` (D29; state and counts only, never echoes names or passwords), `lte`, `lte up` / `lte down` (hold /
+  `ifac <lora|hub> off` (never echoed), `gps`, `gps on` (hold the receiver on for 15 min, D38), `gps ubx` (poll the UBX time once; `gps` shows the answer), `power` / `power flush` (battery, what is on, the SD power log, D38), `wifi`, `wifi scan`, `wifi on|off`, `wifi add "<name>" <password>` (D29; state and counts only, never echoes names or passwords), `lte`, `lte up` / `lte down` (hold /
   release the link through the on-demand policy), `apn`, `apn <name>` (NV write: owner only), `audio`, `haptic`, `memo <hash>`, `memo send`, `memo discard`, `rrc` (D31, Reticulum Relay Chat: `rrc hubs`, `rrc connect <hex>`, `rrc list`, `rrc join|leave <room>`, `rrc say <room> <text>`, `rrc off`; `app/RrcConsole.h`, never prints message text),
   `prop` (propagation sync state and the candidate nodes; they are kept in flash across reboots, D34),
   `probe <hex>` (LoRa round trip for antenna tests, D37: drops the path, path request on LoRa, logs time, hops and

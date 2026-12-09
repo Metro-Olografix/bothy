@@ -77,6 +77,7 @@ private:
     void pollPhone(model::Model& m, std::vector<ui::Change>& out);
     void pollBattery(model::Model& m, uint32_t now_ms, std::vector<ui::Change>& out);
     void pollGnss(model::Model& m, uint32_t now_ms, std::vector<ui::Change>& out);
+    void pollPowerLog(const model::Model& m, uint32_t now_ms);
     uint32_t gnss_at_ = 0;
     void pollMemo(model::Model& m, std::vector<ui::Change>& out);
     void pollData(model::Model& m, uint32_t now_ms, std::vector<ui::Change>& out);
@@ -110,6 +111,7 @@ private:
     uint32_t memo_conv_ = 0;
     bool memo_begun_ = false;
     bool battery_read_ = false;
+    bool on_usb_ = false;  // VBUS, read with the battery (power log)
     uint32_t battery_failures_ = 0;
     bool applied_modem_power_ = true;
     uint32_t next_contact_id_ = 1;

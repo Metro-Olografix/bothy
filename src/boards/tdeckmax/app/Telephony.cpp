@@ -29,6 +29,10 @@
 namespace bothy::fw::phone {
 namespace {
 
+// DTR level (power log, D38): HIGH = the modem may sleep (AT+CSCLK=1), LOW = held awake.
+std::atomic<bool> dtrHigh{false};
+
+
 using namespace bothy::modem;
 
 // D24 LTE data link: the UART goes into the 27.010 multiplexer during the modem's base init.
@@ -63,7 +67,10 @@ public:
             pending_.insert(pending_.end(), data, data + len);  // until the AT DLCI answered UA
         }
     }
-    void setDtr(bool high) override { digitalWrite(MODEM_DTR, high ? HIGH : LOW); }
+    void setDtr(bool high) override {
+        digitalWrite(MODEM_DTR, high ? HIGH : LOW);
+        dtrHigh.store(high);
+    }
     bool enterMux() override {
         mux_ = true;
         open_ = 0;
@@ -593,6 +600,8 @@ void taskMain(void* arg) {
 }
 
 }  // namespace
+
+bool modemMaySleep() { return dtrHigh.load(); }
 
 bool begin(hal::Xl9555& io) {
     if (task) return true;

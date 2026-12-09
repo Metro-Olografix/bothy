@@ -36,11 +36,15 @@
 #include "storage/SDStore.h"
 #include "app/DataLink.h"
 #include "config/Timezones.h"
+#include "hal/ClockConfidence.h"
 #include "hal/GPSManager.h"
+#include "power/GnssPolicy.h"
 #include "transport/LoRaInterface.h"
 #include "transport/Ifac.h"
 #include "transport/TCPClientInterface.h"
 #include "util/AnnounceData.h"
+
+bool bothyGnssPower(bool on);  // main.cpp: GNSS rail, XL9555 P02 (D38)
 
 namespace bothy::fw::mesh {
 namespace {
@@ -215,11 +219,20 @@ void pollNetSettings() {
     if (pendingNet == want) netPending = false;
 }
 
-// GNSS (u-blox MIA-M10Q on UART2, power XL9555 P02 from the safe defaults): system time from the fix (D17; the
-// modem's network time is the fallback, FirmwareBackend::now()). Position stays off unless the user enables it.
+// GNSS (u-blox MIA-M10Q on UART2, power XL9555 P02): system time from the fix (D17; the modem's network time is the
+// fallback, FirmwareBackend::now()). Position stays off unless the user enables it. D38: powered only in the windows
+// of src/power/GnssPolicy.h (clock sync, daily refresh, console hold, location opt-in); the rail is on from the
+// safe defaults until the first networkPoll decides.
 GPSManager gps;
-// Service task -> UI task: low byte satellites (int8, -1 = off), bit 8 = fix.
+bothy::power::GnssPolicy gnssPolicy;
+// Service task -> UI task: low byte satellites (int8, -1 = off), bit 8 = fix, bit 9 = powered.
 std::atomic<uint16_t> gnssState{0x00FF};
+// UI task (console) -> service task: hold the receiver on for this many ms (0 = no request).
+std::atomic<uint32_t> gnssHoldMs{0};
+// Service task -> UI task (console): why it is on, and minutes until the next window.
+std::atomic<uint8_t> gnssWhy{0};
+std::atomic<uint32_t> gnssNextMin{0};
+bool gnssPowerChecked = false;  // the boot decision was applied to the rail
 
 const char* posixTz() {
     const auto& s = userConfig.settings();
@@ -384,17 +397,40 @@ void networkPoll() {
         hubUp = up;
     }
     const auto& us = userConfig.settings();
-    if (!gps.isRunning() && (us.gpsTimeEnabled || us.gpsLocationEnabled)) {
-        gps.setPosixTZ(posixTz());
-        gps.setTimeEnabled(us.gpsTimeEnabled);
-        gps.setLocationEnabled(us.gpsLocationEnabled);
-        gps.begin();
+    {
+        const uint32_t now = millis();
+        if (const uint32_t hold = gnssHoldMs.exchange(0)) gnssPolicy.hold(now, hold);
+        bothy::power::GnssInputs in;
+        in.time_enabled = us.gpsTimeEnabled;
+        in.location_enabled = us.gpsLocationEnabled;
+        in.clock_synced = handheld::ClockConfidence::synchronized();
+        in.gnss_syncs = gps.timeSyncCount();
+        const bool want = gnssPolicy.step(in, now);
+        if (want && !gps.isRunning()) {
+            Serial.printf("[gps] on: %s\n", bothy::power::GnssPolicy::name(gnssPolicy.why()));
+            gps.setPowerControl(bothyGnssPower);
+            gps.setPosixTZ(posixTz());
+            gps.setTimeEnabled(us.gpsTimeEnabled);
+            gps.setLocationEnabled(us.gpsLocationEnabled);
+            gps.begin();
+        } else if (!want && gps.isRunning()) {
+            gps.stop();
+            Serial.printf("[gps] off until the next window in %lu min (clock %s)\n",
+                          (unsigned long)(gnssPolicy.msUntilNextWindow(now) / 60000),
+                          in.clock_synced ? "synchronized" : "not synchronized");
+        } else if (!want && !gnssPowerChecked) {
+            bothyGnssPower(false);  // the safe defaults power it at boot; nothing wants it
+        }
+        gnssPowerChecked = true;
+        gnssWhy.store(uint8_t(gnssPolicy.why()));
+        gnssNextMin.store(gnssPolicy.msUntilNextWindow(now) / 60000);
     }
     if (gps.isRunning()) gps.loop();
     {
         const bool talking = gps.isRunning() && gps.baudDetected();
         const int sats = !talking ? -1 : gps.satellites() > 99 ? 99 : gps.satellites() < 0 ? 0 : gps.satellites();
-        gnssState.store(uint16_t(uint8_t(int8_t(sats))) | (talking && gps.fixQuality() > 0 ? 0x100 : 0));
+        gnssState.store(uint16_t(uint8_t(int8_t(sats))) | (talking && gps.fixQuality() > 0 ? 0x100 : 0) |
+                        (gps.isRunning() ? 0x200 : 0));
     }
     if (backend->pollRadioBeforeBlockingWork()) pollScheduledAnnounces();
     if (announceRequested && backend->pollRadioBeforeBlockingWork()) {
@@ -566,7 +602,7 @@ void reconnectHub() { hubReconnect = true; }
 bool hubConnected() { return hubUp; }
 Gnss gnss() {
     const uint16_t v = gnssState.load();
-    return {int8_t(uint8_t(v & 0xFF)), (v & 0x100) != 0};
+    return {int8_t(uint8_t(v & 0xFF)), (v & 0x100) != 0, (v & 0x200) != 0};
 }
 
 handheld::ServiceClient& client() { return serviceClient; }
@@ -599,12 +635,23 @@ bool command(const char* line) {
                       ns.lora_ifac_name.empty() && ns.lora_ifac_pass.empty() ? "off" : "stored");
         return true;
     }
+    // D38: the receiver is powered on demand; `gps on` keeps it on for 15 minutes, `gps ubx` for 5 (the poll is
+    // sent once the receiver answers).
+    if (std::strcmp(line, "gps on") == 0) {
+        gnssHoldMs.store(15u * 60000u);
+        Serial.println("[gps] held on for 15 min");
+        return true;
+    }
     if (std::strcmp(line, "gps ubx") == 0) {
+        if (!gps.isRunning()) gnssHoldMs.store(5u * 60000u);
         gps.requestUbxTime();
         Serial.println("[gps] UBX-NAV-TIMEUTC polled; `gps` shows the answer");
         return true;
     }
     if (std::strcmp(line, "gps") == 0) {
+        Serial.printf("[gps] power: %s, next window in %lu min\n",
+                      bothy::power::GnssPolicy::name(bothy::power::GnssPolicy::Why(gnssWhy.load())),
+                      (unsigned long)gnssNextMin.load());
         const auto& u = gps.ubxLast();
         Serial.printf("[gps] UBX time answers %lu, last flags 0x%02x (TOW %d, WKN %d, UTC %d), accuracy %lu ns, trusted %d\n",
                       (unsigned long)gps.ubxAnswers(), unsigned(u.flags), u.flags & 1, (u.flags >> 1) & 1,

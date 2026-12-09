@@ -26,6 +26,7 @@ namespace bothy::fw::phone {
 bool begin(hal::Xl9555& io);
 bool running();
 bool off();  // the modem is powered down (rail off): after setPower(false) the AT+CPOF went through
+bool modemMaySleep();  // DTR is HIGH: with AT+CSCLK=1 the modem sleeps when idle (power log, D38). Any task.
 
 // The ES8311 speaker path (voice notes) asks for the amplifier, XL9555 P06. Ignored while a cellular call owns it;
 // the call hands it back when it ends. Any task.
