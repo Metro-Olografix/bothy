@@ -83,8 +83,8 @@ public:
     virtual void syncPropagation() = 0;  // over whatever link Reticulum has (LoRa first)
 
     // ---- RRC, Reticulum Relay Chat (D31): results land in model.rrc (Change::Rrc, Change::RrcLines)
-    // Hubs are addressed by destination hash hex. The backend remembers the last hub connected to and reconnects to
-    // it at boot; rrcConnect("") closes the session and forgets it.
+    // Hubs are addressed by destination hash hex. A session starts only from rrcConnect (D32: never at boot, to save
+    // power); rrcConnect("") closes it. While a session is open the core reconnects by itself after a lost link.
     virtual void rrcConnect(const std::string& hub) = 0;
     virtual void rrcSaveHub(const std::string& hub, bool saved) = 0;  // bookmark / forget
     virtual void rrcNickname(const std::string& nick) = 0;

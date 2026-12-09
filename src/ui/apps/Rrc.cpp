@@ -179,7 +179,7 @@ private:
         body_ = w::scrollBody(pg);
 
         if (r.phase == RrcPhase::Off) {
-            w::label(body_, "Not connected to a hub. Pick one to chat in its rooms.", theme::kFontSmall);
+            w::label(body_, "Not connected: Bothy connects only when you pick a hub (saves power).", theme::kFontSmall);
             buildHubRows(true);
             return;
         }
@@ -459,7 +459,7 @@ private:
     void buildHub(lv_obj_t* pg) {
         const Rrc& r = shell::model().rrc;
         w::header(pg, "Hub", r.phase != RrcPhase::Off ? "Disconnect" : nullptr, [] {
-            w::confirm("Disconnect?", "Leaves every room until you connect again. Bothy will not reconnect by itself.",
+            w::confirm("Disconnect?", "Leaves every room until you connect again. Bothy never connects to a hub by itself.",
                        "Disconnect", [] { shell::backend().rrcConnect(""); });
         });
         body_ = w::scrollBody(pg);

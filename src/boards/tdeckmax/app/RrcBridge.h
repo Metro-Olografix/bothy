@@ -21,7 +21,7 @@ namespace bothy::fw {
 
 class RrcBridge {
 public:
-    void begin();  // reads the remembered hub (NVS "bothy_rrc")
+    void begin();  // D32: no session at boot; drops the old remembered-hub key (NVS "bothy_rrc")
     void poll(model::Model& m, uint32_t now_ms, std::vector<ui::Change>& out);
 
     void connect(const std::string& hub);
@@ -39,11 +39,7 @@ private:
     void command(uint8_t action, const std::string& room, const std::string& body, bool track_send = false);
     void pollStatus(model::Model& m, uint32_t now_ms, std::vector<ui::Change>& out);
     void pollLines(model::Model& m, std::vector<ui::Change>& out);
-    void remember(const std::string& hub);
 
-    std::string remembered_;      // hub to reconnect to at boot, "" = none
-    bool auto_tried_ = false;
-    uint32_t auto_at_ = 0;
 
     uint32_t status_rev_ = UINT32_MAX, generation_ = UINT32_MAX;
     uint32_t hubs_at_ = 0, rooms_at_ = 0;

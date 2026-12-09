@@ -25,7 +25,6 @@ using handheld::Result;
 
 constexpr const char* kNs = "bothy_rrc";
 constexpr uint32_t kHubsEveryMs = 5000;    // hub list (ages, routes) while nothing else changes
-constexpr uint32_t kRetryMs = 2000;        // reconnect at boot while the core loads its preferences
 
 std::string hex16(const uint8_t id[16]) {
     char out[33];
@@ -66,21 +65,12 @@ handheld::ServiceClient& client() { return mesh::client(); }
 
 }  // namespace
 
+// D32: a session is opened only by the user, never at boot (power). Builds of 2026-12-09 stored the last hub in
+// NVS "bothy_rrc" to reconnect to it; that key is dropped once so nothing reads it by mistake later.
 void RrcBridge::begin() {
     Preferences p;
     if (p.begin(kNs, false)) {
-        remembered_ = p.getString("hub", "").c_str();
-        p.end();
-    }
-    if (remembered_.size() != 32) remembered_.clear();
-}
-
-void RrcBridge::remember(const std::string& hub) {
-    if (hub == remembered_) return;
-    remembered_ = hub;
-    Preferences p;
-    if (p.begin(kNs, false)) {
-        p.putString("hub", hub.c_str());
+        if (p.isKey("hub")) p.remove("hub");
         p.end();
     }
 }
@@ -112,14 +102,11 @@ void RrcBridge::command(uint8_t action, const std::string& room, const std::stri
 
 void RrcBridge::connect(const std::string& hub) {
     if (hub.empty()) {
-        remember("");
         command(uint8_t(core::Action::Disconnect), "", "");
         return;
     }
     uint8_t addr[16];
     if (!parse16(hub, addr) || !mesh::running()) return;
-    remember(hub);
-    auto_tried_ = true;  // the user chose: no boot reconnect on top of it
     core::Command c;
     c.action = core::Action::Connect;
     c.generation = client().status().rrc.generation;
@@ -174,25 +161,6 @@ void RrcBridge::pollStatus(model::Model& m, uint32_t now_ms, std::vector<ui::Cha
     const auto& s = c.status().rrc;
     auto& r = m.rrc;
     bool changed = false;
-
-    // Reconnect to the remembered hub once the core has a session generation. Connect answers Busy while the core
-    // still reads its preferences; try again a little later.
-    if (!auto_tried_ && !remembered_.empty() && s.generation && int32_t(now_ms - auto_at_) >= 0) {
-        uint8_t addr[16];
-        auto_at_ = now_ms + kRetryMs;
-        if (s.phase != core::Phase::Disconnected || !parse16(remembered_, addr)) {
-            auto_tried_ = true;
-        } else {
-            core::Command cmd;
-            cmd.action = core::Action::Connect;
-            cmd.generation = s.generation;
-            std::memcpy(cmd.hub, addr, 16);
-            c.rrcCommand(cmd, nullptr, 0, [this](const Result& res) {
-                if (res.outcome == Outcome::Ok || core::Code(res.next) != core::Code::Busy) auto_tried_ = true;
-            }, true);
-            Serial.printf("[rrc] reconnecting to %s\n", remembered_.c_str());
-        }
-    }
 
     if (s.revision != status_rev_ || s.generation != generation_) {
         if (s.generation != generation_) {

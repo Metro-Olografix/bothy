@@ -4,7 +4,8 @@
 // (LoRa, 2 hops). Connecting walks the session phases the core reports (Finding → Connecting → Identifying →
 // Greeting → Online); the directory lists three rooms; joining takes a moment and loads a few stored lines. A line
 // sent with "fail" in it fails; every other line is confirmed by the hub, and in "hut" a bot answers.
-// Events: rrc (an incoming line in a joined room, the open one first), rrc_drop (connection lost, then back).
+// Events: rrc (an incoming line in a joined room, the open one first), rrc_drop (connection lost, then back),
+// rrc_connect (connect to Base camp, as if tapped: D32 never connects at boot).
 #include "FakeBackend.h"
 
 #include <cstdio>
@@ -58,8 +59,7 @@ void FakeBackend::rrcLoad() {
     b.hops = 2;
     b.heard = true;
     r.hubs = {a, b};
-    // With seed data the device was connected to Base camp before the boot: reconnect, like the firmware.
-    if (cfg_.seed) after(1500, [this] { rrcConnect(kBaseCamp); });
+    // D32: no session at boot; the user connects from the Rooms app.
 }
 
 void FakeBackend::rrcPhase(RrcPhase p, const char* notice) {
@@ -299,6 +299,10 @@ bool FakeBackend::rrcInject(const std::string& name) {
         l.text = kChatter[rrc_rot_++ % 3];
         l.time = now();
         rrcAdd(room, l, true);
+        return true;
+    }
+    if (name == "rrc_connect") {
+        rrcConnect(kBaseCamp);
         return true;
     }
     if (name == "rrc_drop") {

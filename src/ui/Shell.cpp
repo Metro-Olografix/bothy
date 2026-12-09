@@ -790,9 +790,14 @@ void handle(const Change& c) {
             break;  // the Messages app redraws its thread (D21)
         case Change::Rrc:
         case Change::RrcLines:
-            // D31: the app list shows the unread count of RRC rooms. How chatter in a room is notified is decided
-            // with the RRC app (roadmap M3R step 3); for now no buzz.
+            // D32: while a session is open (it only ever is when the user opened it), new lines in an unmuted room
+            // notify like messages: a buzz, plus the banner if banners are on. A line in the room on screen buzzes
+            // only when the device is locked. The count stays off the face (it is the lock screen).
             s.menu_dirty = true;
+            if (c.incoming && (c.what == Change::Rrc || s.locked)) {
+                s.be->alert(Alert::Message);
+                if (c.what == Change::Rrc && bannersAllowed()) showToast(LV_SYMBOL_COPY " Rooms", "New messages", 0);
+            }
             break;
         case Change::Warning:
             // Interrupts like a call: strong alert, full refresh so no ghost of the previous screen remains.

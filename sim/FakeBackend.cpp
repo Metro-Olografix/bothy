@@ -738,7 +738,7 @@ void FakeBackend::setFrontlight(uint8_t level) {
 // ---------------------------------------------------------------- the outside world
 
 const char* FakeBackend::injectHelp() {
-    return "sms, call, lxmf, memo, rrc, rrc_drop, alert, hangup, announce, battery=N, charge, tray";
+    return "sms, call, lxmf, memo, rrc, rrc_connect, rrc_drop, alert, hangup, announce, battery=N, charge, tray";
 }
 
 bool FakeBackend::inject(const std::string& name, const std::string& arg) {

@@ -91,8 +91,8 @@ the battery is charging (the `charge` event), as on USB on the device.
 ### Scripted events (`--event`)
 
 Times count from the moment the shell starts (after the boot screen). Names: `sms`, `call`, `lxmf`, `alert` (public warning, D19),
-`memo` (incoming voice note), `rrc` (a line in a joined RRC room, D31; scripted hub in `FakeRrc.cpp`), `rrc_drop`
-(RRC connection lost, back after 3 s), `hangup`, `announce`, `battery=N`, `charge`, `tray`, plus input: `tap=X,Y`, `type=TEXT`,
+`memo` (incoming voice note), `rrc` (a line in a joined RRC room, D31; scripted hub in `FakeRrc.cpp`), `rrc_connect`
+(connect to the scripted hub; never at boot, D32), `rrc_drop` (RRC connection lost, back after 3 s), `hangup`, `announce`, `battery=N`, `charge`, `tray`, plus input: `tap=X,Y`, `type=TEXT`,
 `key=enter|esc|tab|up|down|left|right|bksp`, `touch=left|center|right`, `scroll=down|up`, `lock`, `open=APP`
 (`messages`, `phone`, `contacts`, `mesh`, `settings`). Example: a headless tour that unlocks,
 opens Messages and receives a call, with one BMP per panel refresh:
