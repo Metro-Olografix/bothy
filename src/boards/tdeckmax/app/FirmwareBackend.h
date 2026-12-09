@@ -9,6 +9,7 @@
 #pragma once
 
 #include <map>
+#include <set>
 #include <string>
 
 #include "Backend.h"
@@ -100,6 +101,14 @@ private:
     bool battery_read_ = false;
     bool applied_modem_power_ = true;
     uint32_t next_contact_id_ = 1;
+    // Names of LXMF peers. The node list only holds nodes heard since boot; the names the core saved (announce
+    // name cache, contacts) are asked for once per peer (Operation::PeerName), or conversations show bare hashes
+    // after every restart until the peer announces again.
+    std::string nameFor(const std::string& hex);
+    std::map<std::string, std::string> peer_names_;
+    std::set<std::string> names_asked_;
+    bool names_changed_ = false;
+    bool ntp_started_ = false;  // SNTP once an IP uplink is up (D30)
     uint32_t battery_at_ = 0;  // the current call started as an incoming one (for the call log)
     // D25: LTE data on demand.
     net::DataPolicy data_;

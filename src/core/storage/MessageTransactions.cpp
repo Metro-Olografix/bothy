@@ -145,6 +145,32 @@ Error MessageTransactions::openDirectory(unsigned which, const char* path, bool 
     return Error::None;
 }
 
+MessageTransactions::NameCache MessageTransactions::_names;
+bool MessageTransactions::_namesEnabled = false;
+
+int MessageTransactions::NameCache::lookup(FlashStore& flash, const char* path) {
+    // The listing is shared state: only the task that holds the storage lease may touch it.
+    StorageLease lease;
+    if (!lease.held()) return -1;
+    const char* slash = path ? strrchr(path, '/') : nullptr;
+    if (!slash || !slash[1] || path[0] != '/') return -1;
+    const size_t dirLength = slash == path ? 1 : size_t(slash - path);
+    if (dirLength >= sizeof(dir)) return -1;
+    const uint32_t now = flash.generation();
+    if (!valid || generation != now || strncmp(dir, path, dirLength) || dir[dirLength]) {
+        valid = false; names.clear();
+        memcpy(dir, path, dirLength); dir[dirLength] = 0;
+        const int listed = flash.listNames(dir, names, NameListingMax);
+        if (listed < 0) { names.clear(); return -1; }
+        present = listed == 1; generation = now; valid = true;
+    }
+    if (!present) return 0;  // no such directory: nothing in it exists
+    const char* name = slash + 1;
+    for (size_t at = 0; at < names.size(); at += strlen(names.data() + at) + 1)
+        if (!strcmp(names.data() + at + 1, name)) return 1;
+    return 0;
+}
+
 bool MessageTransactions::nextRecord(Cursor& cursor, RecordKey& key) {
     if (cursor.error != Error::None) return false;
     // BOTHY: every record scan goes through here (MessageStore::loadStartupMetadata at boot, WriteQueue's pending
@@ -160,25 +186,48 @@ bool MessageTransactions::nextRecord(Cursor& cursor, RecordKey& key) {
     }
     for (; cursor.medium < (cursor.flashOnly ? 1 : 2);) {
         auto store = medium(cursor.medium);
-        if (!cursor.opened) {
-            char parent[96]; directory(cursor.peer, cursor.medium, parent);
-            cursor.error = openDirectory(cursor.medium, parent, false, cursor.directory);
-            if (cursor.error != Error::None) return false;
-            cursor.opened = true;
-        }
-        if (!cursor.directory || !cursor.directory.isDirectory()) {
-            cursor.directory.close(); cursor.opened = false; ++cursor.medium; continue;
-        }
-        errno = 0;
-        File file = cursor.directory.openNextFile();
-        const int failure = errno;
-        if (!file) {
-            if (failure) { cursor.error = failure == ENOMEM ? Error::Allocation : Error::Read; return false; }
-            cursor.directory.close(); cursor.opened = false; ++cursor.medium; continue;
+        char name[32]; size_t fullLength = 0; bool isDirectory = false;
+        if (cursor.medium == 0 && _namesEnabled && !cursor.listingRefused) {
+            // BOTHY: one listing of the flash directory (see Cursor::listing). Nothing changes it during a read-only
+            // operation, so the snapshot is what openNextFile() would have walked.
+            if (!cursor.listed) {
+                if (!store.isReady()) { cursor.error = Error::Unavailable; return false; }
+                char parent[96]; directory(cursor.peer, 0, parent);
+                cursor.listing.clear(); cursor.listingAt = 0;
+                const int listed = _flash->listNames(parent, cursor.listing, NameListingMax);
+                if (listed < 0) { cursor.listing.clear(); cursor.listingRefused = true; continue; }  // the old way
+                if (listed == 0) { ++cursor.medium; continue; }  // a missing peer directory is normal
+                cursor.listed = true;
+            }
+            if (cursor.listingAt >= cursor.listing.size()) {
+                cursor.listing.clear(); cursor.listed = false; ++cursor.medium; continue;
+            }
+            const char* entry = cursor.listing.data() + cursor.listingAt;
+            cursor.listingAt += strlen(entry) + 1;
+            isDirectory = entry[0] == 'd'; fullLength = strlen(entry + 1);
+            snprintf(name, sizeof name, "%s", entry + 1);
+        } else {
+            if (!cursor.opened) {
+                char parent[96]; directory(cursor.peer, cursor.medium, parent);
+                cursor.error = openDirectory(cursor.medium, parent, false, cursor.directory);
+                if (cursor.error != Error::None) return false;
+                cursor.opened = true;
+            }
+            if (!cursor.directory || !cursor.directory.isDirectory()) {
+                cursor.directory.close(); cursor.opened = false; ++cursor.medium; continue;
+            }
+            errno = 0;
+            File file = cursor.directory.openNextFile();
+            const int failure = errno;
+            if (!file) {
+                if (failure) { cursor.error = failure == ENOMEM ? Error::Allocation : Error::Read; return false; }
+                cursor.directory.close(); cursor.opened = false; ++cursor.medium; continue;
+            }
+            isDirectory = file.isDirectory(); fullLength = strlen(file.name());
+            snprintf(name, sizeof name, "%s", file.name());
         }
         uint32_t counter = 0; bool incoming = false;
-        if(file.isDirectory()) continue;
-        char name[32];snprintf(name,sizeof name,"%s",file.name());
+        if(isDirectory) continue;
         const size_t length=strlen(name);
         // Retention visits sidecar-bearing records only. Text-only history and
         // already-cleaned audio tombstones need no JSON parse or deletion read.
@@ -213,7 +262,7 @@ bool MessageTransactions::nextRecord(Cursor& cursor, RecordKey& key) {
         } else if(tombstone) return true;
         // A key is visited once even when it has a backup or an optional mirror.
         char primary[128]; path(key, cursor.medium, primary);
-        const bool backup = strlen(file.name()) == 24;
+        const bool backup = fullLength == 24;
         if (backup && store.exists(primary)) continue;
         if (cursor.medium == 1) {
             auto flash = medium(0); char candidate[128]; path(key, 0, candidate);
@@ -1368,6 +1417,11 @@ void MessageTransactions::execute(const Request& request, uint8_t* bytes, size_t
         // Retention keys name the protected clip; those passes invalidate what they change.
         if(request.operation!=Operation::RetainAudio && request.operation!=Operation::Reclaim) invalidateSummary(request.key.peer);
     }
+    // BOTHY: read-only operations answer "does this name exist" from one directory listing (NameCache).
+    struct NamesScope { bool& flag; ~NamesScope() { flag = false; } } namesScope{_namesEnabled};
+    _namesEnabled = request.operation == Operation::ReadRecord || request.operation == Operation::ReadAudio ||
+                    request.operation == Operation::ReadPending || request.operation == Operation::ReadHistoryPage ||
+                    request.operation == Operation::ReadConversationPage || request.operation == Operation::ReadConversation;
     switch (request.operation) {
     case Operation::MemoPromote: memoTransaction(request, bytes, length, capacity, result); break;
     case Operation::CreateIncoming: case Operation::CreateOutgoing:

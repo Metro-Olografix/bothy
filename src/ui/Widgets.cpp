@@ -164,14 +164,18 @@ lv_obj_t* header(lv_obj_t* parent, const std::string& title, const char* action,
     lv_label_set_long_mode(t, LV_LABEL_LONG_DOT);
     lv_obj_set_flex_grow(t, 1);
 
-    if (action) {
-        lv_obj_t* a = lv_btn_create(h);
-        styleClickable(a, &st_btn);
-        lv_obj_set_style_pad_ver(a, 3, 0);
-        rawLabel(a, action, nullptr);
-        onClick(a, std::move(on_action));
-    }
+    if (action) headerAction(h, action, std::move(on_action));
     return h;
+}
+
+bool headerAction(lv_obj_t* h, const char* action, Fn on_action) {
+    if (!h || lv_obj_get_child_cnt(h) > 2) return false;  // back, title, then the one action
+    lv_obj_t* a = lv_btn_create(h);
+    styleClickable(a, &st_btn);
+    lv_obj_set_style_pad_ver(a, 3, 0);
+    rawLabel(a, action, nullptr);
+    onClick(a, std::move(on_action));
+    return true;
 }
 
 lv_obj_t* scrollBody(lv_obj_t* parent) {

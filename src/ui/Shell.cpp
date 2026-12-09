@@ -1154,7 +1154,9 @@ void dial(const std::string& number) {
     }
     if (emergency) {
         const ModemState st = s.m.status.modem;
-        if (st == ModemState::Off || st == ModemState::Booting || st == ModemState::Error) {
+        // In Error the core decides: with a locked or failed SIM the modem still places the call; if it cannot, the
+        // backend reports the refusal.
+        if (st == ModemState::Off || st == ModemState::Booting) {
             showToast(LV_SYMBOL_CALL " Cannot call 112", "The modem is not running", 0);
             return;
         }

@@ -20,10 +20,16 @@ class Xl9555;
 
 namespace bothy::fw::phone {
 
-// Start the modem task and power the modem up (D13: the phone starts at boot). `io` must have its safe defaults
+// Start the modem task and power the modem up (D13: the phone starts at boot, unless the owner switched the modem
+// off in Settings: NVS bothy_ui "modem"). `io` must have its safe defaults
 // applied; from now on only the modem task drives P00/P10/P12/P06.
 bool begin(hal::Xl9555& io);
 bool running();
+bool off();  // the modem is powered down (rail off): after setPower(false) the AT+CPOF went through
+
+// The ES8311 speaker path (voice notes) asks for the amplifier, XL9555 P06. Ignored while a cellular call owns it;
+// the call hands it back when it ends. Any task.
+void speaker(hal::Xl9555& io, bool on);
 
 // UI task: events produced since the last call (copied out of the task's queue).
 void drain(std::vector<modem::ModemEvent>& out);

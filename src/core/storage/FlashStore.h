@@ -4,6 +4,7 @@
 #include <LittleFS.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/semphr.h>
+#include <vector>
 namespace handheld::storage { enum class Error : uint8_t; class AtomicSource; }
 
 class FlashStore {
@@ -63,6 +64,14 @@ public:
     bool prepare();
 
     bool isReady() const { return _ready; }
+    // BOTHY (2026-12-09): a path lookup on LittleFS costs 15-45 ms here, and loading one message did about ten,
+    // mostly for names that do not exist. MessageTransactions keeps one directory listing and answers those from it.
+    // generation() changes with every call that can create, remove or rename a name (also format and mount), so a
+    // listing taken at one generation is exact for as long as the number stands.
+    uint32_t generation() const;
+    // Appends the names in `dir`: each one 'd' (directory) or 'f', then the name and a NUL. Returns 1 = listed,
+    // 0 = there is no such directory, -1 = unknown (I/O error, too many names): the caller must ask the filesystem.
+    int listNames(const char* dir, std::vector<char>& out, size_t maxBytes);
     size_t totalBytes() const;
     size_t usedBytes() const;
 

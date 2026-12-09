@@ -18,12 +18,13 @@ esp_netif_t* netif = nullptr;
 Driver driver{};
 Writer writer;
 std::atomic<State> st{State::Down};
+std::atomic<bool> closingNow{false};  // stop() asked for the close, lwIP has not reported it yet
 std::atomic<uint32_t> ip{0};
 std::atomic<uint32_t> modemDns[2] = {{0}, {0}};
 std::atomic<uint32_t> linkDns[2] = {{0}, {0}};  // what this link uses (IPCP, bearer or Quad9), for the uplink policy
 
 esp_err_t transmit(void*, void* buffer, size_t len) {
-    if (st.load() == State::Down || !writer) return ESP_FAIL;
+    if ((st.load() == State::Down && !closingNow.load()) || !writer) return ESP_FAIL;
     writer(static_cast<const uint8_t*>(buffer), len);
     return ESP_OK;
 }
@@ -88,6 +89,7 @@ void onPpp(void*, esp_event_base_t, int32_t id, void* data) {
     if (id > NETIF_PPP_ERRORNONE && id < NETIF_PP_PHASE_OFFSET) {
         Serial.printf("[lte] PPP ended (status %ld)\n", long(id));
         ip = 0;
+        closingNow = false;
         st = (id == NETIF_PPP_ERRORUSER) ? State::Down : State::Failed;
     }
 }
@@ -113,20 +115,27 @@ bool init() {
 void start(Writer toModem) {
     if (!netif) return;
     writer = std::move(toModem);
+    closingNow = false;
     st = State::Starting;
     esp_netif_action_start(netif, nullptr, 0, nullptr);
 }
 
 void input(const uint8_t* data, size_t len) {
-    if (netif && st.load() != State::Down) esp_netif_receive(netif, const_cast<uint8_t*>(data), len, nullptr);
+    if (netif && (st.load() != State::Down || closingNow.load())) esp_netif_receive(netif, const_cast<uint8_t*>(data), len, nullptr);
 }
 
 void stop() {
-    if (!netif || st.load() == State::Down) return;
+    const State was = st.load();
+    if (!netif || was == State::Down) return;
+    // A session that already failed has nothing to exchange; a live one sends LCP Terminate and waits for the answer.
+    closingNow = was != State::Failed;
     esp_netif_action_stop(netif, nullptr, 0, nullptr);
     st = State::Down;
     ip = 0;
 }
+
+bool closing() { return closingNow.load(); }
+void closeDone() { closingNow = false; }
 
 void setModemDns(uint32_t primary, uint32_t secondary) {
     modemDns[0] = primary;

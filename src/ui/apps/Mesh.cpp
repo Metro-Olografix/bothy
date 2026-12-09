@@ -15,7 +15,7 @@ namespace {
 
 using namespace bothy::model;
 
-enum PageKind { kOverview, kHeard, kNode };
+enum PageKind { kOverview, kHeard, kNode, kLinks };
 
 class Mesh final : public PagedApp {
 public:
@@ -40,6 +40,7 @@ protected:
             case kOverview: buildOverview(pg); break;
             case kHeard: buildHeard(pg); break;
             case kNode: buildNode(pg); break;
+            case kLinks: buildLinks(pg); break;
         }
     }
 
@@ -53,12 +54,32 @@ private:
         });
         body_ = w::scrollBody(pg);
 
-        w::section(body_, "This node");
+        // One screen, no scrolling (owner, 2026-12-09): the live state of each interface is one page down.
         w::row(body_, m.settings.display_name, "LXMF " + m.mesh.identity_hash, "", {});
         w::row(body_, "Last announce", "", text::ago(m.mesh.last_announce, now), {});
+        const Settings& set = m.settings;
+        const char* lora = !m.status.lora_ok ? "down" : m.loraTransmits() ? "RX/TX" : "RX only";
+        const std::string hub = set.hub_host.empty() ? "no hub"
+                                : m.status.hub_up ? (m.status.uplink == Uplink::Wifi ? "hub via Wi-Fi" : "hub via LTE")
+                                                  : "hub waiting";
+        w::row(body_, "Interfaces", std::string("LoRa ") + lora + " · " + hub, LV_SYMBOL_RIGHT, [this] { push(kLinks); });
+        if (!m.settings.propagation) {
+            w::row(body_, "Propagation node", "off (Settings > Reticulum)", "", {});
+        } else {
+            std::string sub = "last sync " + text::ago(m.mesh.last_sync, now);
+            if (!m.mesh.sync_state.empty()) sub += " · " + m.mesh.sync_state;
+            w::row(body_, m.mesh.propagation_node.empty() ? "No propagation node yet" : m.mesh.propagation_node, sub,
+                   "Sync", [] { shell::sync(); });
+        }
+        w::row(body_, "Heard nodes", "", std::to_string(m.mesh.announces.size()), [this] { push(kHeard); });
+        w::row(body_, "Known paths", "", std::to_string(m.mesh.paths), {});
+    }
 
-        // Live state only; the configuration is in Settings > Interfaces.
-        w::section(body_, "Interfaces");
+    // Live state only; the configuration is in Settings > Interfaces.
+    void buildLinks(lv_obj_t* pg) {
+        Model& m = shell::model();
+        w::header(pg, "Interfaces");
+        body_ = w::scrollBody(pg);
         const char* lora = !m.status.lora_ok ? "down" : m.loraTransmits() ? "RX/TX" : "RX only";
         w::row(body_, "LoRa", m.mesh.lora_summary, lora, {});
         const Settings& set = m.settings;
@@ -78,20 +99,6 @@ private:
                           : m.status.hub_up ? (m.status.uplink == Uplink::Wifi ? "via Wi-Fi" : "via LTE")
                                             : "waiting";
         w::row(body_, "Hub", set.hub_host.empty() ? "Settings > Interfaces" : set.hub_host, hub, {});
-
-        w::section(body_, "Propagation node");
-        if (!m.settings.propagation) {
-            w::row(body_, "off", "Settings > Reticulum", "", {});
-        } else {
-            std::string sub = "last sync " + text::ago(m.mesh.last_sync, now);
-            if (!m.mesh.sync_state.empty()) sub += " · " + m.mesh.sync_state;
-            w::row(body_, m.mesh.propagation_node.empty() ? "none heard yet" : m.mesh.propagation_node, sub, "Sync",
-                   [] { shell::sync(); });
-        }
-
-        w::section(body_, "Network");
-        w::row(body_, "Heard nodes", "", std::to_string(m.mesh.announces.size()), [this] { push(kHeard); });
-        w::row(body_, "Known paths", "", std::to_string(m.mesh.paths), {});
     }
 
     void buildHeard(lv_obj_t* pg) {

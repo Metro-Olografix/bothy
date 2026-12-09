@@ -332,7 +332,7 @@ void networkPoll() {
     if (backend->pollRadioBeforeBlockingWork()) pollScheduledAnnounces();
     if (announceRequested && backend->pollRadioBeforeBlockingWork()) {
         announceRequested = false;
-        announceWithName();
+        announceWithName();  // a deferred one (storage busy) is retried by ProtocolRuntime::loop after 1 s
     }
     if (announceManager && backend->pollRadioBeforeBlockingWork()) announceManager->loop();
 
@@ -379,6 +379,7 @@ void installHooks() {
 }  // namespace
 
 bool begin() {
+    const uint32_t beginAt = millis();
     initializeSharedSPIBus();
     setenv("TZ", "CET-1CEST,M3.5.0,M10.5.0/3", 1);  // until the settings are loaded (posixTz())
     tzset();
@@ -465,8 +466,9 @@ bool begin() {
     serviceRunner.start();
     serviceClient.action(handheld::Operation::HomeReady);  // starts the boot announces (3, delayed)
     started = true;
-    Serial.printf("[mesh] up: radio %s, sd %s, %u KB PSRAM free\n", radioOnline ? "online" : "OFFLINE",
-                  sdStore.isReady() ? "yes" : "no", unsigned(ESP.getFreePsram() / 1024));
+    Serial.printf("[mesh] up in %lu ms: radio %s, sd %s, %u KB PSRAM free\n", (unsigned long)(millis() - beginAt),
+                  radioOnline ? "online" : "OFFLINE", sdStore.isReady() ? "yes" : "no",
+                  unsigned(ESP.getFreePsram() / 1024));
     return true;
 }
 
@@ -490,6 +492,7 @@ void setNetSettings(const NetSettings& ns) {
     netPending = true;
 }
 
+const char* posixTimezone() { return posixTz(); }
 bool hubConfigured() { return hubSet; }
 void setUplinkUp(bool up) { uplinkUp = up; }
 void reconnectHub() { hubReconnect = true; }

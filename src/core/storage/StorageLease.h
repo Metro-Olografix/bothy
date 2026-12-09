@@ -44,7 +44,16 @@ public:
     // Initialize on the setup owner, before constructing any storage worker.
     static bool initialize() {
         handheld::assertDeviceOwner();
-        if (!_mutex) _mutex = xSemaphoreCreateRecursiveMutex();
+        // BOTHY: a binary semaphore with its own owner/recursion tracking, not a FreeRTOS mutex. The worker holds
+        // this lease for a whole job (a pending scan is ~10 s), and FreeRTOS only drops an inherited priority once a
+        // task holds no mutex at all: when the Wi-Fi task (priority 23) waited a moment for the flash lock under it,
+        // the worker kept priority 23 until the job ended, the UI loop and the idle task on its core starved and the
+        // task watchdog fired on most boots (measured 2026-12-09). Nobody ever blocks on the lease except the worker
+        // itself (owners only try), so priority inheritance on it protected nothing.
+        if (!_mutex) {
+            _mutex = xSemaphoreCreateBinary();
+            if (_mutex) xSemaphoreGive(_mutex);
+        }
         return _mutex != nullptr;
     }
     bool tryAcquire() {
@@ -52,11 +61,11 @@ public:
         if (_held) return true;
         const bool worker=isWorker();
         do {
-            if (!_mutex || xSemaphoreTakeRecursive(_mutex, worker ? portMAX_DELAY : 0) != pdTRUE) return false;
+            if (!take(worker ? portMAX_DELAY : 0)) return false;
             if (_depth || CaptureQuiet::enter()) {
                 ++_depth;_held=true;return true;
             }
-            xSemaphoreGiveRecursive(_mutex);
+            give();
             // Accepted executor jobs retain their queue credits while capture
             // runs. Owner calls defer normally; nested in-flight work can finish.
             if (worker) vTaskDelay(1);
@@ -67,12 +76,27 @@ public:
     void release() {
         if (_held) {
             if (!--_depth) CaptureQuiet::leave();
-            xSemaphoreGiveRecursive(_mutex); _held = false;
+            give(); _held = false;
         }
     }
 private:
+    // Recursive take/give on the binary semaphore: only the holder can see itself as owner.
+    static bool take(TickType_t timeout) {
+        const TaskHandle_t me = xTaskGetCurrentTaskHandle();
+        if (_owner.load(std::memory_order_acquire) == me) { ++_recursion; return true; }
+        if (!_mutex || xSemaphoreTake(_mutex, timeout) != pdTRUE) return false;
+        _owner.store(me, std::memory_order_release); _recursion = 1;
+        return true;
+    }
+    static void give() {
+        if (--_recursion) return;
+        _owner.store(nullptr, std::memory_order_release);
+        xSemaphoreGive(_mutex);
+    }
     inline static SemaphoreHandle_t _mutex = nullptr;
-    inline static unsigned _depth = 0; // Protected by the recursive mutex.
+    inline static std::atomic<TaskHandle_t> _owner{nullptr};
+    inline static unsigned _recursion = 0; // Protected by the lease.
+    inline static unsigned _depth = 0; // Protected by the lease.
     bool _held = false;
 };
 

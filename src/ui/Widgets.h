@@ -34,6 +34,8 @@ inline void onClick(lv_obj_t* obj, Fn fn) { on(obj, LV_EVENT_CLICKED, std::move(
 lv_obj_t* page(lv_obj_t* parent);
 // Title row with a back arrow (shell::back) and an optional action on the right ("+", "Sync").
 lv_obj_t* header(lv_obj_t* parent, const std::string& title, const char* action = nullptr, Fn on_action = {});
+// Add the action button to a header made without one. False if it already has an action.
+bool headerAction(lv_obj_t* header, const char* action, Fn on_action);
 // Scrollable column that takes the remaining height of a page().
 lv_obj_t* scrollBody(lv_obj_t* parent);
 // Horizontal row of buttons, full width.

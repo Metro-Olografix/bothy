@@ -103,7 +103,8 @@ Modem::Command Modem::make(Cmd k) const {
 }
 
 bool Modem::push(Command c, bool front) {
-    if (state_ == ModemState::Off || state_ == ModemState::Error) return false;  // nothing to talk to
+    // Nothing to talk to. A SIM error leaves a modem that answers: the 112 call goes through it (dial()).
+    if (state_ == ModemState::Off || (state_ == ModemState::Error && !simError())) return false;
     if (queue_.size() >= cfg_.queue_capacity) {
         warn(Warning::QueueFull, static_cast<int32_t>(c.kind));
         return false;
@@ -200,6 +201,8 @@ void Modem::start() {
     sim_failure_retries_ = 0;
     cpin_retry_ = false;
     powering_off_ = false;
+    nosim_before_call_ = false;
+    error_before_call_ = ErrorReason::None;
     csclk_ok_ = false;
     clvl_known_ = false;
     cpms_known_ = false;
@@ -274,7 +277,19 @@ void Modem::fail(ErrorReason e) {
     queue_.clear();
     if (call_.audio) callAudio(false);
     call_ = Call{};
+    nosim_before_call_ = false;
+    error_before_call_ = ErrorReason::None;
     setState(ModemState::Error, e);
+}
+
+bool Modem::simError() const {
+    return state_ == ModemState::Error && (error_ == ErrorReason::SimPinRequired ||
+                                           error_ == ErrorReason::SimPukRequired || error_ == ErrorReason::SimFailure);
+}
+
+bool Modem::recoverable() const {
+    return state_ == ModemState::Error && (error_ == ErrorReason::BootTimeout || error_ == ErrorReason::InitFailed ||
+                                           error_ == ErrorReason::Unresponsive);
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -302,6 +317,13 @@ bool Modem::due(uint32_t at) const { return static_cast<int32_t>(now_ - at) >= 0
 
 void Modem::tick() {
     now_ = d_.clock.nowMs();
+
+    // A modem that hung or never booted: power-cycle it and try again (backoff in setState()).
+    if (recoverable() && due(error_retry_at_)) {
+        log("retry after error");
+        restart();
+        return;
+    }
 
     // Power sequence (docs/02, LilyGO factory firmware).
     switch (boot_) {
@@ -460,7 +482,11 @@ void Modem::maybeSleep() {
 uint32_t Modem::msUntilNextWork() {
     now_ = d_.clock.nowMs();
     if (state_ == ModemState::Off && boot_ != BootPhase::RestartWait) return UINT32_MAX;
-    if (state_ == ModemState::Error) return UINT32_MAX;
+    if (state_ == ModemState::Error) {
+        if (!recoverable()) return UINT32_MAX;
+        const int32_t d = static_cast<int32_t>(error_retry_at_ - now_);
+        return d <= 0 ? 0 : static_cast<uint32_t>(d);
+    }
     uint32_t best = UINT32_MAX;
     const auto until = [&](uint32_t at) {
         const int32_t d = static_cast<int32_t>(at - now_);
@@ -1061,6 +1087,7 @@ void Modem::acknowledgeSimChange() {
 void Modem::initDone() {
     if (state_ != ModemState::Booting) return;
     boot_ = BootPhase::None;
+    error_backoff_ms_ = 0;  // the modem is up: the next error starts from the short retry again
     setState(ModemState::Registering);
     next_reg_poll_ = now_;
     log("init done");
@@ -1250,7 +1277,11 @@ void Modem::endCall(CallEndReason why, int32_t seconds) {
                             c.kind == Cmd::Answer || c.kind == Cmd::Hangup;
                  }),
                  queue_.end());
-    if (nosim_before_call_) {  // an emergency call without a SIM: back to polling for one
+    if (error_before_call_ != ErrorReason::None) {  // an emergency call from a SIM error state: back to it
+        const ErrorReason was = error_before_call_;
+        error_before_call_ = ErrorReason::None;
+        setState(ModemState::Error, was);
+    } else if (nosim_before_call_) {  // an emergency call without a SIM: back to polling for one
         nosim_before_call_ = false;
         setState(ModemState::NoSim);
         next_nosim_poll_ = now_ + cfg_.nosim_poll_ms;
@@ -1267,16 +1298,19 @@ bool Modem::dial(std::string_view number) {
     now_ = d_.clock.nowMs();
     std::string n;
     if (!validateDialNumber(number, n)) return false;  // docs/13 §9: no ';' or CR can reach the ATD line
-    // 112 also goes out unregistered or without a SIM (limited service; whether the network accepts a call without
-    // a SIM is the network's decision). Everything else needs a registered, idle modem.
+    // 112 also goes out unregistered, without a SIM or with a SIM that is locked or failed (limited service; whether
+    // the network accepts a call without a usable SIM is the network's decision). Everything else needs a
+    // registered, idle modem.
     const bool emergency = isEmergencyNumber(n);
     if (state_ != ModemState::Idle &&
-        !(emergency && (state_ == ModemState::Registering || state_ == ModemState::NoSim)))
+        !(emergency && (state_ == ModemState::Registering || state_ == ModemState::NoSim || simError())))
         return false;
     nosim_before_call_ = state_ == ModemState::NoSim;
+    const ErrorReason from_error = simError() ? error_ : ErrorReason::None;
     Command c = make(Cmd::Dial);
     c.text = "ATD" + n + ";";  // §2.2.1: ';' = voice call
     if (!push(c)) return false;
+    error_before_call_ = from_error;
     call_ = Call{};
     call_.number = n;
     call_.since = now_;
@@ -1445,6 +1479,11 @@ void Modem::setState(ModemState s, ErrorReason err) {
     if (s == state_ && err == error_) return;
     state_ = s;
     error_ = err;
+    if (recoverable()) {
+        error_backoff_ms_ = error_backoff_ms_ ? std::min(error_backoff_ms_ * 2, cfg_.error_retry_max_ms)
+                                              : cfg_.error_retry_ms;
+        error_retry_at_ = now_ + error_backoff_ms_;
+    }
     ModemEvent e;
     e.type = ModemEvent::Type::State;
     e.state = s;

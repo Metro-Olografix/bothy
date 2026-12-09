@@ -681,6 +681,72 @@ TEST(emergency_112_dials_without_a_sim_and_returns_to_no_sim) {  // D24
     CHECK(r.m->state() == ModemState::NoSim);
 }
 
+TEST(emergency_112_dials_from_a_sim_error_and_returns_to_it) {  // review 2026-12-09
+    Rig r;
+    r.resp["AT+CPIN?"] = L("+CPIN: SIM PIN") + L("OK");
+    r.m->start();
+    r.step(5000);
+    CHECK(r.m->state() == ModemState::Error);
+    CHECK(!r.m->dial("3331234567"));
+    const size_t mark = r.uart.cmds.size();
+    CHECK(r.m->dial("112"));
+    CHECK(r.m->state() == ModemState::Outgoing);
+    r.step(300);
+    CHECK_EQ(r.cmdsFrom(mark).front(), std::string("ATD112;"));
+    CHECK(r.m->hangUp());
+    r.step(300);
+    CHECK(r.m->state() == ModemState::Error);
+    CHECK(r.m->error() == ErrorReason::SimPinRequired);
+    CHECK(r.m->msUntilNextWork() == UINT32_MAX);  // a SIM error is not retried
+    CHECK(noForbidden(r));                        // and still no PIN entry
+}
+
+TEST(no_112_from_an_error_without_a_modem) {
+    Rig r;
+    r.powered = false;
+    r.m->start();
+    r.step(31000, 50);
+    CHECK(r.m->error() == ErrorReason::BootTimeout);
+    CHECK(!r.m->dial("112"));
+}
+
+TEST(unresponsive_modem_is_power_cycled_and_comes_back) {  // review 2026-12-09
+    Rig r;
+    CHECK(r.bootToIdle());
+    r.hook = [](const std::string&) -> std::optional<std::string> { return std::string(); };  // silent
+    CHECK(r.m->setVolume(1));
+    CHECK(r.m->setVolume(2));
+    CHECK(r.m->setVolume(3));
+    for (int i = 0; i < 600 && r.m->state() != ModemState::Error; ++i) r.step(50, 50);
+    CHECK(r.m->error() == ErrorReason::Unresponsive);
+    const uint32_t wait = r.m->msUntilNextWork();
+    CHECK(wait > 0 && wait <= r.cfg.error_retry_ms);
+    r.hook = nullptr;  // the power cycle cures it
+    r.step(r.cfg.error_retry_ms + r.cfg.restart_off_ms + 200, 50);
+    CHECK(r.tr.find("RAIL OFF") >= 0);
+    for (int i = 0; i < 200 && r.m->state() != ModemState::Idle; ++i) r.step(100);
+    CHECK(r.m->state() == ModemState::Idle);
+}
+
+TEST(boot_timeout_retries_back_off) {
+    Rig r;
+    r.powered = false;
+    r.m->start();
+    r.step(31000, 50);
+    CHECK(r.m->error() == ErrorReason::BootTimeout);
+    const uint32_t first = r.m->msUntilNextWork();
+    CHECK(first <= r.cfg.error_retry_ms);
+    // Second failure: the wait doubles.
+    r.step(r.cfg.error_retry_ms + r.cfg.restart_off_ms + r.cfg.boot_timeout_ms + 2000, 50);
+    CHECK(r.m->error() == ErrorReason::BootTimeout);
+    const uint32_t second = r.m->msUntilNextWork();
+    CHECK(second > r.cfg.error_retry_ms && second <= 2 * r.cfg.error_retry_ms);
+    // powerOff() ends the retries.
+    r.m->powerOff();
+    CHECK(r.m->state() == ModemState::Off);
+    CHECK(r.m->msUntilNextWork() == UINT32_MAX);
+}
+
 TEST(cmux_is_entered_right_after_the_base_init_when_configured) {  // D24
     ModemConfig c;
     c.cmux = true;

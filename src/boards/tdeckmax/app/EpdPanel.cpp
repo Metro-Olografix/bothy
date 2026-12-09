@@ -82,8 +82,7 @@ void EpdPanel::setFrame(const uint8_t* ink, uint32_t now_ms) {
 }
 
 void EpdPanel::tick(uint32_t now_ms) {
-    const bool busy = int32_t(busy_until_ - now_ms) > 0;
-    const epd::RefreshRequest r = policy_.poll(now_ms, busy);
+    const epd::RefreshRequest r = policy_.poll(now_ms, busy(now_ms));
     if (r.kind != epd::RefreshKind::None) start(r, now_ms);
 }
 
@@ -93,6 +92,7 @@ void EpdPanel::start(const epd::RefreshRequest& r, uint32_t now_ms) {
     const int16_t x1 = full ? w_ - 1 : r.area.x2, y1 = full ? h_ - 1 : r.area.y2;
     if (!ready_) {  // no panel: keep the policy honest with the budgets
         busy_until_ = now_ms + (full ? kFullMs : kPartialMs);
+        busy_timed_ = true;
         return;
     }
     for (int16_t y = y0; y <= y1; ++y)
@@ -104,7 +104,7 @@ void EpdPanel::start(const epd::RefreshRequest& r, uint32_t now_ms) {
     else epd.displayWindow(x0, y0, uint16_t(x1 - x0 + 1), uint16_t(y1 - y0 + 1));
     epd.powerOff();  // panel off between refreshes (docs/03); the image stays
     busLock.reset();
-    busy_until_ = 0;  // GxEPD2 returned after BUSY dropped
+    busy_timed_ = false;  // GxEPD2 returned after BUSY dropped
     Serial.printf("[epd] %s refresh %dx%d at (%d,%d) in %lu ms (budget %lu) [total %lu partial, %lu full]\n",
                   full ? "full" : "partial", x1 - x0 + 1, y1 - y0 + 1, x0, y0, (unsigned long)(millis() - t0),
                   (unsigned long)(full ? kFullMs : kPartialMs), (unsigned long)policy_.partialCount(),

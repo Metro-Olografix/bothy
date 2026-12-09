@@ -27,7 +27,7 @@ public:
     void typing(bool word_end, uint32_t now_ms) { policy_.typing(now_ms, word_end); }
     void tick(uint32_t now_ms);
     // Nothing left to draw and no refresh running (the screen shows the last frame).
-    bool idle(uint32_t now_ms) const { return !policy_.pending() && int32_t(busy_until_ - now_ms) <= 0; }
+    bool idle(uint32_t now_ms) const { return !policy_.pending() && !busy(now_ms); }
 
     const epd::EpdRefreshPolicy& policy() const { return policy_; }
     // Called every few ms while a refresh waits on BUSY (0.7-1.5 s with the UI loop blocked). main.cpp uses it to
@@ -36,11 +36,15 @@ public:
 
 private:
     void start(const epd::RefreshRequest& r, uint32_t now_ms);
+    // Only the no-panel path times a refresh. A plain deadline of 0 for "not busy" read as busy for good once
+    // millis() passed 2^31 (24.9 days of uptime): the screen froze (review 2026-12-09).
+    bool busy(uint32_t now_ms) const { return busy_timed_ && int32_t(busy_until_ - now_ms) > 0; }
 
     int16_t w_, h_;
     std::vector<uint8_t> frame_;
     epd::EpdRefreshPolicy policy_;
     uint32_t busy_until_ = 0;
+    bool busy_timed_ = false;
     bool have_frame_ = false;
     bool ready_ = false;
 };

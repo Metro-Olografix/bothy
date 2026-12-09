@@ -20,7 +20,8 @@ enum class ModemState : uint8_t {
     Outgoing,     // we dialled, the other side has not answered yet
     Active,       // call connected
     NoSim,        // no SIM in the tray (polled; the tray is shared with the microSD)
-    Error,        // see ErrorReason; restart() to try again
+    Error,        // see ErrorReason. Boot, init and "unresponsive" errors are retried by the core with a backoff;
+                  // SIM errors stay until the SIM changes or the modem is restarted (112 still goes out)
 };
 
 enum class ErrorReason : uint8_t {
@@ -62,6 +63,8 @@ enum class Warning : uint8_t {
     RiStorm,              // RI pulses above the configured rate: the firmware may mask the RI wake for a while
     CbmUndecodable,       // a +CBM page failed validation (value = CbError, value2 = <length>); dropped
     CmuxRefused,          // AT+CMUX=0 failed: no LTE data link this boot (D24); AT keeps working on the raw UART
+    DialRefused,          // dial() returned false (wrong state, bad number, queue full): raised by the firmware's modem
+                          // task so the UI can say so; value = 1 for an emergency number
 };
 
 struct ModemEvent {

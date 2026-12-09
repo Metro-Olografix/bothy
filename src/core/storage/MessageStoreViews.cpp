@@ -9,6 +9,7 @@ bool MessageStore::loadStartupMetadata() {
     handheld::assertDeviceOwner();
     StorageLease lease;
     if (!lease.held()) return false;
+    MessageTransactions::ReadScope names;  // BOTHY: one directory listing per conversation instead of a lookup per name
     _startupRecentMessageIds.clear();
     int unread = 0; uint32_t total = 0;
     char after[33] = {}, peer[33]; MessageTransactions::RecentIds recent;

@@ -6,6 +6,7 @@
 #include "MessageRecord.h"
 #include "StorageLease.h"
 #include "ConversationView.h"
+#include <cerrno>
 #include <vector>
 #include <string>
 #include <utility>
@@ -29,8 +30,11 @@ public:
         uint8_t medium = 0;
         bool opened = false, includeDeleted = false, audioOnly = false, flashOnly = false;
         Error error = Error::None;
+        // BOTHY: in read-only operations the flash directory is listed once (FlashStore::listNames) instead of
+        // opening every entry with openNextFile (a stat and an fopen each, ~60 ms per entry on LittleFS).
+        std::vector<char> listing; size_t listingAt = 0; bool listed = false, listingRefused = false;
     };
-    // Caller holds an explicit filesystem lease. No retained filename vector.
+    // Caller holds an explicit filesystem lease.
     void beginRecords(Cursor&, const uint8_t peer[16], MessageDocument* scratch = nullptr);
     bool nextRecord(Cursor&, RecordKey&);
     bool nextPeer(Cursor&, char peerHex[33]); // unordered unique peers, one pass per root
@@ -58,18 +62,56 @@ private:
     Summary* findSummary(const uint8_t peer[16]);
     void rememberSummary(const ConversationView&, const ConversationSelector&, uint32_t revision);
     void checkSummaryMedia();
+    // BOTHY (2026-12-09): the names in one flash directory, valid for one FlashStore::generation(). A lookup on
+    // LittleFS costs 15-45 ms and one message load made about ten of them, nearly all for names that do not exist
+    // (.deleted markers, tombstones, .bak copies): 260 ms per message, 14 s for the boot scan of 69 records. A name
+    // the listing does not hold is answered from here; a name it holds still goes to the filesystem, so a stale
+    // "present" cannot hurt, and a stale "absent" cannot happen while the generation stands. Used only inside
+    // read-only operations (execute()): a mutation would drop the listing at every step.
+    struct NameCache {
+        bool valid = false, present = false;
+        uint32_t generation = 0;
+        char dir[96] = {};
+        std::vector<char> names;
+        int lookup(FlashStore& flash, const char* path);  // 1 listed, 0 certainly absent, -1 unknown
+    };
     struct Medium {
         FlashStore* flash = nullptr;
         SDStore* sd = nullptr;
+        NameCache* names = nullptr;
         bool isReady() const { return flash ? flash->isReady() : sd && sd->isReady(); }
-        bool exists(const char* path) { return flash ? flash->exists(path) : sd && sd->exists(path); }
+        bool exists(const char* path) {
+            if (flash && names && names->lookup(*flash, path) == 0) return false;
+            return flash ? flash->exists(path) : sd && sd->exists(path);
+        }
         bool remove(const char* path) { return flash ? flash->remove(path) : sd && sd->remove(path); }
         bool rename(const char* from, const char* to) { return flash ? flash->rename(from, to) : sd && sd->rename(from, to); }
         bool ensureDir(const char* path) { return flash ? flash->ensureDir(path) : sd && sd->ensureDir(path); }
-        File open(const char* path, const char* mode = "r") { return flash ? flash->openFile(path, mode) : sd ? sd->openFile(path, mode) : File(); }
+        File open(const char* path, const char* mode = "r") {
+            if (flash && names && mode[0] == 'r' && !mode[1] && names->lookup(*flash, path) == 0) { errno = ENOENT; return File(); }
+            return flash ? flash->openFile(path, mode) : sd ? sd->openFile(path, mode) : File();
+        }
         Error write(const char* path, const AtomicSource& source) { return flash ? flash->writeAtomic(path, source) : sd ? sd->writeAtomic(path, source) : Error::Unavailable; }
     };
-    Medium medium(unsigned index) const { return index == 0 ? Medium{_flash, nullptr} : Medium{nullptr, _external ? _sd : nullptr}; }
+    Medium medium(unsigned index) const {
+        return index == 0 ? Medium{_flash, nullptr, _namesEnabled ? &_names : nullptr} : Medium{nullptr, _external ? _sd : nullptr, nullptr};
+    }
+    // Static: this object lives in MessageStore's fixed inline buffer (static_assert in MessageStoreTransactions.cpp)
+    // and there is one flash filesystem. Both are only touched under the storage lease.
+public:
+    // For read-only passes outside execute() (the boot summary): the caller holds the storage lease.
+    struct ReadScope {
+        ReadScope() : _previous(_namesEnabled) { _namesEnabled = true; }
+        ~ReadScope() { _namesEnabled = _previous; }
+        ReadScope(const ReadScope&) = delete;
+        ReadScope& operator=(const ReadScope&) = delete;
+    private:
+        bool _previous;
+    };
+private:
+    static NameCache _names;
+    static bool _namesEnabled;  // set by execute() for the duration of a read-only operation
+    static constexpr size_t NameListingMax = 64 * 1024;
     void path(const RecordKey&, unsigned medium, char output[128], const char* suffix = "") const;
     void directory(const uint8_t peer[16], unsigned medium, char output[96]) const;
     Error openDirectory(unsigned medium, const char* path, bool required, File&);

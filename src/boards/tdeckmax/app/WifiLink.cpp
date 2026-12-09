@@ -154,8 +154,8 @@ bool startScan() {
     }
     if (st == State::Connecting) WiFi.disconnect();  // a join in progress blocks the scan
     scanning = WiFi.scanNetworks(true /* async */, false /* hidden */) == WIFI_SCAN_RUNNING;
-    if (!scanning && scanTurnedRadioOn && !allowed) {
-        radio(false);
+    if (!scanning) {
+        if (!allowed) radio(false);
         scanTurnedRadioOn = false;
     }
     return scanning;
@@ -184,7 +184,9 @@ bool scanResult(std::vector<ScanResult>& out) {
     WiFi.scanDelete();
     std::sort(out.begin(), out.end(), [](const ScanResult& a, const ScanResult& b) { return a.rssi > b.rssi; });
     Serial.printf("[wifi] scan: %d networks\n", int(out.size()));
-    if (scanTurnedRadioOn && !allowed) radio(false);
+    // Also when Wi-Fi was on at the start of the scan and was turned off while it ran: setAllowed(false) leaves the
+    // radio to the scan, so it is switched off here.
+    if (!allowed) radio(false);
     scanTurnedRadioOn = false;
     if (allowed) attemptAt = 0;  // resume joining
     return true;

@@ -42,6 +42,11 @@ struct ModemConfig {
     uint32_t probe_timeout_ms = 1000;
     uint32_t boot_timeout_ms = 30000;      // TODO(M3): measure the real boot time; not in the documents
     uint32_t restart_off_ms = 2000;        // rail off time for restart(). TODO(M3): verify
+    // A modem that did not boot, stopped answering or refused its init is power-cycled again after this long, then
+    // after twice as long each time up to the maximum: without it one hang left the device without 112 and without
+    // LTE until the owner toggled the modem by hand (review 2026-12-09). SIM errors are not retried (D14).
+    uint32_t error_retry_ms = 30000;
+    uint32_t error_retry_max_ms = 10u * 60u * 1000u;
     // Sleep (docs/02 "Sleep and wake"). The wake latency after DTR LOW is not documented: runtime-tunable.
     uint32_t dtr_wake_ms = 100;            // TODO(M4): measure; the A76XX sleep app note gives no figure
     uint32_t idle_before_sleep_ms = 2000;
@@ -113,7 +118,9 @@ public:
     void tick();
 
     // ---- requests (return false if refused: bad input, wrong state, queue full)
-    bool dial(std::string_view number);  // needs Idle; 112 is also accepted while Registering or NoSim (D24)
+    // Needs Idle; 112 is also accepted while Registering, NoSim, or in Error with a SIM reason (PIN, PUK, SIM
+    // failure: the modem is powered and answers, and an emergency call needs no usable SIM) (D24).
+    bool dial(std::string_view number);
     static bool isEmergencyNumber(std::string_view validated_number);
     bool answer();
     bool hangUp();  // also rejects a ringing call
@@ -221,6 +228,8 @@ private:
     void warn(Warning w, int32_t value = 0);
     void log(const char* msg);
     void hardOff();
+    bool simError() const;     // Error because of the SIM: the modem itself is up and answering
+    bool recoverable() const;  // Error that a power cycle may cure (retried with backoff)
     void maybeSleep();
     bool due(uint32_t at) const;
     void clockEvent(const at::DateTime& d, bool is_utc, TimeSource src);
@@ -243,6 +252,8 @@ private:
     uint8_t sim_retries_ = 0;
     uint8_t sim_failure_retries_ = 0;
     bool nosim_before_call_ = false;  // the current call is a 112 call placed without a SIM
+    ErrorReason error_before_call_ = ErrorReason::None;  // ... or placed from a SIM error state: restored afterwards
+    uint32_t error_retry_at_ = 0, error_backoff_ms_ = 0;  // automatic restart after a recoverable error
     uint32_t cpin_retry_at_ = 0;
     bool cpin_retry_ = false;
     bool powering_off_ = false;

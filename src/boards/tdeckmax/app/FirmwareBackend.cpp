@@ -18,6 +18,7 @@
 #include "config/AnnounceInterval.h"
 #include "config/BoardConfig.h"
 #include "hal/ClockConfidence.h"
+#include "hal/NetworkTime.h"
 #include "hal/FuelGauge.h"
 #include "hal/Haptics.h"
 #include "reticulum/LXMFStatus.h"
@@ -82,11 +83,32 @@ model::Delivery delivery(uint8_t status) {
     return failedStatus(status) ? model::Delivery::Failed : model::Delivery::Sent;
 }
 
-std::string nodeName(handheld::ServiceClient& c, const std::string& hex) {
-    std::string n = c.nodes.lookupName(hex);
-    return n.empty() ? text::shortHash(hex) : text::sanitizeUntrusted(n, 64);
-}
 }  // namespace
+
+std::string FirmwareBackend::nameFor(const std::string& hex) {
+    auto& c = mesh::client();
+    std::string n = c.nodes.lookupName(hex);
+    if (!n.empty()) {
+        n = text::sanitizeUntrusted(n, 64);
+        peer_names_[hex] = n;
+        return n;
+    }
+    const auto known = peer_names_.find(hex);
+    if (known != peer_names_.end()) return known->second;
+    if (hex.size() == 32 && names_asked_.insert(hex).second) {
+        const uint32_t id = c.requestPeerName(hex, [this, hex](const handheld::Result& r, const char* text) {
+            if (r.outcome != handheld::Outcome::Ok) {
+                names_asked_.erase(hex);  // asked again at the next list update
+                return;
+            }
+            if (!text || !r.length) return;  // the core has no name for this peer yet
+            peer_names_[hex] = text::sanitizeUntrusted(std::string(text, r.length), 64);
+            names_changed_ = true;
+        });
+        if (!id) names_asked_.erase(hex);  // service busy
+    }
+    return text::shortHash(hex);
+}
 
 model::Conversation* FirmwareBackend::find(uint32_t conv) { return model_ ? model_->conversation(conv) : nullptr; }
 
@@ -129,7 +151,7 @@ void FirmwareBackend::pollMesh(model::Model& m, std::vector<ui::Change>& out) {
         if (st.propagation.status == SyncStatus::Complete) m.mesh.last_sync = now();
         bool any = false;
         for (uint8_t b : st.propagation.node) any |= b != 0;
-        if (any) m.mesh.propagation_node = nodeName(c, peerHex(st.propagation.node));
+        if (any) m.mesh.propagation_node = nameFor(peerHex(st.propagation.node));
         mesh_changed = true;
     }
     if (c.nodes.revision() != node_revision_) {
@@ -170,9 +192,17 @@ void FirmwareBackend::pollMesh(model::Model& m, std::vector<ui::Change>& out) {
             }
         }
         if (contacts_changed) out.push_back({ui::Change::Settings});
-        // Names may have arrived for conversations that showed a short hash.
-        for (auto& conv : m.conversations)
-            if (conv.kind == model::Kind::Lxmf) conv.title = nodeName(c, conv.address);
+        names_changed_ = true;
+    }
+    // Names may have arrived (a node was heard, or the core answered with a saved name) for conversations that
+    // showed a short hash. A title is never replaced by a hash again.
+    if (names_changed_) {
+        names_changed_ = false;
+        for (auto& conv : m.conversations) {
+            if (conv.kind != model::Kind::Lxmf) continue;
+            const std::string name = nameFor(conv.address);
+            if (name != text::shortHash(conv.address)) conv.title = name;
+        }
         out.push_back({ui::Change::Conversations});
     }
     if (mesh_changed) out.push_back({ui::Change::Mesh});
@@ -191,7 +221,7 @@ void FirmwareBackend::pollConversationList(model::Model& m, std::vector<ui::Chan
         const auto* row = w.row(i);
         if (!row) continue;
         const std::string hex = peerHex(row->peer);
-        auto& conv = lxmfConversation(hex, nodeName(c, hex));
+        auto& conv = lxmfConversation(hex, nameFor(hex));
         conv.unread = uint16_t(row->unreadCount);
         // Conversations without an open history window show their latest message as a one-line preview.
         if (conv.id != open_conv_ && row->previewLength) {
@@ -309,7 +339,7 @@ void FirmwareBackend::pollPhone(model::Model& m, std::vector<ui::Change>& out) {
                 break;
             case T::NetworkTime:
                 if (e.utc > 0) {
-                    clock_offset_s_ = e.utc - int64_t(millis() / 1000);
+                    clock_offset_s_ = e.utc - esp_timer_get_time() / 1000000;  // 64-bit: millis() wraps at 49.7 days
                     clock_set_ = true;
                 }
                 break;
@@ -407,7 +437,13 @@ void FirmwareBackend::pollPhone(model::Model& m, std::vector<ui::Change>& out) {
             case T::SimChecked:
                 if (e.sim_changed) Serial.println("[modem] SIM changed since last boot (docs/13 §9)");
                 break;
-            default: break;  // ModemInfo, Warning, SmsStoreFailed, CellBroadcastConfig: logged by the task
+            case T::Warning:
+                if (e.warning == modem::Warning::DialRefused)
+                    ui::shell::toast(e.value ? LV_SYMBOL_CALL " 112 was not dialled" : LV_SYMBOL_CALL " Cannot call",
+                                     e.value ? "The modem is not ready or is busy. Try again."
+                                             : "The modem is not ready or is busy.");
+                break;
+            default: break;  // ModemInfo, SmsStoreFailed, CellBroadcastConfig: logged by the task
         }
     }
 }
@@ -643,6 +679,19 @@ void FirmwareBackend::pollData(model::Model& m, uint32_t now_ms, std::vector<ui:
         useUplink(reinterpret_cast<esp_netif_t*>(datalink::pppNetif()), dns);
     }
     const auto active = model::Uplink(uint8_t(link.active));
+    // D30: the clock over IP. Without a SIM (no network time from the modem) and without a GNSS fix indoors the
+    // clock stayed empty on Wi-Fi. SNTP starts with the first uplink and then keeps itself in step (hourly, only
+    // while a link is up); a GNSS fix still sets the clock too.
+    if (!ntp_started_ && link.active != net::Uplink::None) {
+        ntp_started_ = true;
+        handheld::configureNetworkTime(mesh::posixTimezone());
+        Serial.println("[time] SNTP started (pool.ntp.org, time.nist.gov)");
+    }
+    static bool clockLogged = false;
+    if (!clockLogged && handheld::ClockConfidence::synchronized()) {
+        clockLogged = true;
+        Serial.printf("[time] clock set (%s)\n", ntp_started_ ? "SNTP or GNSS" : "GNSS");
+    }
     bool changed = false;
     if (active != m.status.uplink) {
         Serial.printf("[net] uplink %s\n", active == model::Uplink::Wifi ? "Wi-Fi" : active == model::Uplink::Lte ? "LTE" : "none");
@@ -711,7 +760,7 @@ void FirmwareBackend::poll(model::Model& m, uint32_t now_ms, std::vector<ui::Cha
 // D17: GNSS time once it set the system clock (GPSManager, ClockConfidence), else network time from the modem.
 int64_t FirmwareBackend::now() {
     if (handheld::ClockConfidence::synchronized()) return int64_t(time(nullptr));
-    return clock_set_ ? clock_offset_s_ + int64_t(millis() / 1000) : 0;
+    return clock_set_ ? clock_offset_s_ + esp_timer_get_time() / 1000000 : 0;
 }
 
 // No real lock until phase C (D13): the screen PIN only exists so the UI flow can be exercised.
@@ -735,7 +784,7 @@ uint32_t FirmwareBackend::openConversation(model::Kind kind, const std::string& 
     std::string hex;
     for (char ch : address)
         if (isxdigit(uint8_t(ch))) hex += char(tolower(uint8_t(ch)));
-    auto& conv = lxmfConversation(hex, title.empty() ? nodeName(mesh::client(), hex) : title);
+    auto& conv = lxmfConversation(hex, title.empty() ? nameFor(hex) : title);
     if (hex.size() == 32 && open_conv_ != conv.id) {
         open_conv_ = conv.id;
         history_revision_ = UINT32_MAX;
@@ -901,6 +950,8 @@ void FirmwareBackend::loadSettings(model::Model& m) {
             if (a < model::kKeyActionCount) st.touch_keys[i] = model::KeyAction(a);
         }
         st.wifi_on = p.getBool("wifi", st.wifi_on);
+        st.modem_power = p.getBool("modem", st.modem_power);  // the kill switch survives a reboot (Telephony::begin)
+        applied_modem_power_ = st.modem_power;
         st.uplink_priority = model::UplinkPriority(p.getUChar("uplink", uint8_t(st.uplink_priority)) % 4);
         p.end();
     }
@@ -954,6 +1005,7 @@ void FirmwareBackend::saveSettings(const model::Settings& s) {
             p.putUChar(key, uint8_t(s.touch_keys[i]));
         }
         p.putBool("wifi", s.wifi_on);
+        p.putBool("modem", s.modem_power);
         p.putUChar("uplink", uint8_t(s.uplink_priority));
         p.end();
     }

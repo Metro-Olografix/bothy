@@ -7,6 +7,7 @@
 
 #include "protocol/RustEntropy.h"
 #include "storage/FlashStore.h"
+#include "storage/StorageLease.h"
 
 namespace {
 constexpr size_t IDENTITY_HASH_LEN = 16;
@@ -231,6 +232,14 @@ RustRatchetStore::AnnounceMode RustRatchetStore::prepareAnnounce(
     outWireValue = wallSecs ? wallSecs : uptimeMs / 1000;
     memset(outPub, 0, 32);
     if (!ctx) return AnnounceMode::BaseKey;
+    // BOTHY: the announce state and the ratchet ring are written before the announce is signed. While the storage
+    // worker holds the lease (a scan of the message store) those writes are refused, and the announce went out
+    // without its ratchet ("base-key") on every boot (2026-12-09). Wait for storage instead: the caller retries.
+    handheld::storage::StorageLease lease;
+    if (!lease.held()) {
+        Serial.println("[RUST] storage busy: announce deferred (keeps its ratchet)");
+        return AnnounceMode::Deferred;
+    }
     if (_flags & (static_cast<uint8_t>(PreparedKind::Ring) |
                           static_cast<uint8_t>(PreparedKind::AnnounceState))) {
         Serial.println("[RUST] rejected announce state awaits preservation; announcing base-key");

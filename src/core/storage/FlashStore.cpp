@@ -1,3 +1,6 @@
+#include <dirent.h>
+#include <atomic>
+#include <cerrno>
 #include "FlashStore.h"
 #include "storage/StorageLease.h"
 #include "storage/AtomicStream.h"
@@ -9,6 +12,10 @@
 
 // Global LittleFS mutex — prevents cross-task corruption (WriteQueue task)
 SemaphoreHandle_t FlashStore::_mutex = nullptr;
+
+// See FlashStore::generation(). Bumped by every function below that can change the set of names.
+static std::atomic<uint32_t> flashGeneration{1};
+uint32_t FlashStore::generation() const { return flashGeneration.load(std::memory_order_acquire); }
 
 SemaphoreHandle_t FlashStore::mutex() {
     handheld::storage::assertOwner();
@@ -96,6 +103,7 @@ bool ensureDirLocked(const char* path) {
         String parent = pathStr.substring(0, lastSlash);
         if (!ensureDirLocked(parent.c_str())) return false;
     }
+    ++flashGeneration;
     return LittleFS.mkdir(path) || LittleFS.exists(path);
 }
 
@@ -160,6 +168,7 @@ void recoverArtifactsInDir(const char* dirPath,
 }  // namespace
 
 bool FlashStore::begin() {
+    ++flashGeneration;
     handheld::storage::assertOwner();
     if (!handheld::storage::StorageLease::initialize()) return false;
     handheld::storage::StorageLease lease;
@@ -226,6 +235,7 @@ bool FlashStore::begin() {
 // /messages to avoid an extra full history walk at boot. MessageStore discovers
 // backup-only files and validates both media while reading history.
 void FlashStore::recoverAtomicArtifacts() {
+    ++flashGeneration;
     handheld::storage::assertOwner();
     handheld::storage::StorageLease lease;
     if (!lease.held()) return ;
@@ -245,6 +255,7 @@ void FlashStore::recoverAtomicArtifacts() {
 }
 
 void FlashStore::end() {
+    ++flashGeneration;
     handheld::storage::assertOwner();
     handheld::storage::StorageLease lease;
     if (!lease.held()) return ;
@@ -272,6 +283,7 @@ bool FlashStore::exists(const char* path) {
 }
 
 bool FlashStore::remove(const char* path) {
+    ++flashGeneration;
     handheld::storage::assertOwner();
     handheld::storage::StorageLease lease;
     if (!lease.held()) return false;
@@ -281,6 +293,7 @@ bool FlashStore::remove(const char* path) {
 }
 
 bool FlashStore::removeDir(const char* path) {
+    ++flashGeneration;
     handheld::storage::assertOwner();
     handheld::storage::StorageLease lease;
     if (!lease.held()) return false;
@@ -290,6 +303,7 @@ bool FlashStore::removeDir(const char* path) {
 }
 
 bool FlashStore::rename(const char* from, const char* to) {
+    ++flashGeneration;
     handheld::storage::assertOwner();
     handheld::storage::StorageLease lease;
     if (!lease.held()) return false;
@@ -308,6 +322,7 @@ File FlashStore::openDir(const char* path) {
 }
 
 File FlashStore::openFile(const char* path, const char* mode) {
+    if (!mode || mode[0] != 'r' || mode[1]) ++flashGeneration;  // anything but a plain read may create the file
     handheld::storage::assertOwner();
     handheld::storage::StorageLease lease;
     if (!lease.held()) return File();
@@ -333,6 +348,7 @@ handheld::storage::Error FlashStore::writeAtomic(const char* path, const handhel
 }
 
 bool FlashStore::writeDirect(const char* path, const uint8_t* data, size_t len) {
+    ++flashGeneration;
     handheld::storage::assertOwner();
     handheld::storage::StorageLease lease;
     if (!lease.held()) return false;
@@ -358,6 +374,32 @@ bool FlashStore::writeDirect(const char* path, const uint8_t* data, size_t len) 
     f.close();
     PerfTrace::write("flash", "direct", path, len, startMs, written == len);
     return written == len;
+}
+
+int FlashStore::listNames(const char* dir, std::vector<char>& out, size_t maxBytes) {
+    handheld::storage::assertOwner();
+    handheld::storage::StorageLease lease;
+    char full[160];
+    if (!lease.held() || !_ready || !dir || dir[0] != '/' ||
+        snprintf(full, sizeof(full), "%s%s", FLASH_BASE_PATH, dir) >= int(sizeof(full))) return -1;
+    FSLock lock;
+    errno = 0;
+    DIR* handle = opendir(full);
+    if (!handle) return errno == ENOENT ? 0 : -1;
+    int result = 1;
+    try {
+        for (;;) {
+            errno = 0;
+            const struct dirent* entry = readdir(handle);
+            if (!entry) { if (errno) result = -1; break; }
+            const size_t length = strlen(entry->d_name);
+            if (out.size() + length + 2 > maxBytes) { result = -1; break; }
+            out.push_back(entry->d_type == DT_DIR ? 'd' : 'f');
+            out.insert(out.end(), entry->d_name, entry->d_name + length + 1);
+        }
+    } catch (...) { result = -1; }
+    closedir(handle);
+    return result;
 }
 
 bool FlashStore::readFile(const char* path, uint8_t* buffer, size_t maxLen, size_t& bytesRead) {
@@ -465,6 +507,7 @@ FlashStore::RecordSource FlashStore::readRecord(const char* path, String& out, s
 }
 
 bool FlashStore::format() {
+    ++flashGeneration;
     handheld::storage::assertOwner();
     handheld::storage::StorageLease lease;
     if (!lease.held()) return false;
@@ -485,6 +528,7 @@ bool FlashStore::format() {
 }
 
 bool FlashStore::prepare() {
+    ++flashGeneration;
     handheld::storage::assertOwner();
     handheld::storage::StorageLease lease;
     if (!lease.held() || _ready) return false;
@@ -518,6 +562,7 @@ bool FlashStore::resetScope(bool& includesSD) {
 }
 
 bool FlashStore::prepareReset(bool includesSD, bool replaceInvalidScope) {
+    ++flashGeneration;
     handheld::storage::assertOwner();
     handheld::storage::StorageLease lease;
     if (!lease.held() || !_ready) return false;
@@ -544,6 +589,7 @@ bool FlashStore::prepareReset(bool includesSD, bool replaceInvalidScope) {
 }
 
 bool FlashStore::wipeForReset() {
+    ++flashGeneration;
     handheld::storage::assertOwner();
     handheld::storage::StorageLease lease;
     bool scope = false;
@@ -554,6 +600,7 @@ bool FlashStore::wipeForReset() {
 }
 
 bool FlashStore::completeReset() {
+    ++flashGeneration;
     handheld::storage::assertOwner();
     handheld::storage::StorageLease lease;
     bool scope = false;

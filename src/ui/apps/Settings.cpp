@@ -43,6 +43,8 @@ enum PageKind {
     kSecurity,
     kDisplay,
     kAbout,
+    kPropagation,
+    kHelp,  // the notes of the page below it (help_), when they did not fit on that page
 };
 
 const char* onOff(bool b) { return b ? "On" : "Off"; }
@@ -183,7 +185,7 @@ public:
         if (fields_[0]) return;  // never rebuild under a text field being edited
         // Only the pages that show live state follow Status/Mesh: a rebuild is an e-paper refresh.
         const bool live = k == kRoot || k == kInterfaces || k == kLora || k == kLte || k == kHub || k == kAbout ||
-                          k == kReticulum || k == kWifi || k == kWifiScan;
+                          k == kReticulum || k == kWifi || k == kWifiScan || k == kPropagation;
         if (c.what == Change::Settings || (live && (c.what == Change::Status || c.what == Change::Mesh)))
             invalidate();
     }
@@ -192,6 +194,37 @@ protected:
     void build(lv_obj_t* root, const Page& p) override {
         fields_[0] = fields_[1] = nullptr;
         lv_obj_t* pg = w::page(root);
+        notes_.clear();
+        if (p.kind == kHelp) {
+            w::header(pg, help_title_);
+            body_ = w::scrollBody(pg);
+            w::label(body_, help_, theme::kFontSmall);
+            return;
+        }
+        buildPage(pg, p);
+        fitWithoutScrolling(pg);
+    }
+
+    // The screen is 240 x 320 and scrolling e-paper is slow (owner, 2026-12-09): a page must fit. Explanations are
+    // shown in place while there is room for them; on a page that would scroll they move behind a "?" in the header.
+    void fitWithoutScrolling(lv_obj_t* pg) {
+        if (!body_ || notes_.empty()) return;
+        lv_obj_update_layout(body_);
+        if (lv_obj_get_scroll_bottom(body_) <= 0) return;
+        lv_obj_t* header = lv_obj_get_child(pg, 0);
+        lv_obj_t* title = header ? lv_obj_get_child(header, 1) : nullptr;
+        std::string text;
+        for (lv_obj_t* n : notes_) {
+            if (!text.empty()) text += "\n\n";
+            text += lv_label_get_text(n);
+        }
+        if (!w::headerAction(header, "?", [this] { push(kHelp); })) return;  // the header is taken (Save, Scan)
+        for (lv_obj_t* n : notes_) lv_obj_add_flag(n, LV_OBJ_FLAG_HIDDEN);
+        help_ = text;
+        help_title_ = title ? lv_label_get_text(title) : "Help";
+    }
+
+    void buildPage(lv_obj_t* pg, const Page& p) {
         switch (p.kind) {
             case kRoot: buildRoot(pg); break;
             case kInterfaces: buildInterfaces(pg); break;
@@ -210,6 +243,7 @@ protected:
             case kSecurity: buildSecurity(pg); break;
             case kDisplay: buildDisplay(pg); break;
             case kAbout: buildAbout(pg); break;
+            case kPropagation: buildPropagation(pg); break;
         }
     }
 
@@ -235,9 +269,12 @@ private:
         lv_obj_remove_style_all(v);
         lv_label_set_text(v, text::foldForFont(value).c_str());
     }
-    void note(lv_obj_t* body, const std::string& t) { w::label(body, t, theme::kFontSmall); }
+    void note(lv_obj_t* body, const std::string& t) { notes_.push_back(w::label(body, t, theme::kFontSmall)); }
     void link(lv_obj_t* body, const std::string& title, const std::string& sub, int page, uint32_t arg = 0) {
-        w::row(body, title, sub, LV_SYMBOL_RIGHT, [this, page, arg] { push(page, arg); });
+        lv_obj_t* r = w::row(body, title, sub, LV_SYMBOL_RIGHT, [this, page, arg] { push(page, arg); });
+        // One line under the title, cut with dots: a summary that wraps pushes the menu off the screen.
+        if (!sub.empty())
+            lv_obj_set_height(lv_obj_get_child(r, lv_obj_get_child_cnt(r) - 1), lv_font_get_line_height(theme::kFontSmall));
     }
     lv_obj_t* field(const char* hint, const std::string& value, uint32_t max_len, bool password = false) {
         lv_obj_t* f = w::textarea(body_, hint, true);
@@ -249,6 +286,8 @@ private:
         lv_textarea_set_text(f, value.c_str());
         return f;
     }
+    std::vector<lv_obj_t*> notes_;  // this page's explanations, in order (fitWithoutScrolling)
+    std::string help_, help_title_;
     std::string fieldText(int i) const { return fields_[i] ? lv_textarea_get_text(fields_[i]) : ""; }
     void save_() {
         if (!on_save_) return;
@@ -269,11 +308,7 @@ private:
         link(body_, "Reticulum", s.display_name + " · announce " + minutesText(s.announce_min), kReticulum);
         link(body_, "Privacy", s.radio_silence ? "radio silence ON" : "radio silence, mic, home screen", kPrivacy);
         link(body_, "Security", "auto-lock " + autoLockText(s.auto_lock_s), kSecurity);
-        link(body_, "Display", "light, message banners", kDisplay);
-        link(body_, "Touch keys",
-             std::string(keyActionText(s.touch_keys[0])) + " · " + keyActionText(s.touch_keys[1]) + " · " +
-                 keyActionText(s.touch_keys[2]),
-             kKeys);
+        link(body_, "Display & keys", "light, banners, touch keys", kDisplay);
         link(body_, "About", shell::version(), kAbout);
     }
 
@@ -522,11 +557,9 @@ private:
         body_ = w::scrollBody(pg);
         const Model& m = shell::model();
         const Settings& s = cfg();
-        w::section(body_, "Identity");
         option(body_, "Display name", s.display_name, [this] { push(kName); });
-        note(body_, "LXMF address " + (m.mesh.identity_hash.empty() ? std::string("(starting)") : m.mesh.identity_hash));
-
-        w::section(body_, "Announces");
+        w::row(body_, "LXMF address", m.mesh.identity_hash.empty() ? std::string("(starting)") : m.mesh.identity_hash,
+               "", {});
         option(body_, "Announce every", minutesText(s.announce_min), [] {
             w::choose("Announce every", {{"30 min (default)", [] { cfg().announce_min = 30; changed(); }},
                                          {"1 h", [] { cfg().announce_min = 60; changed(); }},
@@ -536,7 +569,17 @@ private:
         });
         note(body_, "Announces let other nodes find you. Off: only when you announce from the Mesh app.");
 
-        w::section(body_, "Propagation node");
+        link(body_, "Propagation node",
+             !s.propagation ? "off" : m.mesh.propagation_node.empty() ? "auto, none heard yet" : m.mesh.propagation_node,
+             kPropagation);
+        link(body_, "Advanced", "access codes, stamps, ratchets", kAdvanced);
+    }
+
+    void buildPropagation(lv_obj_t* pg) {
+        w::header(pg, "Propagation node");
+        body_ = w::scrollBody(pg);
+        const Model& m = shell::model();
+        const Settings& s = cfg();
         option(body_, "Use a propagation node", s.propagation ? "Auto" : "Off", [] {
             cfg().propagation = !cfg().propagation;
             changed();
@@ -544,10 +587,9 @@ private:
         if (s.propagation) {
             info(body_, "Node", m.mesh.propagation_node.empty() ? "none heard yet" : m.mesh.propagation_node);
             if (!m.mesh.sync_state.empty()) info(body_, "Last sync", m.mesh.sync_state);
+            option(body_, "Sync now", "", [] { shell::sync(); });
         }
         note(body_, "It keeps messages for you while you are unreachable; Sync now and the timed sync fetch them.");
-
-        link(body_, "Advanced", "access codes, stamps, ratchets", kAdvanced);
     }
 
     void buildName(lv_obj_t* pg) {
@@ -728,6 +770,11 @@ private:
         note(body_, "Off: a new message only buzzes, and waits in Messages. On: a banner pops up over the app you are using.");
         option(body_, "Clean the screen", "", [] { shell::requestFullRefresh(); });
         note(body_, "Clean the screen runs a full refresh, which removes the faint ghosts partial refreshes leave.");
+        const Settings& s = cfg();
+        link(body_, "Touch keys",
+             std::string(keyActionText(s.touch_keys[0])) + " · " + keyActionText(s.touch_keys[1]) + " · " +
+                 keyActionText(s.touch_keys[2]),
+             kKeys);
     }
 
     // ------------------------------------------------------------ about

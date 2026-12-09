@@ -669,7 +669,7 @@ ProtocolRuntime::AnnounceResult ProtocolRuntime::buildAnnouncePacket(
     const RustRatchetStore::AnnounceMode mode = _ratchets.prepareAnnounce(
         _ctx, RustClock::synchronizedEpochSecs(), _clock.nowMs(), wireValue, ratchet);
     if (mode == RustRatchetStore::AnnounceMode::Deferred) {
-        Serial.println("[RUST] announce coalesced until wire time advances");
+        Serial.println("[RUST] announce deferred (storage busy, or coalesced until wire time advances)");
         return AnnounceResult::Deferred;
     }
     const bool haveRatchet = mode == RustRatchetStore::AnnounceMode::Ratcheted;

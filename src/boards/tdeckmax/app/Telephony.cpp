@@ -11,6 +11,7 @@
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
 
+#include <atomic>
 #include <cstdio>
 #include <deque>
 #include <memory>
@@ -42,9 +43,15 @@ constexpr uint8_t kAtDlci = 1, kDataDlci = 2;
 
 Modem* theModem = nullptr;  // set by taskMain; the mux sink feeds it
 
+// The amplifier (P06) has two users: a cellular call (modem task) and the ES8311 speaker path of voice notes
+// (voice / UI tasks). The call owns it while it lasts: a voice note that ends must not switch the speaker off
+// under a 112 call, which is speakerphone only (review 2026-12-09).
+std::mutex audioMtx;
+bool callAudioOn = false, noteSpeakerOn = false;
+
 class Uart final : public ModemTransport, public Cmux::Sink {
 public:
-    enum class Data : uint8_t { Idle, Dialing, Ppp, Command, Dns };
+    enum class Data : uint8_t { Idle, Dialing, Ppp, Command, Dns, Closing };
 
     void write(const uint8_t* data, size_t len) override {
         if (!mux_) {
@@ -72,7 +79,9 @@ public:
     void leaveMux() {  // the modem lost power: its multiplexer is gone too
         if (mux_) Serial.println("[modem] CMUX off (modem rail off)");
         if (data_ == Data::Ppp) datalink::stop();
+        datalink::closeDone();  // nobody is left to answer the LCP Terminate
         data_ = Data::Idle;
+        redial_ = false;
         mux_ = false;
         open_ = 0;
         pending_.clear();
@@ -118,6 +127,10 @@ public:
     // network) is used; `apn <name>` can set context 1 (NV write, owner-approved). The modem must be held awake
     // (Modem::holdAwake, DTR LOW) while this DLCI is used: asleep it ignores input on every DLCI (2026-12-08).
     bool dataUp(bool registered) {
+        if (data_ == Data::Closing) {  // the previous session is still closing: dial as soon as it has
+            redial_ = true;
+            return true;
+        }
         if (!mux_ || !(open_ & (1u << kDataDlci)) || data_ != Data::Idle) return false;
         if (!registered) {
             Serial.println("[lte] data refused: not registered");
@@ -202,8 +215,23 @@ public:
         return true;
     }
     void dataDown() {
-        if (data_ == Data::Ppp) datalink::stop();
+        redial_ = false;
+        if (data_ == Data::Closing) return;
+        if (data_ == Data::Ppp) {
+            datalink::stop();
+            if (datalink::closing()) {  // keep the DLCI on PPP until lwIP and the modem agreed on the close
+                data_ = Data::Closing;
+                dial_at_ = millis();
+                return;
+            }
+        }
         data_ = Data::Idle;
+    }
+    // True once after a close during which the link was asked for again: the task dials (it knows `registered`).
+    bool takeRedial() {
+        const bool r = redial_ && data_ == Data::Idle;
+        if (r) redial_ = false;
+        return r;
     }
     void dataTick() {
         if (data_ == Data::Dialing && millis() - dial_at_ > 30000) {
@@ -211,11 +239,18 @@ public:
             data_ = Data::Idle;
         }
         if (data_ == Data::Dns && millis() - dial_at_ > 10000) {
-            Serial.println("[lte] no answer to AT+CDNSCFG? within 10 s; dialling anyway");
+            Serial.println("[lte] no answer to AT+CGCONTRDP within 10 s; dialling anyway");
             dial();
         }
         if (data_ == Data::Command && millis() - dial_at_ > 10000) {
             Serial.println("[lte] no answer to AT+CGDCONT within 10 s");
+            data_ = Data::Idle;
+        }
+        // LCP Terminate is answered within a second; lwIP gives up after two tries of 6 s.
+        if (data_ == Data::Closing && (!datalink::closing() || millis() - dial_at_ > 15000)) {
+            if (datalink::closing()) Serial.println("[lte] PPP close not confirmed within 15 s");
+            datalink::closeDone();
+            line_.clear();
             data_ = Data::Idle;
         }
         if (data_ == Data::Ppp && datalink::state() != datalink::State::Up &&
@@ -227,7 +262,7 @@ public:
 
 private:
     void onDataDlci(const uint8_t* d, size_t n) {
-        if (data_ == Data::Ppp) {
+        if (data_ == Data::Ppp || data_ == Data::Closing) {
             datalink::input(d, n);
             return;
         }
@@ -289,7 +324,8 @@ private:
     std::mutex tx_;  // one whole CMUX frame at a time: the AT DLCI (modem task) and PPP (lwIP task) both send
     Data data_ = Data::Idle;
     std::string line_;
-    std::string dns_text_;  // AT+CDNSCFG? answer, collected until OK
+    std::string dns_text_;  // AT+CGCONTRDP answer, collected until OK
+    bool redial_ = false;   // dataUp() arrived while Closing
     uint32_t dial_at_ = 0;
     bool mux_ = false;
     uint8_t open_ = 0;
@@ -313,8 +349,10 @@ public:
     // Speakerphone only (CLAUDE.md): P12 HIGH routes the modem to the speaker, P06 HIGH enables the amplifier.
     // Off restores the defaults of expanderSafeDefaults (ES8311 route, amplifier off).
     void setCallAudio(bool on) override {
+        std::lock_guard<std::mutex> g(audioMtx);
+        callAudioOn = on;
         io_.set(XL9555_AUDIO_SEL, on);
-        io_.set(XL9555_AMP_EN, on);
+        io_.set(XL9555_AMP_EN, on || noteSpeakerOn);  // after a call a playing voice note keeps the speaker
     }
 
 private:
@@ -412,10 +450,13 @@ std::deque<Request> requests;
 std::deque<ModemEvent> events;
 TaskHandle_t task = nullptr;
 volatile uint32_t riEdges = 0;
+std::atomic<bool> modemOff{true};  // last state the core reported is Off (rail off)
+bool startAtBoot = true;           // NVS bothy_ui "modem": the kill switch survives a reboot
 
 class Sink final : public ModemEventSink {
 public:
     void onModemEvent(const ModemEvent& e) override {
+        if (e.type == ModemEvent::Type::State) modemOff = e.state == ModemState::Off;
         if (e.type == ModemEvent::Type::State)
             Serial.printf("[modem] state %s (error reason %d)\n", stateName(e.state), int(e.error));
         else if (e.type == ModemEvent::Type::Warning)
@@ -445,6 +486,7 @@ bool push(Request r) {
 }
 
 Uart* theUart = nullptr;
+ModemEventSink* theSink = nullptr;
 bool holdingAwake = false;  // the data DLCI is in use: DTR held LOW (Modem::holdAwake)
 
 // The data DLCI is only heard while the modem is awake (DTR LOW). Wait out the wake delay (dtr_wake_ms, 100 ms).
@@ -455,7 +497,17 @@ void wakeForData(Modem& m) {
 
 void apply(Modem& m, const Request& r) {
     switch (r.op) {
-        case Request::Op::Dial: m.dial(r.a); break;
+        case Request::Op::Dial:
+            // The UI only moves on call events: a refused dial (wrong state, queue full) must not look like nothing
+            // happened, least of all for 112.
+            if (!m.dial(r.a) && theSink) {
+                ModemEvent e;
+                e.type = ModemEvent::Type::Warning;
+                e.warning = Warning::DialRefused;
+                e.value = r.a == "112" ? 1 : 0;
+                theSink->onModemEvent(e);
+            }
+            break;
         case Request::Op::Answer: m.answer(); break;
         case Request::Op::HangUp: m.hangUp(); break;
         case Request::Op::Dtmf: m.sendDtmf(char(r.value)); break;
@@ -495,7 +547,9 @@ void taskMain(void* arg) {
     static Modem modem(deps, cfg);
     theModem = &modem;
     theUart = &uart;
-    modem.start();
+    theSink = &sink;
+    if (startAtBoot) modem.start();
+    else Serial.println("[modem] kept off: switched off in Settings > Interfaces (no 112 until it is on again)");
     uint32_t lastStats = millis();
 
     uint8_t buf[256];
@@ -519,6 +573,10 @@ void taskMain(void* arg) {
         }
         modem.tick();
         uart.dataTick();
+        if (uart.takeRedial()) {
+            wakeForData(modem);
+            uart.dataUp(modem.registered());
+        }
         if (holdingAwake && uart.data() == Uart::Data::Idle) {  // command answered, dial failed or PPP ended
             holdingAwake = false;
             modem.holdAwake(false);
@@ -538,6 +596,13 @@ void taskMain(void* arg) {
 
 bool begin(hal::Xl9555& io) {
     if (task) return true;
+    {
+        Preferences p;
+        if (p.begin("bothy_ui", false)) {  // read-write: no NOT_FOUND error on a fresh device
+            startAtBoot = p.getBool("modem", true);
+            p.end();
+        }
+    }
     Serial1.setRxBufferSize(4096);
     Serial1.begin(MODEM_BAUD, SERIAL_8N1, MODEM_UART_RX, MODEM_UART_TX);  // docs/02, TDeckMaxBoard.h
     pinMode(MODEM_DTR, OUTPUT);
@@ -556,6 +621,13 @@ bool begin(hal::Xl9555& io) {
 }
 
 bool running() { return task != nullptr; }
+bool off() { return modemOff.load(); }
+
+void speaker(hal::Xl9555& io, bool on) {
+    std::lock_guard<std::mutex> g(audioMtx);
+    noteSpeakerOn = on;
+    if (!callAudioOn) io.set(XL9555_AMP_EN, on);
+}
 
 void drain(std::vector<ModemEvent>& out) {
     std::lock_guard<std::mutex> g(mtx);

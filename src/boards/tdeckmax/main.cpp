@@ -3,11 +3,11 @@
 // Boot order (CLAUDE.md: the XL9555 comes before LoRa, touch, keyboard and modem):
 //   1. entropy seeded inside a bootloader_random_enable() window (docs/13 §7)
 //   2. XL9555 safe defaults: modem rail OFF, LoRa/GPS/IMU rails on, resets released (docs/09 step 3)
-//   3. e-paper (GxEPD2) and keyboard (TCA8418)
-//   3. mesh (app/Mesh: SX1262, flash/SD stores, identity, Reticulum/LXMF runtime, service task on core 0, M1),
-//      before the panel like ratspeak (radio and SD init first on the shared SPI bus)
-//   4. e-paper (GxEPD2) and the Bothy UI (src/ui) on LVGL
-//   then the modem task (app/Telephony, M3): powers the A7682E up and registers (no SIM PIN, D14; no AT+CNMP, D15)
+//   3. e-paper (GxEPD2) and LVGL, so the boot screen shows the stages that follow
+//   4. keyboard (TCA8418), touch, haptics
+//   5. mesh (app/Mesh: SX1262, flash/SD stores, identity, Reticulum/LXMF runtime, service task on core 0, M1)
+//   6. the modem task (app/Telephony), then the Bothy UI (src/ui)
+//   The modem task (app/Telephony, M3): powers the A7682E up and registers (no SIM PIN, D14; no AT+CNMP, D15)
 // Touch: CST66xx (hal/Touch, identified 2026-12-08). Not yet: power manager (M4).
 // LoRa transmits announces (D9 parameters).
 
@@ -191,7 +191,7 @@ void pumpInput() {
 
 // Amplifier for the ES8311 speaker path (voice/AudioDevice.cpp): XL9555 P06. P12 stays LOW (ES8311 route, the safe
 // default); a cellular call switches it to the modem (app/Telephony) and is not mixed with voice notes.
-void bothyAudioSpeaker(bool on) { expander.set(XL9555_AMP_EN, on); }
+void bothyAudioSpeaker(bool on) { bothy::fw::phone::speaker(expander, on); }
 // Power menu (FirmwareBackend::restart / powerOff). `ready` = the mesh reported it is quiesced; without that answer
 // the shutdown goes ahead after 8 s anyway. The loop runs it once the panel has drawn the last frame.
 namespace {
@@ -606,14 +606,17 @@ void runShutdown(uint32_t now) {
     if (!shutdownKind || int32_t(now - shutdownAt) < 0 || !panel.idle(now)) return;
     const bool off = shutdownKind == 2;
     shutdownKind = 0;
+    // Both ways the modem is shut down with AT+CPOF first: the next boot cuts its rail (expanderSafeDefaults), and
+    // a restart used to do that to a registered modem. The modem task sends AT+CPOF, then cuts the rail itself.
+    Serial.println(off ? "[pwr] power off: modem off (AT+CPOF), touch in reset, battery path off"
+                       : "[pwr] restarting: modem off (AT+CPOF) first");
+    if (bothy::fw::phone::running() && bothy::fw::phone::setPower(false))
+        for (uint32_t t0 = millis(); millis() - t0 < 4000 && !bothy::fw::phone::off();) delay(20);
     if (!off) {
-        Serial.println("[pwr] restarting");
+        Serial.printf("[pwr] restarting (modem %s)\n", bothy::fw::phone::off() ? "off" : "did not confirm power off");
         Serial.flush();
         esp_restart();
     }
-    Serial.println("[pwr] power off: modem off (AT+CPOF), touch in reset, battery path off");
-    bothy::fw::phone::setPower(false);
-    for (uint32_t t0 = millis(); millis() - t0 < 4000;) delay(20);  // the modem task sends AT+CPOF, then cuts its rail
     expander.set(XL9555_TOUCH_RST, false);  // LilyGO: the touch controller is held in reset before the rails go
     delay(20);
     Serial.flush();

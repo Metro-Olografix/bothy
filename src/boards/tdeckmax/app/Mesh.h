@@ -44,6 +44,7 @@ struct NetSettings {
     }
     bool operator!=(const NetSettings& o) const { return !(*this == o); }
 };
+const char* posixTimezone();                  // the POSIX TZ string in use (settings, else Central European time)
 NetSettings netSettings();                    // UI task: as stored
 void setNetSettings(const NetSettings& ns);   // UI task: persist and apply live
 bool hubConfigured();
