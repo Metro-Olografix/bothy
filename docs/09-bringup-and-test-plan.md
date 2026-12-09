@@ -180,7 +180,8 @@ Emergency:
 - An IT-alert (or operator test broadcast) is shown as an interrupting alert (D19).
 
 UI and power:
-- Typing a 100-char message does not trigger more than a few partial refreshes; no ghosting after 1 h.
+- Typing a 100-char message at full speed loses no key and shows each key within ~1.5 s; no full refresh while typing
+  (D33, 2026-12-09: replaces "no more than a few partial refreshes"); no ghosting after 1 h.
 - Idle ≥ 48 h with LoRa RX on and the modem registered, data on demand (target; measure). Current also measured with
   Wi-Fi connected and idle.
 
