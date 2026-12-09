@@ -28,6 +28,26 @@ fail or do not reach. Next to its Meshtastic mesh, Metro Olografix runs a Reticu
 Bothy was built and tested on: its LoRa defaults are that network's parameters, and over LTE or Wi-Fi it reaches the
 same network through a TCP hub. To join the network or help with a node, see the project page.
 
+## On real hardware
+
+Photos from development on the T-Deck Max, December 2026. The screens above come from the simulator; these are
+the panel itself.
+
+<table>
+  <tr>
+    <td width="25%"><img src="images/photos/rooms-olografix.jpg" alt="Bothy in the #olografix room on Metro Olografix's RRC hub"></td>
+    <td width="25%"><img src="images/photos/lxmf-desktop-peer.jpg" alt="An LXMF conversation over LoRa with a desktop client, which shows the message's valid signature and its path"></td>
+    <td width="25%"><img src="images/photos/lxmf-lora-frontlight.jpg" alt="An LXMF conversation over LoRa with the front light on"></td>
+    <td width="25%"><img src="images/photos/messages-inbox.jpg" alt="The Messages list with a new LXMF message"></td>
+  </tr>
+  <tr>
+    <td>Rooms: the association's <code>#olografix</code> channel over Reticulum Relay Chat.</td>
+    <td>LXMF over LoRa with a desktop peer, which shows the signature as valid.</td>
+    <td>Messages delivered over LoRa, front light on.</td>
+    <td>A new LXMF message in Messages.</td>
+  </tr>
+</table>
+
 ## The name
 
 The name comes from the Scottish *bothy*, a stone shelter in the hills that is always open, has no electricity and
