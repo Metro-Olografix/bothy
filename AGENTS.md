@@ -2,6 +2,8 @@
 
 You are working on **Bothy**, a custom firmware for the **LilyGO T-Deck Max (H807)**: ESP32-S3 handheld with 3.1"
 e-paper touch display, QWERTY keyboard, SX1262 LoRa, SIMCom A7682E LTE Cat-1 modem, GNSS, ES8311 audio, haptics.
+It was born in Metro Olografix's **Abruzzo Off-Grid** project (Reticulum and LoRa experiments, `docs/00`); keep that
+credit visible in the README and the brand assets.
 
 Bothy has two jobs:
 1. **Reticulum/LXMF node** that joins the owner's Reticulum mesh network over LoRa, and over LTE through the modem.

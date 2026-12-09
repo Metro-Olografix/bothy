@@ -2,19 +2,37 @@
   <img src="images/brand/banner.png" alt="bothyOS: Reticulum on the T-Deck Max" width="800">
 </p>
 
+<p align="center">
+  Born in <a href="https://olografix.org/progetti/abruzzo-off-grid/"><b>Abruzzo Off-Grid</b></a>, the off-grid
+  communications project of <a href="https://olografix.org/">Metro Olografix</a>.
+</p>
+
 Bothy is a firmware for the [LilyGO T-Deck Max](https://lilygo.cc/) (H807), an ESP32-S3 handheld with a 3.1"
 e-paper touch screen, a QWERTY keyboard, an SX1262 LoRa radio, a SIMCom A7682E LTE modem and GNSS. It turns the
 device into a [Reticulum](https://reticulum.network/) node that you can carry around and use instead of a phone.
 Messages travel as LXMF over the LoRa mesh, and over the internet through LTE or Wi-Fi when a hub is in reach. Voice
 goes out as Codec2 voice notes.
 
-The name comes from the Scottish *bothy*, a stone shelter in the hills that is always open, has no electricity and
-is free for anyone passing by. The firmware follows the same idea: it works without a mobile network or a provider,
-and messages go from device to device over the mesh.
-
 <p align="center">
   <img src="images/screens/gallery.png" alt="Eight screens of the Bothy UI: home face, apps, messages, a LoRa conversation, mesh, settings, a Reticulum Relay Chat room and a public warning" width="900">
 </p>
+
+## Abruzzo Off-Grid
+
+Bothy came out of the Reticulum and LoRa experiments of [Metro Olografix](https://olografix.org/), the hacker
+association founded in Pescara in 1994, as part of its
+[Abruzzo Off-Grid](https://olografix.org/progetti/abruzzo-off-grid/) project ("Comunicazioni off-grid per comunità
+resilienti"). Abruzzo Off-Grid is building an experimental LoRa mesh on the free 868 MHz band, starting from
+Pescara, Chieti and the Adriatic coast, so that communities can still talk when centralised networks fail or do not
+reach. The mesh runs Meshtastic today, and the association is exploring Reticulum as its next step. Bothy is part
+of that exploration: a device you can take into the hills that speaks Reticulum over the same LoRa band. To
+join the network or help with a node, see the project page.
+
+## The name
+
+The name comes from the Scottish *bothy*, a stone shelter in the hills that is always open, has no electricity and
+is free for anyone passing by. The firmware follows the same idea: it works without a mobile network or a provider,
+and messages go from device to device over the mesh.
 
 > [!WARNING]
 > Bothy is experimental and runs on the author's own devices. There are no binary releases (see

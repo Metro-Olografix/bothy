@@ -27,6 +27,7 @@ STONE='#8A867C'
 
 TAGLINE='Reticulum on the T-Deck Max'
 SUBLINE='LoRa mesh · LTE data link · e-paper · LXMF messages and voice notes'
+CREDIT='Born in Abruzzo Off-Grid · Metro Olografix'
 
 # Wordmark: grey levels mapped onto ink and paper, trimmed, a little margin.
 magick "$SRC" -colorspace Gray -level 8%,92% +level-colors "$INK,$PAPER" \
@@ -48,7 +49,8 @@ fi
 magick "$OUT/wordmark.png" -resize 980x "$WORK/wm2.png"
 magick -size 1280x640 "xc:$PAPER" \
     "$WORK/wm2.png" -gravity north -geometry +0+70 -composite \
-    ${FONT:+-font "$FONT"} -pointsize 38 -fill "$INK" -gravity south -annotate +0+120 "$TAGLINE" \
+    ${FONT:+-font "$FONT"} -pointsize 38 -fill "$INK" -gravity south -annotate +0+138 "$TAGLINE" \
+    ${FONT_REG:+-font "$FONT_REG"} -pointsize 24 -fill "$STONE" -gravity south -annotate +0+92 "$CREDIT" \
     -fill "$INK" -draw "rectangle 0,600 1280,640" -strip "$OUT/social-preview.png"
 
 # The mark at app-icon and favicon sizes.
