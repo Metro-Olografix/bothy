@@ -154,17 +154,28 @@ void pointerRead(lv_indev_drv_t*, lv_indev_data_t* data) {
 
 void pollTouch() {
     static uint32_t lastReport = 0;
+    // The controller repeats the "down" report while a key is held, so one press used to act twice (owner,
+    // 2026-12-09: one tap on back went back two pages). Act on the press edge only, as LilyGO's HynTouch.cpp
+    // handle_key_report does (key_pressed[] per key).
+    static bool keyHeld[3] = {false, false, false};
     bothy::hal::TouchReport r;
     // Missed release report: no data for 300 ms while "down" means the finger is gone.
-    if (lastTouch.down && millis() - lastReport > 300) lastTouch.down = false;
+    if (millis() - lastReport > 300) {
+        lastTouch.down = false;
+        keyHeld[0] = keyHeld[1] = keyHeld[2] = false;
+    }
     while (touch.poll(r)) {
         lastReport = millis();
         bothy::ui::shell::activity();
         if (r.key) {
+            const uint8_t id = r.key_id > 2 ? 2 : r.key_id;
+            if (r.key_down == keyHeld[id]) continue;  // a repeat of the state we already have
+            keyHeld[id] = r.key_down;
             Serial.printf("[touch] key id %u %s\n", unsigned(r.key_id), r.key_down ? "down" : "up");
-            if (r.key_down) input.touch(uint8_t(r.key_id > 2 ? 2 : r.key_id));  // in line with typed keys
+            if (r.key_down) input.touch(id);  // in line with typed keys
             continue;
         }
+        keyHeld[0] = keyHeld[1] = keyHeld[2] = false;  // an empty or a screen report: no key is held
         if (r.down && !lastTouch.down) Serial.printf("[touch] down at %u,%u\n", unsigned(r.x), unsigned(r.y));
         lastTouch = r;
     }
@@ -190,6 +201,14 @@ void pumpInput() {
 // Amplifier for the ES8311 speaker path (voice/AudioDevice.cpp): XL9555 P06. P12 stays LOW (ES8311 route, the safe
 // default); a cellular call switches it to the modem (app/Telephony) and is not mixed with voice notes.
 void bothyAudioSpeaker(bool on) { bothy::fw::phone::speaker(expander, on); }
+// LoRa antenna (D37, Settings > Interfaces > LoRa): XL9555 P04 drives the SKY13453 RF switch, HIGH = internal,
+// LOW = external SMA (docs/01 "XL9555 pins", TDeckMaxBoard.h BOARD_XL9555_04_LORA_SEL). Logged once at boot (loadSettings) and then on every change.
+void bothyLoraAntenna(bool external) {
+    static int applied = -1;  // unknown until the first call, so the boot setting is always written and logged
+    if (applied == int(external)) return;
+    if (expander.set(XL9555_LORA_SEL, !external)) applied = int(external);
+    Serial.printf("[lora] antenna %s%s\n", external ? "external (SMA)" : "internal", applied == int(external) ? "" : " FAILED");
+}
 // Power menu (FirmwareBackend::restart / powerOff). `ready` = the mesh reported it is quiesced; without that answer
 // the shutdown goes ahead after 8 s anyway. The loop runs it once the panel has drawn the last frame.
 namespace {
@@ -266,6 +285,10 @@ void pollConsole() {
                 bothy::fw::phone::pdp("");
             } else if (!std::strncmp(line, "apn ", 4)) {
                 if (!bothy::fw::phone::pdp(line + 4)) Serial.println("[lte] invalid APN or modem busy");
+            } else if (!std::strcmp(line, "antenna internal") || !std::strcmp(line, "antenna external")) {
+                // Test only (probe comparisons, D37): switches the RF path without touching the saved setting;
+                // Settings > LoRa > Antenna or a reboot brings the saved choice back.
+                bothyLoraAntenna(line[8] == 'e');
             } else if (!std::strcmp(line, "lte down")) {
                 backend.consoleData(false);
             } else if (!std::strncmp(line, "ifac ", 5)) {

@@ -7,6 +7,7 @@
 #include <SPI.h>
 #include <esp_attr.h>
 #include <esp_heap_caps.h>
+#include <esp_random.h>
 
 #include <atomic>
 #include <cstdio>
@@ -286,8 +287,63 @@ void pollScheduledAnnounces() {
                       unsigned(ev.attempt));
 }
 
+// Console "probe <hex>": a LoRa round trip to a known destination, to compare antennas (D37). Reticulum has no echo,
+// so the probe forgets the path (rs_handheld_rns_drop_path keeps the identity), sends a path request on LoRa only, and
+// waits for the path response a node that knows the destination sends back. It logs the round-trip time, the hops,
+// the interface the path came from and the RSSI/SNR of the last LoRa frame (the response, when it came over LoRa).
+// The console only posts the request; the Reticulum context is touched here, in the service task that owns it.
+std::mutex probeLock;
+uint8_t probeDest[16];
+bool probeAsked = false;
+constexpr uint32_t kProbeTimeoutMs = 20000;
+
+void pollProbe() {
+    static bool waiting = false;
+    static uint8_t dest[16];
+    static uint32_t sentAt = 0;
+    rs_handheld_rns_t* ctx = protocolRuntime.context();
+    if (!ctx) return;
+    const uint32_t now = millis();
+    if (!waiting) {
+        {
+            std::lock_guard<std::mutex> g(probeLock);
+            if (!probeAsked) return;
+            probeAsked = false;
+            std::memcpy(dest, probeDest, sizeof dest);
+        }
+        uint8_t tag[16];
+        esp_fill_random(tag, sizeof tag);
+        rs_handheld_rns_drop_path(ctx, dest);
+        const auto st = rs_handheld_rns_request_path(ctx, dest, tag, RustInterfacePump::LORA_IFACE_ID, now);
+        if (st != RS_HANDHELD_OK && st != RS_HANDHELD_PENDING) {
+            Serial.printf("[probe] path request refused: %d\n", int(st));
+            return;
+        }
+        waiting = true;
+        sentAt = now;
+        Serial.printf("[probe] path request on LoRa%s\n", st == RS_HANDHELD_PENDING ? " (stamp first)" : "");
+        return;
+    }
+    int32_t has = 0;
+    if (rs_handheld_rns_has_path(ctx, dest, now, &has) == RS_HANDHELD_OK && has) {
+        rs_handheld_route_t route{};
+        rs_handheld_rns_route(ctx, dest, now, &route);
+        auto& pump = protocolRuntime.pump();
+        const bool lora = route.interface_id == RustInterfacePump::LORA_IFACE_ID;
+        Serial.printf("[probe] reply in %lu ms, %u hops, via %s", (unsigned long)(now - sentAt), unsigned(route.hops),
+                      lora ? "LoRa" : "TCP");
+        if (lora) Serial.printf(", rssi %d dBm snr %.1f dB", pump.lastLoraRssi(), double(pump.lastLoraSnr()));
+        Serial.println();
+        waiting = false;
+    } else if (now - sentAt > kProbeTimeoutMs) {
+        Serial.printf("[probe] no reply in %lu s\n", (unsigned long)(kProbeTimeoutMs / 1000));
+        waiting = false;
+    }
+}
+
 // Runs in the device-service task (core 0) once the storage owner is bound.
 void networkPoll() {
+    pollProbe();
     static bool bootRecorded = false;
     if (!bootRecorded && backend->pollRadioBeforeBlockingWork()) {
         bootRecorded = true;
@@ -517,6 +573,17 @@ handheld::ServiceClient& client() { return serviceClient; }
 
 bool command(const char* line) {
     if (!started) return false;
+    if (std::strncmp(line, "probe ", 6) == 0) {
+        uint8_t d[16];
+        if (std::strlen(line + 6) != 32 || !handheld::storage::decodeHex(line + 6, 32, d, sizeof d)) {
+            Serial.println("[probe] usage: probe <32-hex destination>");
+            return true;
+        }
+        std::lock_guard<std::mutex> g(probeLock);
+        std::memcpy(probeDest, d, sizeof d);
+        probeAsked = true;
+        return true;
+    }
     if (std::strcmp(line, "mesh") == 0) {
         const auto& s = serviceClient.status();
         Serial.printf("[mesh] ready %d transport %d lora %d paths %lu links %lu queued %ld unread %ld dest %s\n",

@@ -135,7 +135,7 @@ LilyGO ships a `HynTouch` library and examples `touch_hyn_core`, `Elink_paper/to
 | BUSY | 6 |
 | SCK/MOSI/MISO | 36/33/47 (shared) |
 | Power | XL9555 P01 |
-| Antenna select | XL9555 P04 (HIGH internal) |
+| Antenna select | XL9555 P04 (HIGH internal); user choice in Settings > LoRa (D37) |
 
 Radio init values used by LilyGO examples and Meck for this board:
 - `setTCXO(2.4)` → **DIO3 TCXO 2.4 V** (Meck: `SX126X_DIO3_TCXO_VOLTAGE=2.4f`). *T-Deck Plus in ratspeak uses 1.8 V — do not copy.*

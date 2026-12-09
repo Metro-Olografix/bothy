@@ -14,7 +14,7 @@ Bothy has two jobs:
 Never route user data through the modem's own TLS/HTTP stacks. Wi-Fi is back (D29: station, off by default, uplink priority in Settings). **Still deferred** (D1): apps / messenger gateway
 (`docs/15-apps-and-messengers.md`); keep their UI behind feature flags that are off.
 
-Owner decisions are in `docs/16-decision-log.md` (D1–D36); the plan is `docs/10-roadmap.md` (Phase A without hardware,
+Owner decisions are in `docs/16-decision-log.md` (D1–D37); the plan is `docs/10-roadmap.md` (Phase A without hardware,
 then M0–M5, then phase C). Add a row to `16` for every new owner decision.
 
 Everything researched before this repo existed lives in `docs/`. Read `docs/00-project-brief.md` first, then the doc
@@ -154,6 +154,8 @@ for the area you are touching. Upstream code and datasheets are fetched with `sc
   `ifac <lora|hub> off` (never echoed), `gps`, `gps ubx` (poll the UBX time once; `gps` shows the answer), `wifi`, `wifi scan`, `wifi on|off`, `wifi add "<name>" <password>` (D29; state and counts only, never echoes names or passwords), `lte`, `lte up` / `lte down` (hold /
   release the link through the on-demand policy), `apn`, `apn <name>` (NV write: owner only), `audio`, `haptic`, `memo <hash>`, `memo send`, `memo discard`, `rrc` (D31, Reticulum Relay Chat: `rrc hubs`, `rrc connect <hex>`, `rrc list`, `rrc join|leave <room>`, `rrc say <room> <text>`, `rrc off`; `app/RrcConsole.h`, never prints message text),
   `prop` (propagation sync state and the candidate nodes; they are kept in flash across reboots, D34),
+  `probe <hex>` (LoRa round trip for antenna tests, D37: drops the path, path request on LoRa, logs time, hops and
+  the reply's RSSI/SNR), `antenna internal|external` (test only, the saved setting is untouched),
   `inbox`, `read` (the last two print message text: only on the owner's explicit request).
 - Settings (D25) are grouped by Reticulum interface: Interfaces (LoRa; LTE with data mode and the hub), Reticulum
   (name, announces, propagation node, Advanced = IFAC/stamps/ratchets, D8), Privacy (radio silence), Security,

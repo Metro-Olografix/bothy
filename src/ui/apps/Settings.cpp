@@ -352,6 +352,13 @@ private:
                                          {"14 dBm", [] { cfg().lora_tx_power_dbm = 14; changed(); }},
                                          {"10 dBm", [] { cfg().lora_tx_power_dbm = 10; changed(); }}});
         });
+        option(body_, "Antenna", cfg().lora_external_antenna ? "External (SMA)" : "Internal", [] {
+            w::choose("Antenna", {{"Internal (default)", [] { cfg().lora_external_antenna = false; changed(); }},
+                                  {"External (SMA)", [] { cfg().lora_external_antenna = true; changed(); }}});
+        });
+        note(body_,
+             "External uses the SMA connector: screw an 868 MHz antenna on before choosing it, transmitting without "
+             "one can damage the radio.");
         note(body_,
              "EU rules: 868.0-868.6 MHz allows 25 mW ERP (about 14 dBm) at 1% duty cycle, and the network's 868 MHz "
              "channel also extends below that band. 22 dBm is above the limit; lower it if you need to comply.");

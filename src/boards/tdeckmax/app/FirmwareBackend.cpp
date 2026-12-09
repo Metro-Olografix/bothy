@@ -28,6 +28,7 @@
 #include "voice/VoiceWorker.h"
 
 void bothyHaptic(uint8_t effect);  // main.cpp: one DRV2605 effect
+void bothyLoraAntenna(bool external);  // main.cpp: LoRa RF switch, XL9555 P04 (D37)
 
 // A voice note is recording or playing with its view on screen. The memo worker stops a take when the UI heartbeat
 // (MemoUi::update -> VoiceWorker::keepInputAlive) is older than 1 s, and an e-paper refresh used to block the UI loop
@@ -990,8 +991,10 @@ void FirmwareBackend::loadSettings(model::Model& m) {
         st.modem_power = p.getBool("modem", st.modem_power);  // the kill switch survives a reboot (Telephony::begin)
         applied_modem_power_ = st.modem_power;
         st.uplink_priority = model::UplinkPriority(p.getUChar("uplink", uint8_t(st.uplink_priority)) % 4);
+        st.lora_external_antenna = p.getBool("loraext", st.lora_external_antenna);
         p.end();
     }
+    bothyLoraAntenna(m.settings.lora_external_antenna);
     // Saved Wi-Fi networks (D29): NVS "bothy_wifi", plaintext until phase C (D13).
     if (p.begin("bothy_wifi", false)) {
         const uint8_t n = std::min<uint8_t>(p.getUChar("n", 0), 8);
@@ -1044,8 +1047,10 @@ void FirmwareBackend::saveSettings(const model::Settings& s) {
         p.putBool("wifi", s.wifi_on);
         p.putBool("modem", s.modem_power);
         p.putUChar("uplink", uint8_t(s.uplink_priority));
+        p.putBool("loraext", s.lora_external_antenna);
         p.end();
     }
+    bothyLoraAntenna(s.lora_external_antenna);
     if (p.begin("bothy_wifi", false)) {
         const uint8_t n = uint8_t(std::min<size_t>(s.wifi_networks.size(), 8));
         for (uint8_t i = 0; i < 8; ++i) {
