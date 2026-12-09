@@ -817,7 +817,7 @@ void handle(const Change& c) {
         case Change::CallLog:
             s.menu_dirty = true;
             s.face_dirty = true;
-            if (!s.m.call_log.empty() && s.m.call_log.front().dir == CallDir::Missed &&
+            if (s.m.features.cellular && !s.m.call_log.empty() && s.m.call_log.front().dir == CallDir::Missed &&
                 s.m.call_log.front().time != s.last_missed_seen) {
                 const auto& e = s.m.call_log.front();
                 s.last_missed_seen = e.time;

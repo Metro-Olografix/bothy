@@ -378,7 +378,10 @@ struct Model {
         for (const auto& c : conversations) n += c.unread;
         return n;
     }
+    // Missed cellular calls. With cellular off (D24) incoming calls are rejected and 112 never calls back, so there
+    // is nothing to count: no "missed" on the face, the app list or the 112 entry.
     uint32_t missedCalls() const {
+        if (!features.cellular) return 0;
         uint32_t n = 0;
         for (const auto& e : call_log)
             if (e.dir == CallDir::Missed && !e.seen) ++n;

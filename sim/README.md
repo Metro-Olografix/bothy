@@ -19,7 +19,7 @@ The UI aims for as little friction and distraction as possible:
 
 - **Home is a quiet face**: the house logo, the time and the day. A thin line on top shows the phone network
   (bars + "4G", or "no SIM"), the mesh (LoRa) and the battery; a missing SD card appears there only while it is
-  missing. The bottom line shows what waits for you: new messages and missed calls,
+  missing. The bottom line shows what waits for you: new messages, and missed calls when cellular calls are on (`--cellular`; 112 never calls back),
   as counts. No status bar. The same face is the
   lock screen; the PIN pad appears only when you touch the screen or press a key (a digit counts as the first
   PIN digit) and goes away again after 20 s.
