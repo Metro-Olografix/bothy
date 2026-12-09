@@ -23,10 +23,10 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
-#include <deque>
 #include <lvgl.h>
 
 #include "BootScreen.h"
+#include "InputQueue.h"
 #include "Shell.h"
 #include "Theme.h"
 #include "app/EpdPanel.h"
@@ -65,7 +65,7 @@ bothy::hal::Keyboard keyboard;
 bothy::hal::Touch touch;
 bothy::hal::Haptics haptics;
 bothy::hal::TouchReport lastTouch;  // pointer state for LVGL
-std::deque<uint32_t> lvKeys;  // keys the shell did not consume, for LVGL's keypad driver
+bothy::ui::InputQueue input;  // keyboard + touch keys in press order: shell first, then LVGL (src/ui/InputQueue.h)
 bothy::entropy::EspEntropySource entropySource;
 bothy::entropy::Entropy entropy(entropySource);
 
@@ -134,9 +134,7 @@ void keypadRead(lv_indev_drv_t*, lv_indev_data_t* data) {
         data->key = last;
         data->state = LV_INDEV_STATE_RELEASED;
         release_pending = false;
-    } else if (!lvKeys.empty()) {
-        last = lvKeys.front();
-        lvKeys.pop_front();
+    } else if (input.nextForLvgl(last)) {
         data->key = last;
         data->state = LV_INDEV_STATE_PRESSED;
         release_pending = true;
@@ -144,6 +142,7 @@ void keypadRead(lv_indev_drv_t*, lv_indev_data_t* data) {
         data->key = last;
         data->state = LV_INDEV_STATE_RELEASED;
     }
+    data->continue_reading = release_pending;  // press and release in one read; the next key comes from pumpInput
 }
 
 // Touch (hal/Touch, CST66xx): screen coordinates to LVGL's pointer; the three touch keys to the shell.
@@ -165,10 +164,7 @@ void pollTouch() {
         bothy::ui::shell::activity();
         if (r.key) {
             Serial.printf("[touch] key id %u %s\n", unsigned(r.key_id), r.key_down ? "down" : "up");
-            if (r.key_down && bothy::ui::shell::running()) {
-                using K = bothy::ui::shell::TouchKey;
-                bothy::ui::shell::touchKey(r.key_id == 0 ? K::Left : r.key_id == 1 ? K::Center : K::Right);
-            }
+            if (r.key_down) input.touch(uint8_t(r.key_id > 2 ? 2 : r.key_id));  // in line with typed keys
             continue;
         }
         if (r.down && !lastTouch.down) Serial.printf("[touch] down at %u,%u\n", unsigned(r.x), unsigned(r.y));
@@ -176,12 +172,19 @@ void pollTouch() {
     }
 }
 
-// The shell sees every key first (back, shortcuts, PIN, send), then LVGL (sim/main.cpp sendKey).
 void pollKeyboard() {
-    while (const uint32_t k = keyboard.poll()) {
-        if (bothy::ui::shell::running() && bothy::ui::shell::key(k)) continue;
-        if (lvKeys.size() < 32) lvKeys.push_back(k);
-    }
+    while (const uint32_t k = keyboard.poll()) input.key(k);
+}
+
+// The shell sees every key first (back, shortcuts, PIN, send), then LVGL, and only after LVGL has taken the keys
+// before it: an Enter at the end of a burst no longer sends half a message (src/ui/InputQueue.h, sim/main.cpp).
+void pumpInput() {
+    namespace shell = bothy::ui::shell;
+    input.pump([](uint32_t k) { return shell::running() && shell::key(k); },
+               [](uint8_t id) {
+                   using K = shell::TouchKey;
+                   if (shell::running()) shell::touchKey(id == 0 ? K::Left : id == 1 ? K::Center : K::Right);
+               });
 }
 
 }  // namespace
@@ -638,6 +641,7 @@ void loop() {
     mark(2);
     pollKeyboard();
     pollTouch();
+    pumpInput();
     mark(3);
     if (bothy::ui::shell::running()) bothy::ui::shell::tick(now);
     mark(4);

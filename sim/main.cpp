@@ -15,6 +15,7 @@
 #include "EpdPanelSim.h"
 #include "FakeBackend.h"
 #include "FakeBoot.h"
+#include "InputQueue.h"
 #include "Shell.h"
 #include "Theme.h"
 #include "lvgl.h"
@@ -62,7 +63,7 @@ struct Sim {
     EpdPanelSim* panel = nullptr;
     std::vector<uint8_t> frame = std::vector<uint8_t>(size_t(kW) * kH, 0);
     uint32_t now = 0;
-    std::deque<uint32_t> keys;  // pending LVGL key codes
+    bothy::ui::InputQueue input;  // keyboard + touch keys in press order (src/ui/InputQueue.h)
     bool mouse_down = false;
     int mouse_x = 0, mouse_y = 0;
     uint32_t release_at = 0;  // scripted tap: when to lift the finger
@@ -183,10 +184,18 @@ void flushCb(lv_disp_drv_t* drv, const lv_area_t* area, lv_color_t* color_p) {
     lv_disp_flush_ready(drv);
 }
 
-// Keyboard key: the shell sees it first (back, shortcuts, PIN, send), then LVGL.
-void sendKey(uint32_t k) {
-    if (bothy::ui::shell::running() && bothy::ui::shell::key(k)) return;
-    g.keys.push_back(k);
+// Keyboard key: the shell sees it first (back, shortcuts, PIN, send), then LVGL, in press order with the touch keys
+// (pumpInput, like the firmware's main.cpp).
+void sendKey(uint32_t k) { g.input.key(k); }
+void sendTouch(TouchKey k) { g.input.touch(uint8_t(k == TouchKey::Left ? 0 : k == TouchKey::Center ? 1 : 2)); }
+
+void pumpInput() {
+    namespace shell = bothy::ui::shell;
+    g.input.pump([](uint32_t k) { return shell::running() && shell::key(k); },
+                 [](uint8_t id) {
+                     if (shell::running())
+                         shell::touchKey(id == 0 ? TouchKey::Left : id == 1 ? TouchKey::Center : TouchKey::Right);
+                 });
 }
 
 void pointerRead(lv_indev_drv_t*, lv_indev_data_t* data) {
@@ -202,9 +211,7 @@ void keypadRead(lv_indev_drv_t*, lv_indev_data_t* data) {
         data->key = last;
         data->state = LV_INDEV_STATE_RELEASED;
         release_pending = false;
-    } else if (!g.keys.empty()) {
-        last = g.keys.front();
-        g.keys.pop_front();
+    } else if (g.input.nextForLvgl(last)) {
         data->key = last;
         data->state = LV_INDEV_STATE_PRESSED;
         release_pending = true;
@@ -212,7 +219,7 @@ void keypadRead(lv_indev_drv_t*, lv_indev_data_t* data) {
         data->key = last;
         data->state = LV_INDEV_STATE_RELEASED;
     }
-    data->continue_reading = !g.keys.empty() || release_pending;
+    data->continue_reading = release_pending;  // press and release in one read; the next key comes from pumpInput
 }
 
 uint32_t sdlKeyToLv(SDL_Keycode k) {
@@ -350,7 +357,7 @@ void runEvent(const TimedEvent& e) {
     } else if (e.name == "key") {
         if (uint32_t k = keyByName(e.arg)) sendKey(k);
     } else if (e.name == "touch") {
-        shell::touchKey(e.arg == "left" ? TouchKey::Left : e.arg == "center" ? TouchKey::Center : TouchKey::Right);
+        sendTouch(e.arg == "left" ? TouchKey::Left : e.arg == "center" ? TouchKey::Center : TouchKey::Right);
     } else if (e.name == "scroll") {  // the device's BOOT button: scroll=down (short press) / scroll=up (hold)
         bothy::ui::shell::scrollPage(e.arg == "up" ? -1 : +1);
     } else if (e.name == "lock") {
@@ -541,8 +548,7 @@ int main(int argc, char** argv) {
                             for (int i = 0; i < 3; ++i) {
                                 const SDL_Rect r = touchKeyRect(i, s);
                                 if (SDL_PointInRect(&p, &r))
-                                    bothy::ui::shell::touchKey(i == 0 ? TouchKey::Left : i == 1 ? TouchKey::Center
-                                                                                                 : TouchKey::Right);
+                                    sendTouch(i == 0 ? TouchKey::Left : i == 1 ? TouchKey::Center : TouchKey::Right);
                             }
                             break;
                         }
@@ -570,9 +576,9 @@ int main(int argc, char** argv) {
                                                               "announce", "battery", "tray", "alert"};
                             runEvent({g.now, kEv[k - SDLK_1], k == SDLK_7 ? "8" : ""});
                         } else if (k == SDLK_F4) sendKey(bothy::ui::shell::kKeyMic);  // keyboard mic key (D21)
-                        else if (k == SDLK_F1) bothy::ui::shell::touchKey(TouchKey::Left);
-                        else if (k == SDLK_F2) bothy::ui::shell::touchKey(TouchKey::Center);
-                        else if (k == SDLK_F3) bothy::ui::shell::touchKey(TouchKey::Right);
+                        else if (k == SDLK_F1) sendTouch(TouchKey::Left);
+                        else if (k == SDLK_F2) sendTouch(TouchKey::Center);
+                        else if (k == SDLK_F3) sendTouch(TouchKey::Right);
                         else if (k == SDLK_F9) bothy::ui::shell::lock();
                         else if (k == SDLK_PAGEDOWN) bothy::ui::shell::scrollPage(+1);  // BOOT button, short
                         else if (k == SDLK_PAGEUP) bothy::ui::shell::scrollPage(-1);    // BOOT button, held
@@ -605,6 +611,7 @@ int main(int argc, char** argv) {
                    g.now - g.shell_start >= g.opt.events[g.next_event].at) {
                 runEvent(g.opt.events[g.next_event++]);
             }
+            pumpInput();
             bothy::ui::shell::tick(g.now);
             if (g.backend && g.backend->takeRestart()) {  // Power > Restart: reboot like F5
                 bothy::ui::shell::stop();

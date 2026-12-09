@@ -111,6 +111,13 @@ target_compile_options(test_link_policy PRIVATE ${WARN} $<$<BOOL:${BOTHY_SANITIZ
 target_link_options(test_link_policy PRIVATE $<$<BOOL:${BOTHY_SANITIZE}>:${SAN}>)
 add_test(NAME link_policy COMMAND test_link_policy)
 
+# Key order between the shell and LVGL (src/ui/InputQueue.h, owner report 2026-12-09: half-sent messages).
+add_executable(test_input_queue test_input_queue.cpp)
+target_include_directories(test_input_queue PRIVATE ${BOTHY_ROOT}/src)
+target_compile_options(test_input_queue PRIVATE ${WARN} $<$<BOOL:${BOTHY_SANITIZE}>:${SAN}>)
+target_link_options(test_input_queue PRIVATE $<$<BOOL:${BOTHY_SANITIZE}>:${SAN}>)
+add_test(NAME input_queue COMMAND test_input_queue)
+
 # Fuzz entry points replayed over the seed corpus and fixed-seed random inputs.
 foreach(t pdu at modem cbm cmux)
   add_executable(replay_${t} fuzz/fuzz_${t}.cpp fuzz/replay_main.cpp)

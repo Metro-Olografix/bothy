@@ -139,6 +139,7 @@ Findings that change the plan:
 | Boot screen | Drawn on the device: one full refresh, then one partial per stage, then the shell |
 | Voice notes | "Recording stopped" at once: e-paper refresh starved the memo heartbeat (`04`). Console record 6 s → ready → discard with clean phases after the fix; sending to a peer: owner's test |
 | Voice notes with Wi-Fi (2026-12-09) | Owner: takes stopped after 2-3 s. Not enough internal RAM, heartbeat wrap across cores, heartbeat gap at start, 80 ms encode budget (`04`). After the fixes: 3.7 / 10.2 / 11.6 s takes back to back, Wi-Fi and hub up. Power off on battery and power-button restart: work (owner) |
+| Half-sent messages (2026-12-09) | Owner: typing while a thread was still loading sent an unfinished message. The shell handled Enter (and the send touch key) as soon as the key was polled, while the characters before it still waited for LVGL; after a stalled UI loop the burst sent only what had reached the box. Reproduced in the simulator (4 of 14 bytes sent). Fixed with one ordered queue for keys and touch keys (`src/ui/InputQueue.h`, `tests/host/test_input_queue`); simulator sends 14 of 14. Flashed, boot clean; the owner's typing test on the device is open |
 | Power menu | Built; power off is refused on USB (charger REG0B VBUS status). Power off on battery and turning it back on with the power button (+Z side): work (owner, 2026-12-09) |
 
 Not yet covered by an env: ES8311, haptics, GNSS, fuel gauge (step 12) and the power profile (step 13); they come
