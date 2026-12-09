@@ -20,9 +20,9 @@ constexpr uint32_t kDrainEveryMs = 120000;  // -1 % battery (fake)
 constexpr uint32_t kAnnounceEveryMs = 45000;
 
 const char* const kIdentity = "5a3c9e1f2b7d4c8a9e0f1a2b3c4d5e6f";
-const char* const kAnna = "a1b2c3d4e5f60718293a4b5c6d7e8f90";
+const char* const kAlice = "a1b2c3d4e5f60718293a4b5c6d7e8f90";
 const char* const kBase = "c0ffee00c0ffee00c0ffee00c0ffee00";
-const char* const kGiulia = "9f8e7d6c5b4a39281706f5e4d3c2b1a0";
+const char* const kCarol = "9f8e7d6c5b4a39281706f5e4d3c2b1a0";
 const char* const kRelay = "77e1d2c3b4a5968778695a4b3c2d1e0f";
 const char* const kPn = "e0e1e2e3e4e5e6e7e8e9eaebecedeeef";
 
@@ -64,10 +64,10 @@ void FakeBackend::load(Model& m) {
         m.mesh.last_sync = t - 3 * 3600;
 
         m.contacts = {
-            {1, "Anna", "+39 000 000 0001", kAnna},
+            {1, "Alice", "+39 000 000 0001", kAlice},
             {2, "Base camp", "", kBase},
-            {3, "Marco", "+39 000 000 0002", ""},
-            {4, "Giulia", "+39 000 000 0003", kGiulia},
+            {3, "Bob", "+39 000 000 0002", ""},
+            {4, "Carol", "+39 000 000 0003", kCarol},
         };
 
         auto conv = [&](uint32_t id, Kind k, const char* title, const char* addr) {
@@ -90,24 +90,24 @@ void FakeBackend::load(Model& m) {
         };
         Conversation base = conv(1, Kind::Lxmf, "Base camp", kBase);
         base.messages.push_back(msg(false, "Welcome to the mesh. I echo whatever you send me (simulator bot).", 7200, Via::LoRa));
-        Conversation marco = conv(2, Kind::Sms, "Marco", "+39 000 000 0002");
-        marco.messages.push_back(msg(false, "Are you coming up on Saturday?", 90000, Via::Cellular));
-        marco.messages.push_back(msg(true, "Yes, if the weather holds", 89000, Via::Cellular));
-        marco.messages.back().state = Delivery::Sent;
-        Conversation anna = conv(3, Kind::Lxmf, "Anna", kAnna);
-        anna.messages.push_back(msg(true, "Where are you now?", 1500, Via::LoRa));
-        anna.messages.push_back(msg(false, "Reached the hut, signal is good here. Città, perché: accents fold to ASCII.", 1200, Via::LoRa));
-        anna.unread = 1;
-        m.conversations = {base, marco, anna};
+        Conversation bob = conv(2, Kind::Sms, "Bob", "+39 000 000 0002");
+        bob.messages.push_back(msg(false, "Are you coming up on Saturday?", 90000, Via::Cellular));
+        bob.messages.push_back(msg(true, "Yes, if the weather holds", 89000, Via::Cellular));
+        bob.messages.back().state = Delivery::Sent;
+        Conversation alice = conv(3, Kind::Lxmf, "Alice", kAlice);
+        alice.messages.push_back(msg(true, "Where are you now?", 1500, Via::LoRa));
+        alice.messages.push_back(msg(false, "Reached the hut, signal is good here. Città, perché: accents fold to ASCII.", 1200, Via::LoRa));
+        alice.unread = 1;
+        m.conversations = {base, bob, alice};
 
         CallLogEntry missed;
         missed.number = "+39 000 000 0002";
-        missed.name = "Marco";
+        missed.name = "Bob";
         missed.dir = CallDir::Missed;
         missed.time = t - 20000;
         CallLogEntry out;
         out.number = "+39 000 000 0001";
-        out.name = "Anna";
+        out.name = "Alice";
         out.dir = CallDir::Outgoing;
         out.time = t - 3 * 86400;
         out.duration_s = 252;
@@ -126,10 +126,10 @@ void FakeBackend::load(Model& m) {
         };
         m.mesh.announces = {
             ann("Base camp", kBase, 1, 300, -92, 7.5f, false),
-            ann("Anna", kAnna, 2, 1300, -108, 1.25f, false),
+            ann("Alice", kAlice, 2, 1300, -108, 1.25f, false),
             ann("Valley PN", kPn, 1, 900, -97, 5.0f, true),
             ann("Ridge relay", kRelay, 1, 60, -85, 9.0f, false),
-            ann("Giulia", kGiulia, 3, 5400, -115, -3.5f, false),
+            ann("Carol", kCarol, 3, 5400, -115, -3.5f, false),
         };
     }
     applied_ = m.settings;
@@ -493,7 +493,7 @@ void FakeBackend::syncPropagation() {
         emit(Change::Mesh);
         if (pn_delivered_ || !cfg_.seed) return;
         pn_delivered_ = true;
-        const uint32_t conv = openConversation(Kind::Lxmf, kGiulia, "Giulia");
+        const uint32_t conv = openConversation(Kind::Lxmf, kCarol, "Carol");
         receive(conv, "Left this on the propagation node while you were out of range.", Via::Propagation);
     });
 }
@@ -760,10 +760,10 @@ bool FakeBackend::inject(const std::string& name, const std::string& arg) {
             std::printf("[sim] sms ignored: modem not registered\n");
             return true;
         }
-        const uint32_t conv = openConversation(Kind::Sms, "+39 000 000 0002", "Marco");
+        const uint32_t conv = openConversation(Kind::Sms, "+39 000 000 0002", "Bob");
         receive(conv, kSms[r % 3], Via::Cellular);
     } else if (name == "lxmf") {
-        const uint32_t conv = openConversation(Kind::Lxmf, kAnna, "Anna");
+        const uint32_t conv = openConversation(Kind::Lxmf, kAlice, "Alice");
         receive(conv, kLx[r % 3], Via::LoRa);
     } else if (name == "call") {
         if (m_->call.state != CallState::Idle || st.modem != ModemState::Idle) {

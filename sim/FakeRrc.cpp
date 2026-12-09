@@ -134,7 +134,7 @@ void FakeBackend::rrcConnect(const std::string& hub) {
         // Rooms joined in an earlier session come back as saved, then rejoin.
         if (rrc_lines_.empty()) {
             RrcLine l;
-            l.nick = "marta / 3fa01c22e9b1";
+            l.nick = "dave / 3fa01c22e9b1";
             l.text = "Hut is open, wood is dry";
             l.time = now() - 3600;
             rrc_lines_.push_back({"hut", {l}});
@@ -295,7 +295,7 @@ bool FakeBackend::rrcInject(const std::string& name) {
             return true;
         }
         RrcLine l;
-        l.nick = "piero / 51c3aa0f7d20";
+        l.nick = "erin / 51c3aa0f7d20";
         l.text = kChatter[rrc_rot_++ % 3];
         l.time = now();
         rrcAdd(room, l, true);
