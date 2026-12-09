@@ -346,7 +346,7 @@ public:
         io_.set(XL9555_MODEM_EN, on);
     }
     void setPowerKey(bool pressed) override { io_.set(XL9555_MODEM_PWRKEY, pressed); }
-    // Speakerphone only (CLAUDE.md): P12 HIGH routes the modem to the speaker, P06 HIGH enables the amplifier.
+    // Speakerphone only (AGENTS.md): P12 HIGH routes the modem to the speaker, P06 HIGH enables the amplifier.
     // Off restores the defaults of expanderSafeDefaults (ES8311 route, amplifier off).
     void setCallAudio(bool on) override {
         std::lock_guard<std::mutex> g(audioMtx);

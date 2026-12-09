@@ -154,7 +154,7 @@ bool command(const char* line) {
         }
         const std::string name(room, sp - room);
         submit("say", bound(core::Action::Message, name.c_str()), reinterpret_cast<const uint8_t*>(sp + 1),
-               std::strlen(sp + 1));  // never log the text (CLAUDE.md)
+               std::strlen(sp + 1));  // never log the text (AGENTS.md)
     } else if (!std::strcmp(arg, "off")) {
         submit("off", bound(core::Action::Disconnect));
     } else {

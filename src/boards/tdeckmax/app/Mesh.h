@@ -5,7 +5,7 @@
 // follows ratspeak-handheld 2e91b8ed src/core/runtime/LvglApplication.cpp setup() (references/), minus Wi-Fi/TCP,
 // GPS, audio and ratspeak's UI. The UI reaches it only through client() (FirmwareBackend).
 //
-// Boot order (CLAUDE.md): the XL9555 must already have applied its safe defaults (LoRa rail on) and the entropy
+// Boot order (AGENTS.md): the XL9555 must already have applied its safe defaults (LoRa rail on) and the entropy
 // DRBG must be seeded before begin(): identity keys are generated in there.
 #pragma once
 

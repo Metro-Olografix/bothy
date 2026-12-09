@@ -1,6 +1,6 @@
 // Bothy on the T-Deck Max.
 //
-// Boot order (CLAUDE.md: the XL9555 comes before LoRa, touch, keyboard and modem):
+// Boot order (AGENTS.md: the XL9555 comes before LoRa, touch, keyboard and modem):
 //   1. entropy seeded inside a bootloader_random_enable() window (docs/13 §7)
 //   2. XL9555 safe defaults: modem rail OFF, LoRa/GPS/IMU rails on, resets released (docs/09 step 3)
 //   3. e-paper (GxEPD2) and LVGL, so the boot screen shows the stages that follow
@@ -309,7 +309,7 @@ void pollConsole() {
                 backend.startMemo(backend.openConversation(bothy::model::Kind::Lxmf, line + 5, ""));
             } else if (!std::strcmp(line, "inbox")) {
                 // Owner's explicit request on the console only: conversation titles and unread counts, and the most
-                // recent LXMF conversation is loaded for "read". Never called automatically (CLAUDE.md).
+                // recent LXMF conversation is loaded for "read". Never called automatically (AGENTS.md).
                 auto& m = bothy::ui::shell::model();
                 const bothy::model::Conversation* top = nullptr;
                 for (const auto& c : m.conversations) {

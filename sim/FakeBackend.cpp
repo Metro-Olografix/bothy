@@ -11,7 +11,7 @@
 using namespace bothy::model;
 using bothy::ui::Alert;
 
-// Logs follow the firmware rule (CLAUDE.md): never print phone numbers or message text.
+// Logs follow the firmware rule (AGENTS.md): never print phone numbers or message text.
 
 namespace {
 

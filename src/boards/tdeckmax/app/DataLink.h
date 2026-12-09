@@ -2,7 +2,7 @@
 //
 // The modem task owns the multiplexer and drives this: it dials ATD*99# on the data DLCI, and on CONNECT calls
 // start(); every byte the modem sends on that DLCI then goes to input(), and lwIP's PPP frames come back through the
-// writer given to start(). IP and TLS run on the ESP32: the modem only carries encrypted bytes (CLAUDE.md).
+// writer given to start(). IP and TLS run on the ESP32: the modem only carries encrypted bytes (AGENTS.md).
 // Pattern after esp_modem's netif glue (Apache-2.0): references/esp-protocols/components/esp_modem/src/
 // esp_modem_netif.cpp (driver post_attach + transmit, esp_netif_receive, NETIF_PPP_STATUS / IP_EVENT_PPP_*).
 #pragma once

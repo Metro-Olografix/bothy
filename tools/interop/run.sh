@@ -11,7 +11,7 @@
 # clones it from GitHub. No RNS interface is ever opened.
 # Voice memo rows (AUD, D21) need Bothy's Codec2 library and upstream c2enc/c2dec: built here from
 # tests/audio's CMake project into work/audio-build (no sanitizers; rust/build.rs links the libraries).
-# Uses the system Rust (`cargo +system`, see CLAUDE.md); the core's rust-toolchain.toml pin
+# Uses the system Rust (`cargo +system`, see AGENTS.md); the core's rust-toolchain.toml pin
 # (1.87.0) is not needed for a host build.
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"

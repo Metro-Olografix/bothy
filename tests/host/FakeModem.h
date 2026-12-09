@@ -240,7 +240,7 @@ struct Rig {
         return std::vector<std::string>(uart.cmds.begin() + static_cast<long>(mark), uart.cmds.end());
     }
 
-    // Owner rules that must hold in every transcript (docs/16 D14, D15; CLAUDE.md NV writes).
+    // Owner rules that must hold in every transcript (docs/16 D14, D15; AGENTS.md NV writes).
     bool forbiddenSeen(std::string* which = nullptr) const {
         for (const std::string& c : uart.cmds) {
             const bool bad = c.rfind("AT+CNMP", 0) == 0 || c.rfind("AT+CPIN=", 0) == 0 || c.rfind("AT+CLCK", 0) == 0 ||

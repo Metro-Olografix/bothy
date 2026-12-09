@@ -1,7 +1,7 @@
 # 13 — Security: threat model, what the hardware can deliver, and the plan
 
 Research snapshot: 2026-11-25. Sources are listed inline and in `12-sources.md` → "Security". Items marked
-*inferred* or *unverified* are not facts yet: do not build hard assumptions on them (see CLAUDE.md).
+*inferred* or *unverified* are not facts yet: do not build hard assumptions on them (see AGENTS.md).
 
 **Status after the owner decisions (2026-11-25): this document is the design for a later phase, not the current
 plan.** Read it with these corrections:
@@ -106,7 +106,7 @@ holds only ciphertext whose key is not on the device.
    locks `DIS_USB_JTAG`, `DIS_USB_SERIAL_JTAG`, `DIS_PAD_JTAG`, `DIS_USB_OTG`, `DIS_DOWNLOAD_MANUAL_ENCRYPT`, and
    more. **Decide every USB/JTAG bit before enabling flash encryption.**
 3. Flash encryption in development mode can be turned off only once per chip (3-bit counter).
-4. All of this is **irreversible**. Per CLAUDE.md, burning eFuses is a destructive operation: owner approval first,
+4. All of this is **irreversible**. Per AGENTS.md, burning eFuses is a destructive operation: owner approval first,
    rehearse on a spare unit.
 
 **What a locked device still allows:** signed OTA performed by the running app from any source (SD card, our own
@@ -290,7 +290,7 @@ What the firmware can do (AT manual V1.09 section numbers in brackets):
 | **Least functionality** | Never use `AT+CFOTA`, `AT+CLBS`, or the modem's internal TCP/SSL/HTTP/MQTT stacks for user data; read `AT+AUTOREGCFG` once and confirm it is off [33.2.2]. A PDP context is opened **only** for PPP to the ESP32, only while the user has data on (`14`) | Before the LTE data scope (2026-11-25) this row said "no PDP contexts, bar data on the SIM"; that still applies to a user who keeps data off. |
 | **SIM PIN** | `AT+CLCK="SC",1,<pin>`, `AT+CPIN`, `AT+SPIC` [6.2] | Enter PIN at boot from the user; never store it in plaintext. |
 | **SIM change alarm** | Compare `AT+CICCID` / `AT+CIMI` against stored hashes; `AT+UIMHOTSWAPON` | |
-| **"Allow 2G" toggle** | `AT+CNMP=38` (LTE only) | **AUTO_SAVE = NV write → owner approval (CLAUDE.md).** Without working VoLTE, LTE-only means **no calls at all** (CSFB needs 2G). Re-allow 2G for 112 calls, as Android does. |
+| **"Allow 2G" toggle** | `AT+CNMP=38` (LTE only) | **AUTO_SAVE = NV write → owner approval (AGENTS.md).** Without working VoLTE, LTE-only means **no calls at all** (CSFB needs 2G). Re-allow 2G for 112 calls, as Android does. |
 | **Downgrade / jamming monitor** | `AT+CNSMOD=1` RAT-change URC [4.2.11], `AT+CPSI?` [4.2.9], `AT+CREG=2`, `AT+CNETCI`, `AT+SJDR`/`AT+SJDCFG` jamming (firmware ≥ A011B04) [36] | Plus a GNSS-tagged local cell table: unknown strong cell, LAC change while stationary, 2G cell with no neighbours. Weak heuristics; a compromised modem can fake them. |
 | **Clock** | Do not trust NITZ (`AT+CTZU=1` lets a fake cell set the time); use GNSS time for anything security-relevant | |
 | **Undocumented commands** | Probe `AT+CSHELL=?` and similar once on the real unit | `AT+CSHELL` is a root shell on SIMCom SIM7600G (CVE-2025-26412); no A76XX advisory found. |
@@ -309,7 +309,7 @@ number, CNAP name, USSD, cell broadcast).
 - Strip control and bidi characters before displaying names or SMS text.
 - Match responses to the pending command; ignore unsolicited `OK`/`RING`.
 - Never act on SMS content automatically. Rate-limit RI wakes (battery-drain DoS).
-- Never log numbers or SMS text by default (already a CLAUDE.md rule).
+- Never log numbers or SMS text by default (already a AGENTS.md rule).
 - Keep cell broadcast enabled: IT-alert (Italy's public warning system) uses it.
 
 **End-to-end confidentiality:** encrypted-SMS apps are dead (Silence, last release 2019). LXMF over LoRa is Bothy's

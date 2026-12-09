@@ -5,7 +5,7 @@
 // M1: LXMF conversations, messages, announces and LoRa status come from the mesh runtime (app/Mesh, through
 // handheld::ServiceClient). Everything else is still an A4 stub (M3 modem task, M4 power, M5 GNSS share): each stub
 // logs once with its tag so a flashed board shows which UI actions are not wired yet. Never log numbers or message
-// text (CLAUDE.md).
+// text (AGENTS.md).
 #pragma once
 
 #include <map>

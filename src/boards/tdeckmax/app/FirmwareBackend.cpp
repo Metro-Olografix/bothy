@@ -861,7 +861,7 @@ void FirmwareBackend::sendMessage(uint32_t id, const std::string& text) {
     conv->messages.push_back(std::move(msg));
     data_.request(net::DataPolicy::Reason::Send, millis());  // LTE if LoRa has not sent it within the grace period
     mesh::client().action(handheld::Operation::Send, conv->address, text, 0, [](const handheld::Result& r) {
-        Serial.printf("[lxmf] send: outcome %d\n", int(r.outcome));  // never the text (CLAUDE.md)
+        Serial.printf("[lxmf] send: outcome %d\n", int(r.outcome));  // never the text (AGENTS.md)
     });
 }
 

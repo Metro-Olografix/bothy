@@ -22,14 +22,14 @@ constexpr uint32_t kFullMs = 1207;
 GxEPD2_BW<GxEPD2_310_GDEQ031T10, GxEPD2_310_GDEQ031T10::HEIGHT> epd(
     GxEPD2_310_GDEQ031T10(EPD_CS, EPD_DC, EPD_RST, EPD_BUSY));
 
-// The refresh task. Its stack is in PSRAM (internal RAM is the limit with Wi-Fi up, CLAUDE.md): it only runs
+// The refresh task. Its stack is in PSRAM (internal RAM is the limit with Wi-Fi up, AGENTS.md): it only runs
 // GxEPD2's SPI writes, which copy from the frame buffer, and sleeps through the BUSY wait. Priority 2 on the UI's
 // core: its few ms of SPI work go ahead of the loop, then it sleeps until the panel is done.
 constexpr uint32_t kTaskStack = 4096;
 constexpr UBaseType_t kTaskPriority = 2;
 constexpr BaseType_t kTaskCore = 1;
 
-// The panel shares SPI with the SX1262 and the SD card (CLAUDE.md). A refresh holds the shared lock for its SPI
+// The panel shares SPI with the SX1262 and the SD card (AGENTS.md). A refresh holds the shared lock for its SPI
 // transfers but not for the 0.7-1.2 s BUSY wait: GxEPD2 calls this callback outside any transaction while it
 // polls BUSY, and the lock is handed back so the radio task can service DIO1 meanwhile. Only the refresh task (and
 // begin(), before that task exists) touches it.

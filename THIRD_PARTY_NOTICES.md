@@ -1,7 +1,8 @@
 # Third-party notices (Bothy)
 
-Bothy is for the owner's private use (decision D4 in `docs/16-decision-log.md`). This file lists what the source tree
-and the firmware contain; check every licence again before any distribution.
+Bothy is published as source only; no firmware binaries are distributed (decision D36 in `docs/16-decision-log.md`,
+which revisits D4). This file lists what the source tree and the firmware contain; check every licence again before
+any binary release.
 
 ## Code derived from ratspeak-handheld and Reticulum (Reticulum License)
 

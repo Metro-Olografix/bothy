@@ -8,7 +8,7 @@
 // The core has one history window. A room opened here takes it over from an LXMF thread (FirmwareBackend checks
 // roomOpen() before reading the window as LXMF), and opening a thread closes the room.
 //
-// Never logs message text, nicknames or room names (CLAUDE.md); hub hashes and counts only.
+// Never logs message text, nicknames or room names (AGENTS.md); hub hashes and counts only.
 #pragma once
 
 #include <cstdint>

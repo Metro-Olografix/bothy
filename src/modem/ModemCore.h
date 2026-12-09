@@ -1,7 +1,7 @@
 // ModemCore — the portable telephony core: command queue, response/URC dispatch and the modem state machine
 // (off → booting → registering → idle → incoming / outgoing / active, plus no_sim and error). Roadmap step A6.
 //
-// How the firmware drives it (one FreeRTOS task, CLAUDE.md "telephony module"):
+// How the firmware drives it (one FreeRTOS task, AGENTS.md "telephony module"):
 //   - UART RX bytes        → Modem::onBytes()
 //   - RI falling edge      → Modem::onRingIndicator()   (also a light-sleep wake source)
 //   - every few ms awake   → Modem::tick()               (timeouts, polls, DTR); msUntilNextWork() says how long

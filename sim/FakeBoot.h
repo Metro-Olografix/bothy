@@ -1,6 +1,6 @@
 // FakeBoot — stands in for the firmware boot sequence in the simulator.
 //
-// Stage order follows the bring-up order in CLAUDE.md / docs/09: XL9555 first (it gates every other peripheral),
+// Stage order follows the bring-up order in AGENTS.md / docs/09: XL9555 first (it gates every other peripheral),
 // then storage, input, LoRa, Reticulum, modem. Durations are rough guesses for a realistic feel, NOT measurements;
 // replace them with real timings once the hardware is on the bench.
 #pragma once

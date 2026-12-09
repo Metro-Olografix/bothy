@@ -53,7 +53,7 @@ SDStore sdStore;
 MessageStore messageStore;
 LXMFManager lxmf;
 // In PSRAM (CONFIG_SPIRAM_ALLOW_BSS_SEG_EXTERNAL_MEMORY): ~48 KB with the RRC session (D31), and internal RAM is
-// what Wi-Fi and voice notes run short of (CLAUDE.md). Only tasks touch it, never an ISR.
+// what Wi-Fi and voice notes run short of (AGENTS.md). Only tasks touch it, never an ISR.
 EXT_RAM_BSS_ATTR ProtocolRuntime protocolRuntime;
 ProtocolBackend* backend = &protocolRuntime;
 LoRaInterface loraIface(&radio);
@@ -597,7 +597,7 @@ bool command(const char* line) {
                              [](const handheld::Result& r) {
                                  Serial.printf("[mesh] send: outcome %d\n", int(r.outcome));
                              });
-        Serial.println("[mesh] send submitted");  // never log the text (CLAUDE.md)
+        Serial.println("[mesh] send submitted");  // never log the text (AGENTS.md)
         return true;
     }
     return false;

@@ -3,7 +3,7 @@
 // Hardware-independent (no LVGL, no Arduino) so that the same logic drives the GxEPD2 flush on the device and the
 // panel model in the desktop simulator, and can be unit-tested on the host.
 //
-// Rules (docs/04-display-input-audio.md, CLAUDE.md "E-paper"):
+// Rules (docs/04-display-input-audio.md, AGENTS.md "E-paper"):
 //  - Never refresh per change: wait until the frame has been stable for `settle_ms`, then push the union of all
 //    changed areas in one refresh.
 //  - The panel is busy for ~700 ms (partial) / ~1100 ms (full) — GxEPD2 GDEQ031T10 wait budgets. Changes that arrive

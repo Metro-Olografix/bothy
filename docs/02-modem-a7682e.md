@@ -144,7 +144,7 @@ There is no earpiece → calls are speakerphone. Echo cancellation: no dedicated
 ## Network mode
 
 `AT+CNMP=<mode>`: 2 automatic, 13 GSM only, 14 WCDMA only, 38 LTE only (`+CNMP: (2,13,14,38)`). AUTO_SAVE, so every
-write is an NV write that needs owner approval (CLAUDE.md); Bothy only reads it during testing (D15).
+write is an NV write that needs owner approval (AGENTS.md); Bothy only reads it during testing (D15).
 `AT+CNBP` band preference. `AT+CREG?` / `AT+CEREG?` / `AT+CGREG?` registration, `AT+CSQ` signal, `AT+CPSI?` serving cell.
 
 ## VoLTE / IMS

@@ -5,7 +5,7 @@
 // Pins and expander bits live in the firmware (docs/01-hardware-tdeck-max.md), never here.
 //
 // Threading: every call into Modem (onBytes, onRingIndicator, tick, the UI requests) must come from ONE task, the
-// modem task that owns UART1, RI and DTR (CLAUDE.md "telephony module"). The interfaces below are called back
+// modem task that owns UART1, RI and DTR (AGENTS.md "telephony module"). The interfaces below are called back
 // from inside those calls, on the same task.
 #pragma once
 
@@ -88,7 +88,7 @@ public:
 };
 
 // Optional diagnostics. The core never passes phone numbers or SMS text here; raw AT lines (which can contain
-// both) are passed only when ModemConfig::at_trace is set (CLAUDE.md: AT tracing behind a flag, off by default).
+// both) are passed only when ModemConfig::at_trace is set (AGENTS.md: AT tracing behind a flag, off by default).
 class ModemLogger {
 public:
     virtual ~ModemLogger() = default;

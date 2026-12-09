@@ -147,7 +147,7 @@ void RrcBridge::send(const std::string& body) {
     if (room_.empty() || body.empty() || send_id_) return;
     send_done_ = false;
     command(uint8_t(core::Action::Message), room_, body, true);
-    Serial.printf("[rrc] send %u bytes\n", unsigned(body.size()));  // never the text (CLAUDE.md)
+    Serial.printf("[rrc] send %u bytes\n", unsigned(body.size()));  // never the text (AGENTS.md)
 }
 
 void RrcBridge::poll(model::Model& m, uint32_t now_ms, std::vector<ui::Change>& out) {

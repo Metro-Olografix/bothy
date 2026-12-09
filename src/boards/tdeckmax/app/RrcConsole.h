@@ -12,7 +12,7 @@
 //   rrc rooms                joined rooms: phase, unread, people
 //   rrc say <room> <text>    send to a room (the text is never echoed)
 //   rrc off                  close the session (also through FirmwareBackend)
-// No message text is printed: incoming messages show as unread counts (CLAUDE.md, never log user text by default).
+// No message text is printed: incoming messages show as unread counts (AGENTS.md, never log user text by default).
 #pragma once
 
 namespace bothy::fw::rrc {

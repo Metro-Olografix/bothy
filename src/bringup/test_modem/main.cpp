@@ -1,10 +1,10 @@
 // test_modem (docs/09 bring-up step 10, Q3, Q15): modem power-up, identity, SIM, registration, IMS state.
 //
-// READ-ONLY: no AT command here writes NV settings (no AT+CNMP=, no IMS XML, no AT*PROD; CLAUDE.md, D15). Every
+// READ-ONLY: no AT command here writes NV settings (no AT+CNMP=, no IMS XML, no AT*PROD; AGENTS.md, D15). Every
 // command is in the A76XX AT manual V1.09 (references/_txt/A76XX_Series_AT_Command_Manual_V1.09.txt) except
 // AT+SIMCOMATI (named in docs/02, not in the manual: ERROR is an acceptable answer) and AT+CSHELL=? (docs/09 Q15:
 // probe once whether the undocumented root-shell command of the SIM7600G exists here).
-// IMEI/IMSI/ICCID are masked in the log; numbers and SMS text are never printed (CLAUDE.md). Type "raw" + Enter for
+// IMEI/IMSI/ICCID are masked in the log; numbers and SMS text are never printed (AGENTS.md). Type "raw" + Enter for
 // an unmasked AT passthrough on your own console.
 #include <Arduino.h>
 

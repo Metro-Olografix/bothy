@@ -4,7 +4,7 @@
 // Bothy — LilyGO T-Deck Max (H807) board configuration (roadmap step A4)
 //
 // Pins and addresses come from LilyGO `lib/TDeckMaxBoard/src/TDeckMaxBoard.h` @ 64a94511 (cited as
-// TDeckMaxBoard.h:<line>) and docs/01-hardware-tdeck-max.md. Never type a value from memory (CLAUDE.md).
+// TDeckMaxBoard.h:<line>) and docs/01-hardware-tdeck-max.md. Never type a value from memory (AGENTS.md).
 // This file follows ratspeak's BoardConfig.h contract: src/core reads the macros below.
 // =============================================================================
 
@@ -36,7 +36,7 @@
 #define HAS_BATTERY_MODEL false   // BQ27220 fuel gauge instead of ADC sense (docs/01 "Other")
 #define HAS_MODEM         true    // Bothy telephony module (A6/M3)
 
-// --- Persisted names: Bothy's own, never ratspeak's ratdeck_* (CLAUDE.md, docs/11-naming.md) ---
+// --- Persisted names: Bothy's own, never ratspeak's ratdeck_* (AGENTS.md, docs/11-naming.md) ---
 // NVS namespace names are limited to 15 characters.
 #define NVS_NS_IDENTITY         "bothy_id"
 #define NVS_NS_MSG              "bothy_msg"
@@ -97,7 +97,7 @@
 // (RadioLib SX126x::setCurrentLimit) = 56 = 0x38.
 #define LORA_OCP_TUNED         0x38
 
-// LoRa defaults: owner decision D9 / D16 (docs/16-decision-log.md). Changing them needs the owner (CLAUDE.md).
+// LoRa defaults: owner decision D9 / D16 (docs/16-decision-log.md). Changing them needs the owner (AGENTS.md).
 // 868.000 MHz, BW 125 kHz, SF 8, CR 4/5 (ratspeak encodes 4/5 as 5), +22 dBm (above the EU sub-band limit,
 // accepted by the owner; adjustable in Settings).
 #define LORA_DEFAULT_FREQ      868000000

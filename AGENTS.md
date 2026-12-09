@@ -1,4 +1,4 @@
-# CLAUDE.md — Bothy firmware
+# AGENTS.md — Bothy firmware
 
 You are working on **Bothy**, a custom firmware for the **LilyGO T-Deck Max (H807)**: ESP32-S3 handheld with 3.1"
 e-paper touch display, QWERTY keyboard, SX1262 LoRa, SIMCom A7682E LTE Cat-1 modem, GNSS, ES8311 audio, haptics.
@@ -12,7 +12,7 @@ Bothy has two jobs:
 Never route user data through the modem's own TLS/HTTP stacks. Wi-Fi is back (D29: station, off by default, uplink priority in Settings). **Still deferred** (D1): apps / messenger gateway
 (`docs/15-apps-and-messengers.md`); keep their UI behind feature flags that are off.
 
-Owner decisions are in `docs/16-decision-log.md` (D1–D24); the plan is `docs/10-roadmap.md` (Phase A without hardware,
+Owner decisions are in `docs/16-decision-log.md` (D1–D36); the plan is `docs/10-roadmap.md` (Phase A without hardware,
 then M0–M5, then phase C). Add a row to `16` for every new owner decision.
 
 Everything researched before this repo existed lives in `docs/`. Read `docs/00-project-brief.md` first, then the doc
@@ -30,7 +30,8 @@ for the area you are touching. Upstream code and datasheets are fetched with `sc
 - Do not commit SIMCom/LilyGO PDFs or other third-party binaries into this repo (licensing). Reference them.
 - Respect upstream licenses (see `docs/12-sources.md`, `THIRD_PARTY_NOTICES.md`). The **Reticulum License** applies to
   `protocol/`, `src/core/` and the Rust core (MIT + no-harm + no-AI-training-dataset clauses) — keep `LICENSE` and
-  `NOTICE`. GxEPD2 is GPL-3.0, incompatible with those clauses for distribution: fine only while Bothy is private (D4).
+  `NOTICE`. GxEPD2 is GPL-3.0, incompatible with those clauses for distribution: the repository is public as source only and
+  no firmware binary is published until the e-paper driver is replaced (D36, revisits D4).
 - Never add `Co-Authored-By` or any AI attribution to commits or PRs (owner instruction).
 - Commits are signed (1Password SSH key; the owner approves each signature). The unsigned commits of 2026-12-08 were
   re-signed the same evening (rebase, content unchanged).

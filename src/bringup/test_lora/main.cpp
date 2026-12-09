@@ -5,7 +5,7 @@
 // Sync word 0x12 -> register 0x1424, the value ratspeak's driver expects (src/core/radio/RadioConstants.h:87;
 // RadioLib SX126x::setSyncWord with control bits 0x44). Preamble 18 = ratspeak's default (TODO(A10): confirm).
 // TX is OFF unless you type 't' on the serial console; it then sends ONE non-Reticulum test packet at 2 dBm. Changing
-// the default TX power needs the owner (CLAUDE.md); this test never uses the default.
+// the default TX power needs the owner (AGENTS.md); this test never uses the default.
 #include <Arduino.h>
 #include <RadioLib.h>
 #include <SPI.h>

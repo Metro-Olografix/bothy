@@ -8,7 +8,7 @@ WhatsApp"). It changes the phase-1 assumption in `00` that the modem is only use
 calls and SMS. The app and messenger side is in `15-apps-and-messengers.md`; the security consequences are in
 `13-security.md` §9 and §14.
 
-Items marked *inferred*, *estimate* or *unverified* are not facts yet (see CLAUDE.md).
+Items marked *inferred*, *estimate* or *unverified* are not facts yet (see AGENTS.md).
 
 
 ## Status (2026-12-08, D24 — this document is the design again)
@@ -116,7 +116,7 @@ it would have to be vendored by hand. This is one more reason to settle S0 first
 (D24, 2026-12-08: cellular calls and SMS are frozen except 112, so in practice this is coexistence with a rare 112
 call and with the D14 SMS sweep on the AT DLCI.)
 
-With CMUX the telephony task (CLAUDE.md: "one FreeRTOS task owning UART1, RI and DTR") keeps ownership of the UART,
+With CMUX the telephony task (AGENTS.md: "one FreeRTOS task owning UART1, RI and DTR") keeps ownership of the UART,
 and becomes the owner of the CMUX multiplexer instead of the raw byte stream:
 
 ```text
@@ -139,7 +139,7 @@ UART1 ──► CMUX (owned by the modem task)
   user-set APN in `/sms/apn.cfg` (`references/Meck/examples/companion_radio/ui-new/ModemManager.cpp:27,285`).
   Bothy stores it under `/bothy/` and encrypted like every other SD file (`13` §6).
 - PDP context with `AT+CGDCONT` (AT manual §5.2.5). Check whether writing it is saved to NV on this firmware before
-  calling it at every boot; if it is AUTO_SAVE, treat it like the other NV writes in CLAUDE.md (ask the owner).
+  calling it at every boot; if it is AUTO_SAVE, treat it like the other NV writes in AGENTS.md (ask the owner).
 - **Data SIM vs voice SIM.** M2M SIMs are a bad idea for voice (`07`). The owner's normal voice SIM with a data
   plan is the expected case.
 
