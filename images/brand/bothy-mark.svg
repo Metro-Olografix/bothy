@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <title>Bothy</title>
+  <!-- Bothy mark: the stone shelter of the logo reduced to flat shapes (long roof, gable end with chimney, open
+       door). Two colours only, like the e-paper panel: ink #1C1C1E on paper #E8E5DC. -->
+  <rect width="64" height="64" rx="12" fill="#E8E5DC"/>
+  <g fill="#1C1C1E" stroke="#1C1C1E" stroke-linejoin="round">
+    <path d="M44 7h9v14h-9z M42.5 4.5h12v3.5h-12z" stroke="none"/>
+    <polygon points="3,35 38,35 48,17 13,17" stroke-width="2"/>
+    <polygon points="7,35 38,35 38,55 7,55" fill="#E8E5DC" stroke-width="3.5"/>
+    <polygon points="38,35 48,17 59,33 59,51 38,55" fill="#E8E5DC" stroke-width="3.5"/>
+    <rect x="17" y="40" width="8" height="15" stroke="none"/>
+    <polygon points="47,37 52,36.2 52,43 47,43.8" stroke="none"/>
+  </g>
+</svg>
