@@ -6,6 +6,7 @@
 #include <Arduino.h>
 #include <Preferences.h>
 
+#include <algorithm>
 #include <cstring>
 
 #include "Text.h"
@@ -304,9 +305,17 @@ void RrcBridge::pollStatus(model::Model& m, uint32_t now_ms, std::vector<ui::Cha
 
     if (hubs_ready_) {
         hubs_ready_ = false;
-        r.hubs = std::move(hubs_);
+        // The list is re-read every few seconds; only a real difference is a change (an app page rebuilt on every
+        // read lost what was being typed in it, 2026-12-09).
+        auto same = [](const model::RrcHub& a, const model::RrcHub& b) {
+            return a.address == b.address && a.name == b.name && a.route == b.route && a.hops == b.hops &&
+                   a.saved == b.saved && a.heard == b.heard && a.active == b.active;
+        };
+        if (!std::equal(r.hubs.begin(), r.hubs.end(), hubs_.begin(), hubs_.end(), same)) {
+            r.hubs = std::move(hubs_);
+            changed = true;
+        }
         hubs_.clear();
-        changed = true;
     }
     if (rooms_ready_) {
         rooms_ready_ = false;

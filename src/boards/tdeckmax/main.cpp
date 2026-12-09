@@ -303,6 +303,12 @@ void pollConsole() {
                     bothy::ui::shell::settingsChanged();
                     Serial.println("[net] hub saved, applied live");
                 }
+            } else if ((!std::strncmp(line, "rrc connect ", 12) && std::strlen(line) == 12 + 32) ||
+                       !std::strcmp(line, "rrc off")) {
+                // Through the backend like the Rooms app (D31): the hub is remembered and reconnected at boot;
+                // "rrc off" forgets it.
+                backend.rrcConnect(line[4] == 'c' ? std::string(line + 12) : std::string());
+                Serial.println(line[4] == 'c' ? "[rrc] connect (remembered)" : "[rrc] off (forgotten)");
             } else if (!std::strncmp(line, "memo ", 5) && std::strlen(line) == 5 + 32) {
                 backend.startMemo(backend.openConversation(bothy::model::Kind::Lxmf, line + 5, ""));
             } else if (!std::strcmp(line, "inbox")) {

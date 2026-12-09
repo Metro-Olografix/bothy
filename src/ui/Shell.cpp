@@ -517,6 +517,8 @@ void buildMenu() {
         std::string right;
         if (std::string(app->id()) == "messages" && m.unreadTotal()) right = std::to_string(m.unreadTotal()) + " new";
         if (std::string(app->id()) == "phone" && m.missedCalls()) right = std::to_string(m.missedCalls()) + " missed";
+        // RRC rooms (D31): counted here only, not on the face, which is also the lock screen.
+        if (std::string(app->id()) == "rrc" && m.rrc.unreadTotal()) right = std::to_string(m.rrc.unreadTotal()) + " new";
         w::row(body, std::string(app->icon()) + "   " + app->name(), "", right, [app] { openApp(app->id()); });
     }
     w::row(body, LV_SYMBOL_EYE_CLOSE "   Lock", "", "", [] { lock(); });

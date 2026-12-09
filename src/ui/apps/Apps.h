@@ -1,4 +1,4 @@
-// Built-in apps: Messages (LXMF, SMS, voice notes), Phone, Contacts, Mesh (the Reticulum node) and Settings.
+// Built-in apps: Messages (LXMF, SMS, voice notes), Rooms (RRC, D31), Phone, Contacts, Mesh (the Reticulum node) and Settings.
 // Each factory returns a new app; the shell owns it.
 #pragma once
 
@@ -10,6 +10,7 @@
 namespace bothy::ui::apps {
 
 App* makeMessages();
+App* makeRooms();  // RRC, D31
 App* makePhone();
 App* makeContacts();
 App* makeMesh();

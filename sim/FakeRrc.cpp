@@ -169,6 +169,7 @@ void FakeBackend::rrcNickname(const std::string& nick) {
 
 void FakeBackend::rrcDirectory() {
     Rrc& r = m_->rrc;
+    std::printf("[rrc] %u ms: directory requested\n", unsigned(now_ms_));
     if (!r.online()) {
         r.notice = "Hub unavailable";
         emit(Change::Rrc);
@@ -221,6 +222,7 @@ void FakeBackend::rrcJoin(const std::string& room, bool join) {
 }
 
 void FakeBackend::rrcOpenRoom(const std::string& room) {
+    if (room != m_->rrc.open_room) std::printf("[rrc] %u ms: open room '%s'\n", unsigned(now_ms_), room.c_str());
     m_->rrc.open_room = room;
     rrcShowRoom();
     emit(Change::RrcLines);
@@ -229,6 +231,7 @@ void FakeBackend::rrcOpenRoom(const std::string& room) {
 
 void FakeBackend::rrcSend(const std::string& text) {
     Rrc& r = m_->rrc;
+    std::printf("[rrc] %u ms: send %u bytes to %s\n", unsigned(now_ms_), unsigned(text.size()), r.open_room.c_str());
     const RrcRoom* rm = r.room(r.open_room);
     if (!r.online() || !rm || rm->state != RrcRoomState::Joined || r.sending || text.empty()) {
         r.notice = !r.online() ? "Hub unavailable" : "Join this channel first";
