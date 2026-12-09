@@ -9,12 +9,13 @@ Bothy has two jobs:
 1. **Reticulum/LXMF node** that joins the owner's Reticulum mesh network (Metro Olografix's, Abruzzo Off-Grid) over LoRa, and over LTE through the modem.
 2. **Phone substitute** when out, **over Reticulum** (D24, 2026-12-08): messages are LXMF, voice is voice notes (D21)
    and later live calls (LXST, D22). The A7682E is a **data link only** (PPP over CMUX, `docs/14-lte-data.md` option
-   B); cellular calls/SMS are frozen behind a feature flag that is off, **except 112**.
+   B); cellular calls/SMS are frozen behind a feature flag that is off. The 112 call that D24 kept is **off for now**
+   behind its own flag (D39, 2026-12-10).
 
 Never route user data through the modem's own TLS/HTTP stacks. Wi-Fi is back (D29: station, off by default, uplink priority in Settings). **Still deferred** (D1): apps / messenger gateway
 (`docs/15-apps-and-messengers.md`); keep their UI behind feature flags that are off.
 
-Owner decisions are in `docs/16-decision-log.md` (D1–D38); the plan is `docs/10-roadmap.md` (Phase A without hardware,
+Owner decisions are in `docs/16-decision-log.md` (D1–D40); the plan is `docs/10-roadmap.md` (Phase A without hardware,
 then M0–M5, then phase C). Add a row to `16` for every new owner decision.
 
 Everything researched before this repo existed lives in `docs/`. Read `docs/00-project-brief.md` first, then the doc
@@ -64,7 +65,8 @@ for the area you are touching. Upstream code and datasheets are fetched with `sc
 - **RI (GPIO7) floats when the modem rail is off** (level shifter unpowered): use `INPUT_PULLUP` and disable RI wake
   while the modem is off (measured 2026-12-08, `docs/02`).
 - **Calls are speakerphone only** (no earpiece): `AT+CSDVC=3`; set P12 HIGH + P06 HIGH during calls, restore afterwards.
-  With D24 this path is used for 112 only (cellular calls/SMS frozen, `BOTHY_CELLULAR=0`).
+  With D24 this path is used for 112 only (cellular calls/SMS frozen, `BOTHY_CELLULAR=0`), and D39 switches 112
+  off too for now (`BOTHY_EMERGENCY_CALL=0`).
   Calls have their own MEMS mic wired to the modem; the ESP32 does not process call audio.
 - **Modem policy during testing** (D14, D15, D17): no SIM PIN; never write `AT+CNMP` (automatic mode stays); store each
   SMS on SD, then delete it from the SIM; clock from network time, replaced by GNSS time when there is a fix.
@@ -75,7 +77,8 @@ for the area you are touching. Upstream code and datasheets are fetched with `sc
 - Touch is the **CST66xx** family (CST3530; I2C 0x1A, INT 12; identified 2026-12-08, `hal/Touch`); charger may be
   **SY6970 (0x6A) or BQ25896 (0x6B)** (this unit: SY6970). Haptics: DRV2605L (0x5A, P05).
 - The two side buttons are RST (hardware reset) and BOOT (GPIO0): BOOT scrolls pages (short = down, hold = up).
-  The power button is on the +Z long side (charger QON, inferred; not readable by the firmware).
+  The power button is on the +Z long side: `KEY1` shorts the SY6970's QON pin to ground and goes nowhere else
+  (schematic p.1, read 2026-12-10), and the charger has no register for QON, so the firmware cannot read it.
   There are no volume keys. Power off / restart: app list > Power (BATFET_DIS on the charger; not on USB).
   The three touch keys are configurable (Settings > Touch keys, NVS `bothy_ui` tk0-tk2).
 - Voice notes: ratspeak's memo worker stops a take when the UI heartbeat is older than 1 s; the UI loop feeds it while
@@ -148,9 +151,10 @@ for the area you are touching. Upstream code and datasheets are fetched with `sc
 - Firmware app modules (`src/boards/tdeckmax/app/`): `Mesh` (src/core runtime: LoRa, identity, LXMF, service task;
   TCP hub over the active uplink), `Telephony` (modem task: UART1/RI/DTR, CMUX, data DLCI dial), `DataLink` (PPP into
   lwIP), `WifiLink` (Wi-Fi station, D29: saved networks, scan; uplink chosen by `src/net/LinkPolicy.h`),
-  `RrcBridge` (D31: the core's RRC session onto `model::Rrc`, shown by the Rooms app `src/ui/apps/Rrc.cpp`; owns the history window while a room is open; never connects at boot (D32), room lines notify while a session is open),
+  `RrcBridge` (D31: the core's RRC session onto `model::Rrc`, shown by the Rooms app `src/ui/apps/Rrc.cpp`; owns the history window while a room is open; never connects at boot (D32), room lines notify while a session is open; hubs heard from announces are kept in flash across reboots, D40),
   `FirmwareBackend` (Backend.h for the UI; drives the LTE data link with `src/net/DataPolicy.h`, on demand by
-  default, D25), `EpdPanel`. Flags: `BOTHY_CELLULAR` (0, D24: SMS/calls off, 112 kept),
+  default, D25), `EpdPanel`. Flags: `BOTHY_CELLULAR` (0, D24: SMS/calls off),
+  `BOTHY_EMERGENCY_CALL` (0, D39: no 112 entry in the UI, `dial("112")` refused),
   `BOTHY_LTE_DATA` (1: CMUX at modem boot). USB console: `mesh`, `nodes`, `announce`, `send <hex> <text>`, `hub`,
   `hub <host> <port>` (saved like the Settings page, applied live), `ifac <lora|hub> <network_name> <passphrase>` /
   `ifac <lora|hub> off` (never echoed), `gps`, `gps on` (hold the receiver on for 15 min, D38), `gps ubx` (poll the UBX time once; `gps` shows the answer), `power` / `power flush` (battery, what is on, the SD power log, D38), `wifi`, `wifi scan`, `wifi on|off`, `wifi add "<name>" <password>` (D29; state and counts only, never echoes names or passwords), `lte`, `lte up` / `lte down` (hold /

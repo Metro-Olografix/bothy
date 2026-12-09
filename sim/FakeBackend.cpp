@@ -43,6 +43,7 @@ void FakeBackend::emit(Change::What what, uint32_t conv, uint32_t msg, bool inco
 void FakeBackend::load(Model& m) {
     m_ = &m;
     m.features.cellular = cfg_.cellular;
+    m.features.emergency_call = cfg_.emergency_call;
     const int64_t t = now();
     Status& st = m.status;
     st.storage_ok = boot_.storage_ok;
@@ -751,7 +752,7 @@ bool FakeBackend::inject(const std::string& name, const std::string& arg) {
     const int r = rot_++;
     Status& st = m_->status;
     if ((name == "sms" || name == "call") && !cfg_.cellular) {
-        // D24, like FirmwareBackend: SMS stay on the SD card only, cellular calls are rejected (112 still dials out).
+        // D24, like FirmwareBackend: SMS stay on the SD card only, cellular calls are rejected.
         std::printf("[sim] %s ignored: cellular is off (D24; --cellular turns it on)\n", name.c_str());
         return true;
     }

@@ -20,6 +20,8 @@ public:
     const char* name() const override { return shell::model().features.cellular ? "Phone" : "112"; }
     const char* icon() const override { return LV_SYMBOL_CALL; }
     char shortcut() const override { return 'p'; }
+    // D39: with cellular off and the 112 call off there is nothing to dial, so the app is not listed.
+    bool available() const override { return shell::model().features.phone(); }
     uint32_t badge() const override { return shell::model().missedCalls(); }
 
     void onChange(const Change& c) override {

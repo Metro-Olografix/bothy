@@ -343,9 +343,11 @@ struct Settings {
 // ---------------------------------------------------------------- the whole thing
 
 // What the device offers (set by the backend at load). D24: the modem is a data link; cellular calls and SMS are
-// frozen behind a flag that is off, and only 112 stays callable.
+// frozen behind a flag that is off. D39: the 112 call is off too for now, behind its own flag.
 struct Features {
     bool cellular = false;  // cellular voice calls and SMS
+    bool emergency_call = false;  // 112 over the modem while cellular is off (D24); off for now (D39)
+    bool phone() const { return cellular || emergency_call; }  // is there anything to dial at all
     bool lora_rx_only = true;  // LoRa "RX only" exists below the UI (not in the firmware's core yet)
 };
 
@@ -382,7 +384,7 @@ struct Model {
         return n;
     }
     // Missed cellular calls. With cellular off (D24) incoming calls are rejected and 112 never calls back, so there
-    // is nothing to count: no "missed" on the face, the app list or the 112 entry.
+    // is nothing to count: no "missed" on the face or the app list.
     uint32_t missedCalls() const {
         if (!features.cellular) return 0;
         uint32_t n = 0;

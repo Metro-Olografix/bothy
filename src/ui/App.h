@@ -22,6 +22,8 @@ public:
     virtual const char* icon() const = 0;  // LV_SYMBOL_*
     virtual char shortcut() const = 0;     // letter that opens the app from the face or the app list
     virtual uint32_t badge() const { return 0; }
+    // false = not in the app list and not reachable by its shortcut or openApp (a feature that is switched off).
+    virtual bool available() const { return true; }
 
     // Lifecycle. `root` is the content area below the status bar; the app owns its children until onStop().
     virtual void onStart(lv_obj_t* root) = 0;

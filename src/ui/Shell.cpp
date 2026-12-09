@@ -106,7 +106,7 @@ App* appForKey(uint32_t k) {
     if (k >= 128) return nullptr;
     const char c = char(std::tolower(int(k)));
     for (auto& a : s.apps)
-        if (a->shortcut() == c) return a.get();
+        if (a->shortcut() == c && a->available()) return a.get();
     return nullptr;
 }
 
@@ -523,6 +523,7 @@ void buildMenu() {
     const Model& m = s.m;
     for (auto& a : s.apps) {
         App* app = a.get();
+        if (!app->available()) continue;
         std::string right;
         if (std::string(app->id()) == "messages" && m.unreadTotal()) right = std::to_string(m.unreadTotal()) + " new";
         if (std::string(app->id()) == "phone" && m.missedCalls()) right = std::to_string(m.missedCalls()) + " missed";
@@ -1067,7 +1068,7 @@ void openApp(const char* id) {
     std::string sid = id;
     defer([sid] {
         App* target = findApp(sid.c_str());
-        if (!target || s.locked) return;
+        if (!target || !target->available() || s.locked) return;
         if (s.app == target) {
             present();
             return;
@@ -1168,9 +1169,13 @@ void dial(const std::string& number) {
     std::string digits;
     for (char ch : number)
         if (ch != ' ') digits += ch;
-    const bool emergency = digits == "112";  // D24: the only cellular call while cellular is off
+    // D24: 112 is the only cellular call while cellular is off, and D39 switches it off too for now.
+    const bool emergency = digits == "112" && s.m.features.emergency_call;
     if (!s.m.features.cellular && !emergency) {
-        showToast(LV_SYMBOL_CALL " Calls go over Reticulum", "Cellular calls are off. 112 still works.", 0);
+        showToast(LV_SYMBOL_CALL " Calls go over Reticulum",
+                  s.m.features.emergency_call ? "Cellular calls are off. 112 still works."
+                                              : "Cellular calls are off, 112 included.",
+                  0);
         return;
     }
     if (emergency) {

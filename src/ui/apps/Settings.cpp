@@ -408,7 +408,9 @@ private:
                      "sleep. The cost while connected and idle is not measured yet; expect hours, not days.");
                 break;
             case LteData::Off:
-                note(body_, "No Reticulum over LTE. The modem stays registered for 112.");
+                note(body_, shell::model().features.emergency_call
+                                ? "No Reticulum over LTE. The modem stays registered for 112."
+                                : "No Reticulum over LTE. The modem stays registered.");
                 break;
         }
 
@@ -420,7 +422,10 @@ private:
     static void toggleModem() {
         if (cfg().modem_power) {
             w::confirm("Turn the modem off?",
-                       "No emergency calls (112) and no Reticulum over LTE until you turn it on again.", "Turn off", [] {
+                       shell::model().features.emergency_call
+                           ? "No emergency calls (112) and no Reticulum over LTE until you turn it on again."
+                           : "No Reticulum over LTE until you turn it on again.",
+                       "Turn off", [] {
                            cfg().modem_power = false;
                            changed();
                        });
@@ -704,19 +709,23 @@ private:
             cfg().radio_silence = !cfg().radio_silence;
             changed();
         });
+        // D39: the 112 call is off for now, so the notes promise it only when the feature is there.
+        const std::string modem_stays = shell::model().features.emergency_call
+                                            ? "the modem stays registered so 112 works"
+                                            : "the modem stays registered";
         if (shell::model().features.lora_rx_only)
-            note(body_,
-                 "Bothy stops transmitting: LoRa only listens, Wi-Fi and LTE data stay off. The modem stays "
-                 "registered so 112 works. Your interface settings are kept for when you turn it off.");
+            note(body_, "Bothy stops transmitting: LoRa only listens, Wi-Fi and LTE data stay off; " + modem_stays +
+                            ". Your interface settings are kept for when you turn it off.");
         else
-            note(body_,
-                 "Wi-Fi and LTE data stay off; the modem stays registered so 112 works. LoRa RX-only is not in this "
-                 "firmware yet: LoRa still transmits (announces, replies).");
+            note(body_, "Wi-Fi and LTE data stay off; " + modem_stays +
+                            ". LoRa RX-only is not in this firmware yet: LoRa still transmits (announces, replies).");
         option(body_, "Microphone", onOff(cfg().mic), [] {
             cfg().mic = !cfg().mic;
             changed();
         });
-        note(body_, "Off means the power rail is off. The 112 call microphone belongs to the modem.");
+        note(body_, shell::model().features.phone()
+                        ? "Off means the power rail is off. The call microphone belongs to the modem."
+                        : "Off means the power rail is off.");
         w::section(body_, "Home screen");
         option(body_, "Messages", previewText(cfg().lock_preview), [] {
             w::choose("Home screen shows", {{"No message icons", [] {

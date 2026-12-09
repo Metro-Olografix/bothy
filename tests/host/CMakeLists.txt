@@ -127,6 +127,20 @@ target_compile_options(test_input_queue PRIVATE ${WARN} $<$<BOOL:${BOTHY_SANITIZ
 target_link_options(test_input_queue PRIVATE $<$<BOOL:${BOTHY_SANITIZE}>:${SAN}>)
 add_test(NAME input_queue COMMAND test_input_queue)
 
+# One action per press of a touch key (src/ui/TouchKeyFilter.h, owner report 2026-12-10: back counted twice).
+add_executable(test_touch_keys test_touch_keys.cpp)
+target_include_directories(test_touch_keys PRIVATE ${BOTHY_ROOT}/src)
+target_compile_options(test_touch_keys PRIVATE ${WARN} $<$<BOOL:${BOTHY_SANITIZE}>:${SAN}>)
+target_link_options(test_touch_keys PRIVATE $<$<BOOL:${BOTHY_SANITIZE}>:${SAN}>)
+add_test(NAME touch_keys COMMAND test_touch_keys)
+
+# RRC hubs kept across a reboot (src/core/protocol/RrcHubStore.h, 2026-12-10).
+add_executable(test_rrc_hub_store test_rrc_hub_store.cpp)
+target_include_directories(test_rrc_hub_store PRIVATE ${BOTHY_ROOT}/src/core)
+target_compile_options(test_rrc_hub_store PRIVATE ${WARN} $<$<BOOL:${BOTHY_SANITIZE}>:${SAN}>)
+target_link_options(test_rrc_hub_store PRIVATE $<$<BOOL:${BOTHY_SANITIZE}>:${SAN}>)
+add_test(NAME rrc_hub_store COMMAND test_rrc_hub_store)
+
 # Propagation candidates kept across a reboot (src/core/protocol/PropagationNodes.h, 2026-12-09).
 add_executable(test_propagation_nodes test_propagation_nodes.cpp)
 target_include_directories(test_propagation_nodes PRIVATE ${BOTHY_ROOT}/src/core ${BOTHY_ROOT}/protocol/include)

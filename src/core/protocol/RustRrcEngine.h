@@ -1,5 +1,6 @@
 #pragma once
 #include "protocol/RrcTypes.h"
+#include "protocol/RrcHubStore.h"
 #include "protocol/RrcPreferences.h"
 #include "protocol/RrcDirectory.h"
 #include "protocol/RustLinkManager.h"
@@ -31,6 +32,13 @@ public:
     void learn(const rs_handheld_announce_event_t&);
     handheld::rrc::Status status() const;
     size_t hubs(handheld::rrc::HubView*, size_t capacity) const;
+    // BOTHY (2026-12-10): heard hubs survive a reboot (protocol/RrcHubStore.h).
+    // hubsRevision changes when the stored projection (address, key, name) does.
+    // A restored hub is listed as not heard and is the first to give its slot
+    // to a new announce; connecting to it asks for a path, like a saved hub.
+    uint32_t hubsRevision() const { return _hubsRevision; }
+    size_t storeHubs(uint8_t* out, size_t capacity) const;
+    bool restoreHubs(const uint8_t* in, size_t length);
     size_t rooms(handheld::rrc::RoomView*, size_t capacity) const;
     // Live + public (non-saved) projection. A null output counts this prefix;
     // the storage worker supplies saved rooms outside the active room table.
@@ -135,6 +143,7 @@ private:
     Deps _d;
     handheld::rrc::Status _status;
     Hub _hubs[handheld::rrc::HubCapacity];
+    uint32_t _hubsRevision = 0;
     Room _rooms[handheld::rrc::RoomCapacity];
     handheld::rrc::PersonView _people[handheld::rrc::PeopleCapacity];
     uint8_t _recent[handheld::rrc::DedupCapacity][16]{};

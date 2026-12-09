@@ -148,6 +148,7 @@ Findings that change the plan:
 | RRC (D31, 2026-12-09) | Console `rrc connect 7039005a...` with Wi-Fi up: path to the owner's hub over TCP (2 hops; once over LoRa), link up and identified, then stuck in "Identifying" with "Command transmission timed out": the HELLO expired in the same `loop()` pass that created it (unsigned wrap of `time - born`, upstream). After the fix: "Connected" to hub "RRC", directory (chatsubo, olografix), `rrc join chatsubo` → joined with 1 unread, `rrc leave` → saved. Internal heap 101 KB free with Wi-Fi, hub and the RRC session up (runtime in PSRAM). Not yet tested: sending to a room (`rrc say`), private notices, reconnect after an uplink change. Step 3 (same day): `rrc connect` through the backend, reboot → `[rrc] reconnecting to 7039005a...` (one Busy retry while the core reads its preferences) → Connected; 100 KB internal free. Owner: nickname changed from the Rooms app's Hub page (after a fix: the page was rebuilt every 5 s by a no-op hub list refresh and lost the typed text). Seen once after reconnect: notice "Busy: some hub messages were not saved" (storage busy with the boot scan?), to watch |
 | Half-sent messages (2026-12-09) | Owner: typing while a thread was still loading sent an unfinished message. The shell handled Enter (and the send touch key) as soon as the key was polled, while the characters before it still waited for LVGL; after a stalled UI loop the burst sent only what had reached the box. Reproduced in the simulator (4 of 14 bytes sent). Fixed with one ordered queue for keys and touch keys (`src/ui/InputQueue.h`, `tests/host/test_input_queue`); simulator sends 14 of 14. Flashed, boot clean; the owner's typing test on the device is open |
 | Touch key acts twice (2026-12-09) | Owner: one tap on back went back two pages. The CST66xx repeats the key's "down" report while the finger stays on it and `pollTouch` acted on every report. Now it acts on the press edge only (per-key state, cleared by the key's up report, an empty report or 300 ms without reports), like LilyGO's `HynTouch.cpp` `handle_key_report`. `[touch] key id N down/up` is now logged once per press. To check on the device: one tap = one action, and one down/up pair in the log |
+| Touch key still acts twice (2026-12-10) | Owner: the fix above did not work, back still counts twice. Cause found by reading the code, not yet confirmed on the device: `pollTouch` forgot the held key when 300 ms had passed since the last report it had read, and checked that before reading. Going back redraws a page (about 0.5 s for a thread), so the loop came back late, forgot the key and took the next "down" repeat of the same press as a new one. Now `src/ui/TouchKeyFilter.h` (host test `tests/host/test_touch_keys.cpp`): the silence timeout is checked only when nothing is waiting, and a key acts at most once every 250 ms. To check on the device: one tap on back from a thread goes back one page, and the console shows one `[touch] key id N down` per tap (a suppressed repeat prints `(ignored: same press)`). |
 | LoRa antenna (D37, 2026-12-09) | Settings > Interfaces > LoRa > Antenna: internal / external SMA on XL9555 P04, logged as `[lora] antenna ...` on a change. First measurement 2026-12-09, indoors, console `probe 233599b1...` (path request on LoRa; the reply comes from a transport node 1 hop away, the destination is 3 hops): internal -66 to -69 dBm, SNR 12.5-13.8 dB (4 replies); external (SMA) -69 to -76 dBm, SNR 12.2-13.0 dB (6 replies) plus one at -90 dBm / 8.5 dB. Internal was about 5 dB stronger here; the node is close, so repeat at range before drawing conclusions. Round-trip time (2.8-8.7 s) is the path-request stamp and the transport node, not the antenna |
 | Power menu | Built; power off is refused on USB (charger REG0B VBUS status). Power off on battery and turning it back on with the power button (+Z side): work (owner, 2026-12-09) |
 
@@ -160,7 +161,7 @@ with M4/M5. Driver notes found while writing them:
 ## Acceptance tests (phase-1 "daily carry")
 
 Rewritten 2026-12-09 for D24 (messages and voice over Reticulum, the modem as a data link, cellular calls/SMS
-frozen except 112) and D29 (Wi-Fi). The SMS and call tests of the earlier list are kept at the end and apply only
+frozen; 112 off for now, D39) and D29 (Wi-Fi). The SMS and call tests of the earlier list are kept at the end and apply only
 if `BOTHY_CELLULAR` is turned back on.
 
 Messages and mesh:
@@ -180,7 +181,8 @@ Voice:
 - A voice note recorded with Wi-Fi up reaches a Sideband user and plays back intelligibly on both ends.
 
 Emergency:
-- 112 dial path tested with the owner present, without completing a call, with and without a registered SIM.
+- 112 (off for now, D39; before turning `BOTHY_EMERGENCY_CALL` on): dial path tested with the owner present, without
+  completing a call, with and without a registered SIM.
 - An IT-alert (or operator test broadcast) is shown as an interrupting alert (D19).
 
 UI and power:

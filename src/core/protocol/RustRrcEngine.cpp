@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <cstring>
 #include <cstdio>
+#include <memory>
 #include <new>
 
 using namespace handheld::rrc;
@@ -153,13 +154,44 @@ void RustRrcEngine::learn(const rs_handheld_announce_event_t& event) {
     if (!hub) return;
     const bool same = hub->used && !memcmp(hub->view.address, event.destination_hash, 16);
     const bool saved = (same && hub->view.saved) || _bookmarks.find(event.destination_hash) >= 0;
+    const Hub before = *hub;
     *hub = {}; hub->used = true; hub->seen = now(); hub->view.saved = saved;hub->view.heard=true;
     memcpy(hub->publicKey, event.public_key, 64); memcpy(hub->view.address, event.destination_hash, 16);
     rs_handheld_rrc_span_t name{};
     if (rs_handheld_rrc_announce_name(event.app_data, event.app_data_len, &name) == RS_HANDHELD_OK)
         text(hub->view.name, sizeof hub->view.name, event.app_data + name.offset, name.length);
     if (!hub->view.name[0]) snprintf(hub->view.name, sizeof hub->view.name, "Hub %02x%02x%02x", event.destination_hash[0], event.destination_hash[1], event.destination_hash[2]);
+    // BOTHY: only a change of what is stored (not every repeated announce) asks for a flash write.
+    if (!same || memcmp(before.publicKey, hub->publicKey, 64) || strncmp(before.view.name, hub->view.name, sizeof hub->view.name))
+        ++_hubsRevision;
     changed();
+}
+size_t RustRrcEngine::storeHubs(uint8_t* out, size_t capacity) const {
+    // Heap, not the service task's stack (1.8 KiB of records).
+    std::unique_ptr<StoredHub[]> stored(new (std::nothrow) StoredHub[HubCapacity]); size_t count = 0;
+    if (!stored) return 0;
+    for (const auto& hub : _hubs) {
+        if (!hub.used) continue;
+        auto& item = stored[count++];
+        memcpy(item.address, hub.view.address, 16); memcpy(item.publicKey, hub.publicKey, 64);
+        memcpy(item.name, hub.view.name, sizeof item.name); item.name[sizeof item.name - 1] = 0;
+    }
+    return HubStore::encode(stored.get(), count, out, capacity);
+}
+bool RustRrcEngine::restoreHubs(const uint8_t* in, size_t length) {
+    std::unique_ptr<StoredHub[]> stored(new (std::nothrow) StoredHub[HubCapacity]);
+    const int count = stored ? HubStore::decode(in, length, stored.get(), HubCapacity) : -1;
+    if (count < 0) return false;
+    for (int i = 0; i < count; ++i) {
+        if (!nonzero(stored[i].address) || findHub(stored[i].address)) continue;
+        Hub* hub = nullptr;
+        for (auto& candidate : _hubs) if (!candidate.used) { hub = &candidate; break; }
+        if (!hub) break;
+        *hub = {}; hub->used = true; hub->seen = 0; // Oldest: the first slot a new announce takes.
+        memcpy(hub->view.address, stored[i].address, 16); memcpy(hub->publicKey, stored[i].publicKey, 64);
+        memcpy(hub->view.name, stored[i].name, sizeof hub->view.name); hub->view.name[sizeof hub->view.name - 1] = 0;
+    }
+    changed(); return true;
 }
 Status RustRrcEngine::status() const {
     auto value = _status;
@@ -172,6 +204,7 @@ size_t RustRrcEngine::hubs(HubView* output, size_t capacity) const {
     for (const auto& hub : _hubs) {
         if (!hub.used || used >= capacity) continue;
         auto& row = output[used++]; row = hub.view;
+        row.saved = row.saved || _bookmarks.find(row.address) >= 0; // BOTHY: a restored hub learns it here
         row.active = _status.phase != Phase::Disconnected && !memcmp(row.address, _status.hub, 16);
         row.ageSeconds = uint32_t(std::min(uint64_t(UINT32_MAX), (now() - hub.seen) / 1000));
         rs_handheld_route_t route{};

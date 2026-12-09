@@ -30,6 +30,7 @@
 #include "BootScreen.h"
 #include "EpdFlush.h"
 #include "InputQueue.h"
+#include "TouchKeyFilter.h"
 #include "Shell.h"
 #include "Theme.h"
 #include "app/EpdPanel.h"
@@ -154,32 +155,32 @@ void pointerRead(lv_indev_drv_t*, lv_indev_data_t* data) {
 }
 
 void pollTouch() {
-    static uint32_t lastReport = 0;
-    // The controller repeats the "down" report while a key is held, so one press used to act twice (owner,
-    // 2026-12-09: one tap on back went back two pages). Act on the press edge only, as LilyGO's HynTouch.cpp
-    // handle_key_report does (key_pressed[] per key).
-    static bool keyHeld[3] = {false, false, false};
+    // One action per press: the controller repeats "down" while a key is held, and the action itself (a page
+    // redraw) can keep this loop away for 0.5 s. The rules and their history are in src/ui/TouchKeyFilter.h.
+    static bothy::ui::TouchKeyFilter keys;
     bothy::hal::TouchReport r;
-    // Missed release report: no data for 300 ms while "down" means the finger is gone.
-    if (millis() - lastReport > 300) {
-        lastTouch.down = false;
-        keyHeld[0] = keyHeld[1] = keyHeld[2] = false;
-    }
+    bool any = false;
     while (touch.poll(r)) {
-        lastReport = millis();
+        any = true;
+        const uint32_t now = millis();
         bothy::ui::shell::activity();
         if (r.key) {
             const uint8_t id = r.key_id > 2 ? 2 : r.key_id;
-            if (r.key_down == keyHeld[id]) continue;  // a repeat of the state we already have
-            keyHeld[id] = r.key_down;
-            Serial.printf("[touch] key id %u %s\n", unsigned(r.key_id), r.key_down ? "down" : "up");
-            if (r.key_down) input.touch(id);  // in line with typed keys
+            const bool was = keys.held(id);
+            const bool act = keys.key(id, r.key_down, now);
+            if (was != r.key_down)
+                Serial.printf("[touch] key id %u %s%s\n", unsigned(r.key_id), r.key_down ? "down" : "up",
+                              r.key_down && !act ? " (ignored: same press)" : "");
+            if (act) input.touch(id);  // in line with typed keys
             continue;
         }
-        keyHeld[0] = keyHeld[1] = keyHeld[2] = false;  // an empty or a screen report: no key is held
+        keys.other(now);  // an empty or a screen report: no key is held
         if (r.down && !lastTouch.down) Serial.printf("[touch] down at %u,%u\n", unsigned(r.x), unsigned(r.y));
         lastTouch = r;
     }
+    // Missed release report: nothing waiting and no report for 300 ms means the finger is gone. Checked after
+    // reading, never before (a stalled loop must not forget a key that is still being reported).
+    if (!any && keys.idle(millis())) lastTouch.down = false;
 }
 
 void pollKeyboard() {

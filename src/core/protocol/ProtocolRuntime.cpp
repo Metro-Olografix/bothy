@@ -160,6 +160,7 @@ bool ProtocolRuntime::startEngines(FlashStore* flash, SDStore* sd, MessageStore*
     _propagationFlash = flash;
     restorePropagationNodes();
     _rrc.begin({_ctx, &_clock, &_pump, &_links, store, _identityHash});
+    restoreRrcHubs();
     // Keep qualified telephony internals, but no live-call hardware owner or
     // admission in the memo release. One worker belongs exclusively to memos.
     _voice.begin({_ctx,&_clock,&_pump,&_links,&_keymap,nullptr,this,
@@ -364,6 +365,7 @@ void ProtocolRuntime::end() {
         _keymap.flush(_clock.nowMs(), true);
         _ratchets.flushPeers(_ctx, millis(), true);
         flushPropagationNodes(true);
+        flushRrcHubs(true);
     }
     // Teardown order (header contract): pump quiesce (no late sink RX/TX into a
     // freed node) -> resource closes + link zeroize -> shutdown(ctx) -> free(buf).
@@ -383,6 +385,8 @@ void ProtocolRuntime::end() {
     _propagationFlash = nullptr;
     _propagationSaved = 0;
     _propagationSaveAt = 0;
+    _rrcHubsSaved = 0;
+    _rrcHubsSaveAt = 0;
     if (_ctx) {
         rs_handheld_rns_shutdown(_ctx);
         _ctx = nullptr;
@@ -440,6 +444,7 @@ void ProtocolRuntime::loop() {
     _ratchets.flushPeers(_ctx, millis(), false);
     _keymap.loop(_clock.nowMs());
     if (_enginesUp) flushPropagationNodes(false);
+    if (_enginesUp) flushRrcHubs(false);
     if (_enginesUp && _voiceEnabled && !_maintenanceRadio && _clock.nowMs() >= _nextVoiceAnnounce) {
         uint8_t raw[200], seed[5];size_t length=0;RustEntropy::fill(seed,sizeof seed);
         const bool sent=rs_handheld_voice_announce(_ctx,seed,RustClock::epochSecs(),0,raw,sizeof raw,&length)==RS_HANDHELD_OK && _pump.sendAll(raw,length);
@@ -454,7 +459,8 @@ bool ProtocolRuntime::persistData() {
     const bool keys = _keymap.flush(_clock.nowMs(), true);
     const bool peers = _ratchets.flushPeers(_ctx, millis(), true);
     const bool nodes = !_enginesUp || flushPropagationNodes(true);
-    return keys && peers && nodes;
+    const bool hubs = !_enginesUp || flushRrcHubs(true);
+    return keys && peers && nodes && hubs;
 }
 
 size_t ProtocolRuntime::pathCount() const {
@@ -604,6 +610,41 @@ bool ProtocolRuntime::flushPropagationNodes(bool force) {
         return false;
     }
     _propagationSaved = revision;
+    return true;
+}
+
+// BOTHY (2026-12-10): RRC hubs heard from announces survive a reboot, in the
+// same flash store and with the same write pacing as the propagation nodes.
+void ProtocolRuntime::restoreRrcHubs() {
+    if (!_propagationFlash) return;
+    const size_t max = handheld::rrc::HubStore::blobMax(handheld::rrc::HubCapacity);
+    std::unique_ptr<uint8_t[]> blob(new (std::nothrow) uint8_t[max]);
+    size_t length = 0;
+    if (!blob || !_propagationFlash->exists(PATH_RRC_HUBS) ||
+        !_propagationFlash->readFileFully(PATH_RRC_HUBS, blob.get(), max, length)) return;
+    if (!_rrc.restoreHubs(blob.get(), length)) {
+        Serial.println("[rrc] stored hubs unreadable; starting empty");
+        return;
+    }
+    _rrcHubsSaved = _rrc.hubsRevision();
+    Serial.printf("[rrc] %u hub(s) restored from flash\n", (unsigned)blob[4]);
+}
+
+bool ProtocolRuntime::flushRrcHubs(bool force) {
+    if (!_propagationFlash || _rrc.hubsRevision() == _rrcHubsSaved) return true;
+    const auto now = _clock.nowMs();
+    if (!force && now < _rrcHubsSaveAt) return false;
+    _rrcHubsSaveAt = now + 60000;
+    const size_t max = handheld::rrc::HubStore::blobMax(handheld::rrc::HubCapacity);
+    std::unique_ptr<uint8_t[]> blob(new (std::nothrow) uint8_t[max]);
+    if (!blob) return false;
+    const uint32_t revision = _rrc.hubsRevision();
+    const size_t length = _rrc.storeHubs(blob.get(), max);
+    if (!length || !_propagationFlash->writeAtomic(PATH_RRC_HUBS, blob.get(), length)) {
+        Serial.println("[rrc] saving hubs failed");
+        return false;
+    }
+    _rrcHubsSaved = revision;
     return true;
 }
 

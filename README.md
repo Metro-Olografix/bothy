@@ -68,8 +68,8 @@ and messages go from device to device over the mesh.
 
 > [!WARNING]
 > Bothy is experimental and runs on the author's own devices. There are no binary releases (see
-> [Licence](#licence)), and nothing here has been certified for anything. **Do not rely on it for emergency calls:**
-> 112 can be dialled, but that path has not been tested end to end.
+> [Licence](#licence)), and nothing here has been certified for anything. **It cannot place emergency calls:**
+> the 112 path has not been tested end to end and is switched off.
 
 ## What works
 
@@ -92,7 +92,7 @@ Everything below runs on the device. `docs/09-bringup-and-test-plan.md` keeps th
 - GNSS time and satellite status. The clock takes UTC from the u-blox receiver before it has a position fix.
 - Touch with configurable touch keys, haptics, the battery gauge, restart and power off.
 
-Cellular calls and SMS are switched off at build time (`BOTHY_CELLULAR=0`); only 112 stays callable. Live voice calls
+Cellular calls and SMS are switched off at build time (`BOTHY_CELLULAR=0`), and so is the 112 call for now (`BOTHY_EMERGENCY_CALL=0`). Live voice calls
 over Reticulum (LXST) are planned. Encryption at rest and a lock screen that actually protects anything come after
 everything else has been tested. Until then, keys and settings are stored in plaintext.
 

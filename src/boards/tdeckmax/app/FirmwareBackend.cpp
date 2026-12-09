@@ -43,9 +43,14 @@ bool bothyOnUsb();                         // main.cpp: VBUS present (charger RE
 uint32_t bothyEpdRefreshes();              // main.cpp: e-paper refreshes since boot (power log, D38)
 uint16_t bothyRails();                     // main.cpp: XL9555 output word, every rail (power log, D38)
 
-// D24: cellular voice calls and SMS are frozen behind this flag (off). 112 always works.
+// D24: cellular voice calls and SMS are frozen behind this flag (off).
 #ifndef BOTHY_CELLULAR
 #define BOTHY_CELLULAR 0
+#endif
+// D39 (2026-12-10): the 112 call that D24 kept is off for now, behind its own flag. With 0 the UI has no 112
+// entry and dial() refuses the number; the modem core's emergency path (src/modem, host-tested) is untouched.
+#ifndef BOTHY_EMERGENCY_CALL
+#define BOTHY_EMERGENCY_CALL 0
 #endif
 
 namespace bothy::fw {
@@ -152,6 +157,11 @@ void FirmwareBackend::pollMesh(model::Model& m, std::vector<ui::Change>& out) {
         sync_status_ = uint8_t(st.propagation.status);
         std::string label = handheld::propagation::syncLabel(st.propagation.status);
         for (auto& ch : label) ch = char(tolower(uint8_t(ch)));
+        // The core's "reply unsupported" (owner, 2026-12-10: "why?"): the node answered, but with something the
+        // SMALL profile cannot take. In practice a waiting message is larger than one resource of 3659 bytes
+        // (RS_HANDHELD_RESOURCE_DATA_MAX; the node then answers the fetch with nothing, RustPropagationInbox
+        // onLinkResponse), e.g. one with an attachment. The other waiting messages are still fetched.
+        if (st.propagation.status == SyncStatus::Unsupported) label = "a waiting message is too large for Bothy";
         m.mesh.sync_state = st.propagation.status == SyncStatus::Off ? "" : label;
         if (st.propagation.status == SyncStatus::Complete) m.mesh.last_sync = now();
         bool any = false;
@@ -456,6 +466,7 @@ void FirmwareBackend::pollPhone(model::Model& m, std::vector<ui::Change>& out) {
 void FirmwareBackend::load(model::Model& m) {
     model_ = &m;
     m.features.cellular = BOTHY_CELLULAR;
+    m.features.emergency_call = BOTHY_EMERGENCY_CALL;
     m.features.lora_rx_only = false;  // TODO(core): LoRa RX-only has no equivalent in the runtime yet
     m.status.storage_ok = false;          // set from the mesh service status (SD card)
     m.status.lora_ok = false;             // set from the mesh service status (M1)
@@ -470,8 +481,9 @@ void FirmwareBackend::load(model::Model& m) {
     if (mesh::running()) mesh::client().watchConversations();
     loadSettings(m);
     rrc_.begin();
-    Serial.printf("[ui] backend: mesh %s, phone %s, cellular %s; power manager and GNSS are stubs\n",
-                  mesh::running() ? "on" : "OFF", phone::running() ? "on" : "OFF", BOTHY_CELLULAR ? "on" : "off (D24)");
+    Serial.printf("[ui] backend: mesh %s, phone %s, cellular %s, 112 %s; power manager and GNSS are stubs\n",
+                  mesh::running() ? "on" : "OFF", phone::running() ? "on" : "OFF", BOTHY_CELLULAR ? "on" : "off (D24)",
+                  BOTHY_CELLULAR || BOTHY_EMERGENCY_CALL ? "on" : "off (D39)");
 }
 
 // Battery from the BQ27220 (read only), every 10 s: each reading also feeds the power log on the SD (D38,
@@ -906,7 +918,7 @@ void FirmwareBackend::markRead(uint32_t id) {
 }
 
 void FirmwareBackend::dial(const std::string& number) {
-    const bool emergency = number == "112";
+    const bool emergency = number == "112" && model_ && model_->features.emergency_call;  // D39: off with the flag
     if (!model_ || (!model_->features.cellular && !emergency)) return;  // the shell already said why
     if (emergency) {
         emergency_at_ = millis();
