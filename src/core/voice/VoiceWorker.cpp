@@ -31,6 +31,13 @@ constexpr size_t FreeFloor=ResourceBudget::CardInternalFree, LargestFloor=Resour
 #else
 constexpr size_t FreeFloor=ResourceBudget::LargeInternalFree, LargestFloor=ResourceBudget::LargeLargestBlock;
 #endif
+#ifdef BOTHY_TDECKMAX
+// Bothy: the voice task's 32 KB stack is reserved once, in internal RAM. Allocated per take, it needed one free 33 KB
+// block; with Wi-Fi up (D29) the internal heap had ~90 KB free but no block that large, and every voice note stopped
+// at once with "Not enough memory" (measured 2026-12-09). One take runs at a time (prepareUse drains the last one).
+StackType_t voiceStack[StackBytes];
+StaticTask_t voiceTcb;
+#endif
 portMUX_TYPE memoryMux=portMUX_INITIALIZER_UNLOCKED;
 VoiceWorker::MemoryStatus memoryReport;
 Code memoryFailure(VoiceWorker::MemoryStage stage,size_t requiredFree,size_t requiredBlock) {
@@ -49,6 +56,14 @@ bool memorySafe() {
 }
 
 uint64_t nowMs() { return uint64_t(esp_timer_get_time())/1000; }
+// Bothy: age of the UI heartbeat. The UI task (other core) can store a newer millisecond between this task reading
+// the clock and reading the heartbeat; the unsigned difference then wrapped to ~4e9 ms and every voice note stopped
+// within 2-3 s with "Recording stopped" (InputLost) although the heartbeat was fresh (measured 2026-12-09).
+uint32_t heartbeatAge() {
+    const uint32_t beat=VoiceWorker::heartbeat();
+    const int32_t age=int32_t(uint32_t(nowMs())-beat);
+    return age<0?0u:uint32_t(age);
+}
 void clear(void* p,size_t n) { if(!p)return;volatile uint8_t* b=static_cast<uint8_t*>(p);while(n--) *b++=0; }
 }
 struct VoiceWorker::Impl {
@@ -107,7 +122,7 @@ struct VoiceWorker::Impl {
         clear(memo,size_t(frameLimit)*4);heap_caps_free(memo);memo=nullptr;memoLength=memoOffset=0;
     }
     bool transmitting() const {
-        if(talk.load() && uint32_t(nowMs())-VoiceWorker::_inputHeartbeat.load()>250) VoiceWorker::emergencyStop();
+        if(talk.load() && heartbeatAge()>250) VoiceWorker::emergencyStop();
         return talk.load() && talkEpoch.load()==VoiceWorker::_stopEpoch.load() && talkEpoch.load()!=UINT32_MAX && !stop.load(); }
     void update(bool ready, bool capturing, bool receiving, Code error=Code::Ok) {
         const auto stackFree=uxTaskGetStackHighWaterMark(nullptr);
@@ -155,9 +170,15 @@ Code VoiceWorker::prepareUse(uint32_t generation,uint8_t profile,uint8_t volumeV
         _impl->use==use && _impl->frameLimit==frames && _impl->memoEpoch==epoch && _impl->resumeFrame==resumeFrame) return Code::Ok;
     if (_impl) { stop(); if(!drained()) return Code::Busy; }
     portENTER_CRITICAL(&memoryMux);memoryReport={};portEXIT_CRITICAL(&memoryMux);
+#ifdef BOTHY_TDECKMAX
+    // Bothy: the task stack is reserved at boot (voiceStack below), so only the owner block and the floor are needed.
+    if (heap_caps_get_free_size(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT)<sizeof(Impl)+FreeFloor)
+        return memoryFailure(MemoryStage::Initial,sizeof(Impl)+FreeFloor,sizeof(Impl));
+#else
     if (heap_caps_get_free_size(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT)<StackBytes+sizeof(Impl)+FreeFloor ||
         heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT)<StackBytes+1024)
         return memoryFailure(MemoryStage::Initial,StackBytes+sizeof(Impl)+FreeFloor,StackBytes+1024);
+#endif
     auto* memory=heap_caps_malloc(sizeof(Impl),MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT);
     if (!memory) return memoryFailure(MemoryStage::Owner,sizeof(Impl)+FreeFloor,sizeof(Impl));
     auto* i=new(memory) Impl;
@@ -169,7 +190,13 @@ Code VoiceWorker::prepareUse(uint32_t generation,uint8_t profile,uint8_t volumeV
     _impl=i;
     // The owner must reclaim the suspended task on its affinity core. An
     // unpinned floating-point task can acquire a different affinity in IDF.
+#ifdef BOTHY_TDECKMAX
+    // drained() deletes the previous task (suspended, so its stack is released at once) before a new take gets here.
+    i->task=xTaskCreateStaticPinnedToCore(run,"voice-audio",StackBytes,i,2,voiceStack,&voiceTcb,xPortGetCoreID());
+    if (!i->task) {
+#else
     if (xTaskCreatePinnedToCore(run,"voice-audio",StackBytes,i,2,&i->task,xPortGetCoreID())!=pdPASS) {
+#endif
         i->stop=true;i->done=true;
         // UI may be between suspend and publication. drained() waits for its handoff.
         const auto code=memoryFailure(MemoryStage::Task,StackBytes+FreeFloor,StackBytes);
@@ -352,7 +379,7 @@ void VoiceWorker::runMemo(Impl& i) {
     size_t used=0,total=0;
     Encoded packet;packet.generation=i.generation;
     const uint64_t started=nowMs();uint64_t waiting=started;
-    auto inputAge=[&] {return uint32_t(nowMs())-VoiceWorker::_inputHeartbeat.load();};
+    auto inputAge=[&] {return heartbeatAge();};
     auto alive=[&] {return inputAge()<=1000;};
     auto cancelled=[&] {return i.finish.load() || i.memoEpoch!=VoiceWorker::_stopEpoch.load();};
     auto foreground=[&] {
@@ -379,7 +406,14 @@ void VoiceWorker::runMemo(Impl& i) {
         // longer than one 40 ms frame is not proof of missing samples; actual
         // RX exhaustion/overflow is checked by the adapter on the next read.
         // Decode still has a frame-period budget; live-call policy is separate.
+#ifdef BOTHY_TDECKMAX
+        // Bothy: the Max buffers 240 ms of capture (boards/tdeckmax/audio/AudioDevice.cpp) and reports a real overrun
+        // as CaptureOverflow, so one frame may take up to 200 ms; at 80 ms a single stall (e.g. the flash cache paused
+        // for a write elsewhere) ended the take with "Audio processing too slow" (81.8 ms, 2026-12-09).
+        return elapsed<=(encoding?200000u:40000u);
+#else
         return elapsed<=(encoding?80000u:40000u);
+#endif
     };
     auto frames=[&] {
         const size_t completed=record?total:std::min<size_t>(total,size_t(i.resumeFrame)+i.device.playedSamples()/320);

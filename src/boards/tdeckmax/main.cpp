@@ -395,6 +395,10 @@ void pollConsole() {
                               kState[uint8_t(st.wifi) & 3], int(st.wifi_rssi),
                               unsigned(bothy::ui::shell::model().settings.wifi_networks.size()),
                               kUp[uint8_t(st.uplink) % 3], st.hub_up ? "connected" : "not connected");
+                Serial.printf("[mem] internal free %u, largest block %u, minimum ever %u\n",
+                              unsigned(heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT)),
+                              unsigned(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT)),
+                              unsigned(heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT)));
             } else if (!std::strcmp(line, "lte")) {
                 Serial.printf("[lte] data link state %d (0 down, 1 starting, 2 up, 3 failed)\n",
                               int(bothy::fw::datalink::state()));
@@ -622,14 +626,30 @@ void runShutdown(uint32_t now) {
 
 void loop() {
     const uint32_t now = millis();
+    // Voice notes stop when the UI heartbeat is older than 1 s: report which step held the loop close to that.
+    static uint32_t t[7];
+    auto mark = [](int k) { t[k] = millis(); };
+    mark(0);
     runShutdown(now);
     pollBootButton(now);
     pollConsole();
+    mark(1);
     bothy::fw::mesh::loop();
+    mark(2);
     pollKeyboard();
     pollTouch();
+    mark(3);
     if (bothy::ui::shell::running()) bothy::ui::shell::tick(now);
+    mark(4);
     lv_timer_handler();
+    keepMemoAliveWhileRefreshing();  // a thread redraw takes up to ~0.5 s before the panel's BUSY wait starts
+    mark(5);
     panel.tick(now);
+    mark(6);
+    if (::bothyMemoForeground() && t[6] - t[0] > 1500)
+        Serial.printf("[memo] UI loop %lu ms: console %lu, mesh %lu, input %lu, shell %lu, lvgl %lu, panel %lu\n",
+                      (unsigned long)(t[6] - t[0]), (unsigned long)(t[1] - t[0]), (unsigned long)(t[2] - t[1]),
+                      (unsigned long)(t[3] - t[2]), (unsigned long)(t[4] - t[3]), (unsigned long)(t[5] - t[4]),
+                      (unsigned long)(t[6] - t[5]));
     delay(5);
 }

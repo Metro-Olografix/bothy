@@ -53,6 +53,7 @@ public:
         while(value!=UINT32_MAX && !_stopEpoch.compare_exchange_weak(value,value+1)) {}
     }
     static uint32_t stopEpoch() { return _stopEpoch.load(); }
+    static uint32_t heartbeat() { return _inputHeartbeat.load(); }  // Bothy: diagnostics
 private:
     struct Impl;
     Impl* _impl = nullptr;

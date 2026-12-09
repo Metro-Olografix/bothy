@@ -39,3 +39,19 @@ CONFIG_BT_ENABLED=n
 # ~106 KB free at runtime before Wi-Fi). Static RX buffers stay internal (DMA).
 CONFIG_SPIRAM_TRY_ALLOCATE_WIFI_LWIP=y
 CONFIG_ESP_WIFI_STATIC_RX_BUFFER_NUM=6
+# Voice notes need ~67 KB of internal RAM free when a take starts (src/core/voice/VoiceWorker.cpp: 32 KB task stack
+# + 32 KB floor). With Wi-Fi connected only 34 KB were left (2026-12-09), so a take stopped at once with "Not enough
+# memory". Wi-Fi's IRAM speed-ups take the same SRAM as the heap on the S3, and Reticulum does not need the
+# throughput; allocations of 4 KB and up go to PSRAM first (IDF default: 16 KB).
+CONFIG_ESP_WIFI_IRAM_OPT=n
+CONFIG_ESP_WIFI_RX_IRAM_OPT=n
+CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=4096
+
+# D24 LTE data: PPP over the CMUX data channel into lwIP (app/DataLink). These were only in the generated
+# sdkconfig.tdeckmax until 2026-12-09; a fresh one did not build DataLink.cpp without them.
+CONFIG_LWIP_PPP_SUPPORT=y
+CONFIG_LWIP_PPP_ENABLE_IPV4=y
+CONFIG_LWIP_PPP_ENABLE_IPV6=y
+CONFIG_LWIP_PPP_VJ_HEADER_COMPRESSION=y
+CONFIG_ESP_WIFI_RX_BA_WIN=6
+CONFIG_LWIP_TCP_OOSEQ_MAX_PBUFS=4

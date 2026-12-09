@@ -94,6 +94,21 @@ Voice-note UI fixes (2026-12-08 evening): takes ended at once with "Recording st
 take blocks the UI longer; the heartbeat is now kept alive during refreshes. The controller's `Saving` phase keeps
 the panel as it is, the thread no longer redraws every second while recording, and memo errors show as toasts.
 
+Voice notes with Wi-Fi up (2026-12-09; the owner saw takes stop after 2-3 s). Four causes, all in
+`src/core/voice/VoiceWorker.cpp` and the firmware glue, each found in the console log:
+- **Not enough memory**: the worker needs 32 KB of task stack plus a 32 KB floor of internal RAM. With Wi-Fi connected
+  only 34 KB were free. `config/sdkconfig.defaults` now turns off Wi-Fi's IRAM speed-ups and sends allocations of 4 KB
+  and up to PSRAM (internal free with Wi-Fi up: ~90 KB). The stack is reserved once at boot (static, 32 KB): the heap
+  had the bytes but no 33 KB block (largest 31.7 KB). Internal free afterwards: ~56 KB, worst seen ~35 KB.
+- **Heartbeat wrap**: the age was `uint32(now) - heartbeat` across two cores; a newer heartbeat made it ~4e9 ms. Now
+  signed and clamped at 0.
+- **Heartbeat during start-up**: the keep-alive during refreshes only ran in the recording phases, but the worker
+  already waits for it while the UI still shows Idle and redraws the thread. It now follows the open memo view, and
+  is also refreshed after each LVGL render.
+- **"Audio processing too slow"**: ratspeak's 80 ms per-frame encode budget (one frame 81.8 ms). The Max buffers
+  240 ms of capture and reports real overruns, so the budget is 200 ms here.
+Result: takes of 3.7, 10.2 and 11.6 s recorded and discarded back to back with Wi-Fi and the hub up.
+
 - I2S on `I2S_NUM_0`, 16 kHz, MCLK = 256 x fs, one direction at a time; ESP32 TX on GPIO40, RX on GPIO17 (LilyGO's
   mapping, confirmed by recording: `09` Q7). The microphone sits on the **left** slot; the right slot reads 0.
 - With the IDF 5.5 channel driver in mono RX the S3 still filled the buffer with both slots (twice the data rate:

@@ -3,6 +3,7 @@
 #include <Arduino.h>
 #include <Preferences.h>
 #include <esp_netif.h>
+#include <esp_timer.h>
 
 #include <atomic>
 #include <cstdio>
@@ -23,6 +24,7 @@
 #include "runtime/ServiceClient.h"
 #include "storage/Hex.h"
 #include "voice/AudioCoordinator.h"
+#include "voice/VoiceWorker.h"
 
 void bothyHaptic(uint8_t effect);  // main.cpp: one DRV2605 effect
 
@@ -499,8 +501,9 @@ void FirmwareBackend::pollMemo(model::Model& m, std::vector<ui::Change>& out) {
         case MemoGoal::None: break;
     }
     const auto& st = memo_ui_.status();
-    memoForeground = st.phase == Phase::Starting || st.phase == Phase::Recording || st.phase == Phase::Stopping ||
-                     st.phase == Phase::Saving || st.phase == Phase::Playing;
+    // Same condition as MemoUi's own heartbeat (the view is open). Phases alone missed the start: the worker is
+    // already waiting for the heartbeat while the UI still shows Idle and redraws the thread (2026-12-09).
+    memoForeground = memo_ui_.visible();
     model::MemoState ms;
     switch (st.phase) {
         case Phase::Starting:
@@ -543,6 +546,12 @@ void FirmwareBackend::pollMemo(model::Model& m, std::vector<ui::Change>& out) {
             Serial.printf("[memo] %s (frames %lu, max encode %lu us, max decode %lu us, audio error %u)\n",
                           handheld::memo::description(st), (unsigned long)st.frames, (unsigned long)st.encodeUs,
                           (unsigned long)st.decodeUs, unsigned(st.audioError));
+            if (err == handheld::memo::Code::NoMemory) {
+                const auto r = handheld::voice::VoiceWorker::memoryStatus();
+                Serial.printf("[memo] memory stage %u: internal free %lu (needs %lu), largest block %lu (needs %lu)\n",
+                              unsigned(r.stage), (unsigned long)r.internalFree, (unsigned long)r.requiredFree,
+                              (unsigned long)r.largest, (unsigned long)r.requiredBlock);
+            }
             ui::shell::toast(LV_SYMBOL_AUDIO " Voice note", handheld::memo::description(st));
         }
         last = err;

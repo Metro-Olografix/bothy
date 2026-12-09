@@ -138,7 +138,8 @@ Findings that change the plan:
 | Boot watchdog | `task_wdt` on IDLE1 at boot: `MessageStore::loadStartupMetadata` and WriteQueue's scan read LittleFS for > 5 s without blocking (decoded backtraces). Fixed in `MessageTransactions::nextRecord` (one tick every 100 ms); 60 s boot capture clean |
 | Boot screen | Drawn on the device: one full refresh, then one partial per stage, then the shell |
 | Voice notes | "Recording stopped" at once: e-paper refresh starved the memo heartbeat (`04`). Console record 6 s → ready → discard with clean phases after the fix; sending to a peer: owner's test |
-| Power menu | Built; power off is refused on USB (charger REG0B VBUS status). Power off on battery, and turning it back on with the power button (+Z side, confirmed by the owner) or USB, are still to be tried |
+| Voice notes with Wi-Fi (2026-12-09) | Owner: takes stopped after 2-3 s. Not enough internal RAM, heartbeat wrap across cores, heartbeat gap at start, 80 ms encode budget (`04`). After the fixes: 3.7 / 10.2 / 11.6 s takes back to back, Wi-Fi and hub up. Power off on battery and power-button restart: work (owner) |
+| Power menu | Built; power off is refused on USB (charger REG0B VBUS status). Power off on battery and turning it back on with the power button (+Z side): work (owner, 2026-12-09) |
 
 Not yet covered by an env: ES8311, haptics, GNSS, fuel gauge (step 12) and the power profile (step 13); they come
 with M4/M5. Driver notes found while writing them:
