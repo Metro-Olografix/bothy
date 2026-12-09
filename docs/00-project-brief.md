@@ -9,8 +9,9 @@ Bothy is a custom firmware for the **LilyGO T-Deck Max (H807)**, an ESP32-S3 han
 touch display, QWERTY keyboard, SX1262 LoRa, A7682E LTE Cat-1 modem, GNSS, ES8311 audio codec and haptics.
 
 Bothy was born as part of the Reticulum and LoRa experiments of Metro Olografix in its **Abruzzo Off-Grid** project
-(https://olografix.org/progetti/abruzzo-off-grid/): an experimental LoRa mesh around Pescara, Chieti and the
-Adriatic coast, on Meshtastic today, with Reticulum explored as its next step.
+(https://olografix.org/progetti/abruzzo-off-grid/): experimental LoRa networks around Pescara, Chieti, L'Aquila and
+the Adriatic coast. "The owner's network" in these docs is Metro Olografix's Reticulum network (owner, 2026-12-09); the
+project page still describes only the Meshtastic mesh.
 
 The name comes from the Scottish *bothy*: an always-open mountain shelter with no electricity, free for anyone
 passing by. It describes the intent: an open, off-grid, ownerless communicator.

@@ -22,11 +22,11 @@ goes out as Codec2 voice notes.
 Bothy came out of the Reticulum and LoRa experiments of [Metro Olografix](https://olografix.org/), the hacker
 association founded in Pescara in 1994, as part of its
 [Abruzzo Off-Grid](https://olografix.org/progetti/abruzzo-off-grid/) project ("Comunicazioni off-grid per comunità
-resilienti"). Abruzzo Off-Grid is building an experimental LoRa mesh on the free 868 MHz band, starting from
-Pescara, Chieti and the Adriatic coast, so that communities can still talk when centralised networks fail or do not
-reach. The mesh runs Meshtastic today, and the association is exploring Reticulum as its next step. Bothy is part
-of that exploration: a device you can take into the hills that speaks Reticulum over the same LoRa band. To
-join the network or help with a node, see the project page.
+resilienti"). Abruzzo Off-Grid is building experimental LoRa networks on the free 868 MHz band, with nodes in
+Pescara, Chieti, L'Aquila and along the Adriatic coast, so that communities can still talk when centralised networks
+fail or do not reach. Next to its Meshtastic mesh, Metro Olografix runs a Reticulum network, and that is the network
+Bothy was built and tested on: its LoRa defaults are that network's parameters, and over LTE or Wi-Fi it reaches the
+same network through a TCP hub. To join the network or help with a node, see the project page.
 
 ## The name
 

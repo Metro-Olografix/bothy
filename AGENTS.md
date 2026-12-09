@@ -6,7 +6,7 @@ It was born in Metro Olografix's **Abruzzo Off-Grid** project (Reticulum and LoR
 credit visible in the README and the brand assets.
 
 Bothy has two jobs:
-1. **Reticulum/LXMF node** that joins the owner's Reticulum mesh network over LoRa, and over LTE through the modem.
+1. **Reticulum/LXMF node** that joins the owner's Reticulum mesh network (Metro Olografix's, Abruzzo Off-Grid) over LoRa, and over LTE through the modem.
 2. **Phone substitute** when out, **over Reticulum** (D24, 2026-12-08): messages are LXMF, voice is voice notes (D21)
    and later live calls (LXST, D22). The A7682E is a **data link only** (PPP over CMUX, `docs/14-lte-data.md` option
    B); cellular calls/SMS are frozen behind a feature flag that is off, **except 112**.
