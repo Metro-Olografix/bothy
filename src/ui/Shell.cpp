@@ -443,6 +443,32 @@ void buildFace() {
     lv_label_set_text(day, timeText("%A %d %b").c_str());  // "Wednesday 25 Nov": the longest still fits
     lv_obj_align(day, LV_ALIGN_TOP_MID, 0, 244);
 
+    // Locked: a small padlock under the date, so the face says which of its two roles it has (owner, 2026-12-10).
+    // Drawn from two objects: LVGL's built-in symbols have no padlock.
+    if (s.locked) {
+        lv_obj_t* lock_icon = lv_obj_create(c);
+        lv_obj_remove_style_all(lock_icon);
+        lv_obj_set_size(lock_icon, 12, 13);
+        lv_obj_clear_flag(lock_icon, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_align(lock_icon, LV_ALIGN_TOP_MID, 0, 269);
+        lv_obj_t* shackle = lv_obj_create(lock_icon);
+        lv_obj_remove_style_all(shackle);
+        lv_obj_set_size(shackle, 8, 10);
+        lv_obj_set_style_radius(shackle, 4, 0);
+        lv_obj_set_style_border_width(shackle, 2, 0);
+        lv_obj_set_style_border_color(shackle, theme::ink(), 0);
+        lv_obj_clear_flag(shackle, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_align(shackle, LV_ALIGN_TOP_MID, 0, 0);
+        lv_obj_t* body = lv_obj_create(lock_icon);
+        lv_obj_remove_style_all(body);
+        lv_obj_set_size(body, 12, 8);
+        lv_obj_set_style_radius(body, 1, 0);
+        lv_obj_set_style_bg_color(body, theme::ink(), 0);
+        lv_obj_set_style_bg_opa(body, LV_OPA_COVER, 0);
+        lv_obj_clear_flag(body, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_align(body, LV_ALIGN_BOTTOM_MID, 0, 0);
+    }
+
     buildNotifyRow(c);
     s.face_dirty = false;
 }
@@ -1108,6 +1134,7 @@ void lock() {
         w::closeModal();
         hideToast();
         s.locked = true;
+        s.face_dirty = true;  // the padlock
         s.pin_visible = false;
         s.menu_open = false;
         s.pin_msg.clear();
