@@ -90,18 +90,8 @@ Tickless idle would not help yet anyway, because every task polls:
 | `kbd` | 10 ms (TCA8418 over I2C), although its INT (GPIO15) is wired | `hal/Keyboard.cpp` |
 | `modem` | ≤ 20 ms (UART1 polled) | `app/Telephony.cpp` |
 
-Things light sleep will have to handle (to check one by one, nothing measured yet):
-- **Wake sources:** DIO1 and RI use `attachInterrupt` on an edge; light sleep wakes on a *level*
-  (`gpio_wakeup_enable`). DIO1 stays high until the IRQ is read, keyboard INT stays low, RI stays low ≥ 60 ms, so
-  levels work, but a level wake must be disabled until the task has served it, or the chip wakes in a loop.
-- **USB console:** `ARDUINO_USB_CDC_ON_BOOT=1` uses the USB Serial/JTAG, which stops in light sleep. Plan: a PM lock
-  while VBUS is present (the charger already tells), so nothing changes on the bench and light sleep happens on
-  battery only; the power log on SD is the diagnostics there.
-- **Modem UART:** bytes that arrive while the CPU sleeps are lost: a PM lock while PPP or AT traffic is running.
-  Outside PPP, Q20 decides (does incoming TCP data pulse RI?).
-- **Front light (LEDC PWM):** LEDC stops in light sleep unless it runs from the RC_FAST clock; *to verify on IDF
-  5.5*, else a PM lock while the light is on.
-- **The ESP32's clock in light sleep** runs from a less precise clock: the GNSS daily refresh (below) corrects it.
+What light sleep has to handle is in "Light sleep on ESP-IDF 5.5.6" below (read from the sources, nothing measured
+yet).
 
 Always-on parts found: the GNSS rail (fixed by D38, below); the IMU 1.8 V rail (P03) and the haptics rail (P05,
 `Haptics::begin` turns it on and nothing turns it off): currents unknown, the power log measures them; front light
@@ -161,6 +151,108 @@ current is the charge current: analyse the rows with `usb` = 0.
    modem task on UART events, the core's service task until its next deadline (`src/core`, the delicate part).
 4. Light sleep on battery: level wake on DIO1/RI/keyboard/touch/BOOT, PM locks for USB, PPP, voice notes and panel
    refreshes; then the ≥ 48 h run (`09` acceptance).
+
+## The service task: from polling to waiting (analysis 2026-12-10, plan step 3)
+
+What `device-service` does today (`ServiceRunner::task`: `DeviceService::tick()`, then `vTaskDelay(1)`):
+
+| Every | What | Where |
+|---|---|---|
+| 1 ms | `DeviceService::poll`: lifecycle requests, message store poll, pending sends, storage-write results, RRC commands, settings, history; then up to 2 mailbox commands from the UI | `src/core/runtime/DeviceService.cpp`, `ServicePump.h` |
+| 1 ms | `networkPoll` (Bothy's glue): probe, net settings, hub TCP `loop()` (non-blocking socket read), GNSS UART and policy, scheduled announces | `app/Mesh.cpp` |
+| 10 ms | `ProtocolRuntime::loop`: LoRa driver pass, `rs_handheld_rns_tick` (table expiry, due rebroadcasts), path-request stamp work, outbound drain, then the LXMF, link, RRC, voice, memo and resource engines, ratchet and key-map flushes | `src/core/protocol/ProtocolRuntime.cpp`, `RustInterfacePump.cpp` |
+| 250 ms | status snapshot for the UI | `DeviceService::tick` |
+
+Nothing in it blocks on an event: a LoRa packet is a flag set by the DIO1 ISR (`SX1262::onDio0Rise` sets
+`packetAvailable`) that the next pass reads; a UI command sits in the `ServiceMailbox` until the next pass; the hub
+socket, the GNSS UART and every timer (LXMF retries, link keep-alives, announces, split-RX and TX deadlines) are
+checked by passing through. The Rust core has no "next deadline" call (`protocol/include`), so the task cannot
+simply sleep until the next timer.
+
+Plan, smallest change first (each keeps every feature and is measurable in the power log):
+
+1. **Wait instead of delay, with early wake.** The task ends each pass with `ulTaskNotifyTake(timeout)` instead of
+   `vTaskDelay(1)`. It is notified by the DIO1 ISR (packet received, TX done) and by `ServiceClient` when the UI
+   posts a command, so those two are served as fast as today.
+2. **The timeout depends on what is in progress.** 1 ms, as today, while anything is active: LoRa TX pending or
+   queued, a split packet half received, a mailbox command or a send pending, storage work deferred, a path-request
+   stamp job, a propagation sync or resource transfer, an open link, a voice note, a probe, the hub socket
+   connected, an RRC session. Otherwise a long wait (start with 50 ms, then measure 100-250 ms): timers such as
+   announces and table expiry lose nothing at that granularity. The GNSS UART at 38400 baud fills the default
+   256-byte RX buffer in ~65 ms: while the receiver is on, either the wait stays ≤ 50 ms or the buffer grows.
+3. **The other tasks:** `kbd` waits on the TCA8418's INT (GPIO15) instead of reading it every 10 ms; the modem task
+   waits on UART events and RI instead of polling every 20 ms; the UI loop sleeps until the next LVGL timer
+   (`lv_timer_handler` returns it), an input event or a backend change. Touch already reads I2C only while its INT
+   is low; `WriteQ` and `epd` already block on a queue.
+4. Only then light sleep (plan step 4): with tasks that wait, tickless idle has gaps to sleep in.
+
+Risk to watch in step 2: a "busy" condition that is missed makes something slow, not broken (it is served at the
+next timeout); the host tests cannot see it, so each condition gets a log line while the long wait is new.
+
+## Light sleep on ESP-IDF 5.5.6: what the sources say (2026-12-10, plan step 4)
+
+Read from the installed sources (`~/.platformio/packages/framework-espidf` 5.5.6, Arduino core 3.3.13) and from the
+generated `sdkconfig.tdeckmax`. **Nothing here is measured on the device yet**; items marked *to test* cannot be
+settled from the sources.
+
+**Pins are isolated in light sleep unless told otherwise.** `CONFIG_PM_SLP_DISABLE_GPIO=y` is already set, selected by
+`CONFIG_ESP_SLEEP_GPIO_RESET_WORKAROUND=y` together with tickless idle (`esp_hw_support/Kconfig:146`). At boot every
+GPIO gets "disabled, no pull" as its sleep configuration (`sleep_gpio.c` `esp_sleep_config_gpio_isolate`). A pin
+keeps its level in sleep only after `gpio_sleep_sel_dis(pin)`. As the firmware is today:
+
+| Pin | In light sleep | Needed |
+|---|---|---|
+| Modem DTR (8) | floats: the modem's sleep/wake line is undefined | `gpio_sleep_sel_dis` |
+| SPI CS: panel 34, SD 48, SX1262 3 | float | `gpio_sleep_sel_dis` |
+| Front light 41, keyboard backlight 42 | float, PWM stops | LEDC keep-alive (below) |
+| I2C SDA 13 / SCL 14 | internal pull-ups off; they rely on the board's pull-ups | check the schematic, else `gpio_sleep_sel_dis` |
+| Modem RI (7, `INPUT_PULLUP`) | pull-up off, unless it is a wake pin (`gpio_wakeup_enable` keeps the active configuration) | make it a wake pin only while the modem rail is on (it floats with the rail off, `02`) |
+| UART pins (modem 10/11, GNSS 2/16) | kept: Arduino's UART pin setup already calls `gpio_sleep_sel_dis` | — |
+
+**Wake pins.** GPIO wake is level-only and works on any GPIO (`gpio.c:674`). `gpio_wakeup_enable` overwrites the
+pin's interrupt type, so the edge ISRs on DIO1 (RISING) and RI (FALLING) become level interrupts that fire again for
+as long as the level holds: the handler must disable the interrupt until the task has served the event. Arduino has
+the modes for it: `attachInterrupt(pin, fn, ONLOW_WE / ONHIGH_WE)`. The wake overhead the IDF budgets on the S3 is
+8.6 ms as configured (382 µs with `CONFIG_PM_SLP_IRAM_OPT=y`, ~2.1 KB of IRAM), far below RI's 60 ms pulse.
+
+**Idle time.** `CONFIG_FREERTOS_IDLE_TIME_BEFORE_SLEEP=8`: the chip sleeps only when every task is blocked for at
+least 8 ms. Today no gap is that long (the service task wakes every 1 ms), which is why plan step 3 comes first.
+
+**USB console.** The USB Serial/JTAG pads and clock are switched off in every light sleep (`sleep_console.c`), so the
+port drops. `CONFIG_USJ_NO_AUTO_LS_ON_CONNECTION=y` (available here, off today) holds a no-light-sleep lock while
+the host sends SOF packets; it works with Arduino's HWCDC, and a power bank does not count as a host.
+`usb_serial_jtag_is_connected()` tells the firmware. *To test:* whether a cable plugged in while the device is
+already sleeping is noticed (the check runs only in the awake windows).
+
+**UART.** The driver holds a PM lock only while transmitting. Bytes received while the chip sleeps are lost. UART
+wake exists for UART1 but always loses the first characters, and UART2 (GNSS) has none on the S3. So: a
+no-light-sleep lock while the modem is awake (DTR LOW: AT traffic, PPP) and while the GNSS receiver is on; with the
+modem asleep, RI as a level wake is the lossless route (and Q20 says what RI announces). Both UARTs run from the
+XTAL, so frequency scaling does not disturb the baud rate.
+
+**Front light and keyboard backlight.** Arduino's `ledcAttach` uses the XTAL clock and cannot ask for output in
+sleep. The IDF driver can: `ledc_channel_config_t.sleep_mode = LEDC_SLEEP_MODE_KEEP_ALIVE` keeps the clock powered
+and the pin driven. The two lights move to the IDF LEDC driver; the extra sleep current of a light that is on is *to
+measure* (the IDF calls it "the high-power-consumption mode").
+
+**Buses.** I2C (Arduino Wire on the IDF `i2c_master` driver) holds a no-light-sleep lock for each transaction: safe.
+Arduino's SPI takes no lock but busy-waits, so a transfer cannot be interrupted; the gap is a task that blocks with
+a chip select held low, which is why the CS pins need `gpio_sleep_sel_dis`. I2S holds a lock from channel enable to
+disable: the ES8311 channel must be disabled when no voice note is running, or the chip never sleeps.
+
+**Frequency scaling.** `esp_pm_configure{max, min, light_sleep_enable}`: 80/160/240 MHz from the PLL, 40 MHz (the
+XTAL) is the safe minimum. The CPU runs at the maximum whenever a task runs, and drops in the idle hook.
+
+**RAM.** `CONFIG_PM_POWER_DOWN_CPU_IN_LIGHT_SLEEP=y` (−650 µA in sleep, 8.6 KB of internal RAM) and
+`CONFIG_PM_RESTORE_CACHE_TAGMEM_AFTER_LIGHT_SLEEP=y` (up to 9 KB) are on: up to ~17.6 KB of internal RAM, the scarce
+resource for voice notes with Wi-Fi up (`04`). *To test:* free internal RAM after `esp_pm_configure`, and a voice
+note with Wi-Fi and the hub up.
+
+**Clock.** In light sleep time is kept by the RTC slow clock, here the internal 136 kHz RC oscillator
+(`CONFIG_RTC_CLK_SRC_INT_RC=y`), recalibrated against the XTAL before every sleep. The sources give no accuracy
+figure: *to measure* against GNSS/SNTP; the GNSS daily refresh is the correction.
+
+During bring-up `CONFIG_PM_PROFILING=y` gives `esp_pm_dump_locks` (who is keeping the chip awake).
 
 ## Wi-Fi (D29, 2026-12-08)
 
