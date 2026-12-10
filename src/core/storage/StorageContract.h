@@ -198,7 +198,10 @@ struct Budget {
     // preserve embedded NULs). Includes one <=3659-byte compact body copy.
     static constexpr size_t JsonAllocator = 7168;
     static constexpr size_t IoScratch = 1024;
-    static constexpr size_t WorkerStack = 8192;
+    // BOTHY (2026-12-10): 12 KiB, ratspeak has 8. rrcTransaction's own frame is 3.4 KiB and a record load under it
+    // another 1.7 before the filesystem's share: with the RRC walks reading through FlashStore::readSmall the 8 KiB
+    // overflowed and reset the device. Internal RAM (flash operations cannot run on a PSRAM stack).
+    static constexpr size_t WorkerStack = 12288;
     static constexpr size_t RtosBookkeeping = 640; // Worker queue/task costs and reserve
     // Both profiles: MessageStore state216 + queue metadata56 + FS mutex84,
     // plus156 bytes for allocator/descriptor reserve (measured Xtensa sizes),
@@ -245,8 +248,9 @@ struct Budget {
 
 static_assert(sizeof(Slot) <= 256, "Storage slot descriptor/result exceeds its byte budget");
 static_assert(Budget::SlotBytes <= Budget::SlotCeiling, "Storage slots exceed their pool budget");
-static_assert(Budget::storageWorkingSet(true) == 27296, "Review Cardputer storage budget changes");
-static_assert(Budget::storageWorkingSet(false) == 39104, "Review Deck/Pager storage budget changes");
+// BOTHY (2026-12-10): both totals 4096 above ratspeak's (27296, 39104) for the worker's 12 KiB stack.
+static_assert(Budget::storageWorkingSet(true) == 31392, "Review Cardputer storage budget changes");
+static_assert(Budget::storageWorkingSet(false) == 43200, "Review Deck/Pager storage budget changes");
 static_assert(Budget::MaxNewJson <= Budget::MaxJsonFile, "New records must fit the retained schema");
 static_assert(Budget::ReducedLegacyScratch < Budget::LegacyScratch, "Reduction must return reserve bytes");
 static_assert(std::is_trivially_copyable<Request>::value && std::is_trivially_copyable<Result>::value,

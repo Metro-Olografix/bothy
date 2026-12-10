@@ -118,7 +118,11 @@ template<class Medium, class Visit>
 Error rrcWalk(Medium& medium, const uint8_t local[16], Visit&& visit) {
     // BOTHY (2026-12-10): the three levels come from directory listings. openNextFile looked every name up again
     // (twice: open and fstat), which on LittleFS reads the directory from its start each time.
-    char id[33], root[RrcPath]; encodeHex(local, 16, id); snprintf(root, sizeof root, "/rrc/%s", id);
+    // The worker's stack is 8 KiB and the visitors put records on it (a stack overflow in WriteQ reset the device,
+    // 2026-12-10): the path buffers of this walk are static. One worker runs these, under the storage lease, and
+    // no visitor walks again.
+    static char root[RrcPath], hubPath[RrcPath], parent[RrcPath], path[RrcPath];
+    char id[33]; encodeHex(local, 16, id); snprintf(root, sizeof root, "/rrc/%s", id);
     std::vector<char> hubs, rooms, files;
     const int listed = medium.listNames(root, hubs);
     if (listed == 0) return Error::None;
@@ -128,21 +132,20 @@ Error rrcWalk(Medium& medium, const uint8_t local[16], Visit&& visit) {
     while (rrcNextName(hubs, hubAt, directory, hubName)) {
         rrc::Context context; memcpy(context.local, local, 16);
         if (!directory || !decodeHex(hubName, strlen(hubName), context.hub, 16)) continue;
-        char hubPath[RrcPath];
         if (snprintf(hubPath, sizeof hubPath, "%s/%s", root, hubName) >= int(sizeof hubPath)) return Error::InvalidRecord;
         rooms.clear();
         if (medium.listNames(hubPath, rooms) < 0) return Error::Read;
         size_t roomAt = 0; const char* roomName = nullptr;
         while (rrcNextName(rooms, roomAt, directory, roomName)) {
             if (!directory || !decodeHex(roomName, strlen(roomName), context.conversation, 16)) continue;
-            char parent[RrcPath]; rrcDirectory(context, parent);
+            rrcDirectory(context, parent);
             files.clear();
             if (medium.listNames(parent, files) < 0) return Error::Read;
             size_t fileAt = 0; const char* name = nullptr;
             while (rrcNextName(files, fileAt, directory, name)) {
                 if (++visited > 16384) return Error::InvalidRecord;
                 if (directory) return Error::InvalidRecord;
-                char path[RrcPath]; rrcDirectory(context, path);
+                rrcDirectory(context, path);
                 const auto at = strlen(path);
                 if (strlen(name) >= sizeof path - at - 1) return Error::InvalidRecord;
                 snprintf(path + at, sizeof path - at, "/%s", name);
@@ -182,16 +185,18 @@ Error rrcIndexRoom(Medium& medium, const rrc::Context& context,
     if (index.valid && medium.flash && index.generation == medium.flash->generation() &&
         !memcmp(&index.context, &context, sizeof context)) return Error::None;
     index.valid = false; index.rows.clear();
-    char parent[RrcPath]; rrcDirectory(context, parent);
+    // Static for the same reason as in rrcWalk: 0.9 KiB that the worker's stack does not have to spare.
+    static char parent[RrcPath], name[RrcPath]; static rrc::Record record;
+    rrcDirectory(context, parent);
     std::vector<char> names;
     if (medium.listNames(parent, names) < 0) return Error::Read;
     unsigned visited = 0;
     size_t at = 0; bool directory = false; const char* entry = nullptr;
     while (rrcNextName(names, at, directory, entry)) {
         if (++visited > 4096) return Error::InvalidRecord;
-        rrc::Selector row; char name[RrcPath];
+        rrc::Selector row;
         if (directory || !rrcEnumerate(medium, context, entry, row.file, name)) continue;
-        rrc::Record record; bool present = false;
+        bool present = false;
         const auto error = rrcLoad(medium, name, context, rrc::Kind::Message, record, present);
         if (error != Error::None) { index.rows.clear(); return error; }
         if (present) {
@@ -230,7 +235,7 @@ template<class Medium>
 bool rrcRemoveIndexed(Medium& medium, const rrc::Context& context, const char* canonical) {
     const uint32_t before = medium.flash ? medium.flash->generation() : 0;
     if (!rrcRemove(medium, canonical)) return false;
-    char parent[RrcPath]; rrcDirectory(context, parent);
+    static char parent[RrcPath]; rrcDirectory(context, parent);
     const size_t length = strlen(parent);
     uint8_t key[16];
     const bool sameRoom = !strncmp(canonical, parent, length) && canonical[length] == '/' &&
@@ -437,7 +442,7 @@ void MessageTransactions::rrcTransaction(const Request& request, uint8_t* bytes,
                     match = &entry;
                 }
                 if (match) {
-                    char name[RrcPath]; rrcPath(context, kind, match->file, name);
+                    static char name[RrcPath]; rrcPath(context, kind, match->file, name);
                     result.error = rrcLoad(flash, name, context, kind, record, present);
                     if (result.error != Error::None) return;
                 }
@@ -663,7 +668,7 @@ void MessageTransactions::rrcTransaction(const Request& request, uint8_t* bytes,
         for (const auto& entry : order) {
             if (!excess) break;
             if (!entry.counter || entry.status == rrc::Status::Pending || entry.status == rrc::Status::Unconfirmed) continue;
-            char victim[RrcPath]; rrcPath(context, rrc::Kind::Message, entry.file, victim);
+            static char victim[RrcPath]; rrcPath(context, rrc::Kind::Message, entry.file, victim);
             if (!strcmp(victim, path) || (boundaryPath[0] && !strcmp(victim, boundaryPath))) continue;
             if (!rrcRemoveIndexed(flash, context, victim)) { result.error = Error::Unavailable; return; }
             --excess; rrcPause();

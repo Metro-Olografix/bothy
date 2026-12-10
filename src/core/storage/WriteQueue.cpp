@@ -160,7 +160,17 @@ void WriteQueue::executeSlot(uint8_t index) {
 void WriteQueue::taskFunc(void* argument) {
     auto* self = static_cast<WriteQueue*>(argument);
     for (;;) {
-        self->_workerStackFree.store(uxTaskGetStackHighWaterMark(nullptr), std::memory_order_release);
+        const uint32_t stackFree = uxTaskGetStackHighWaterMark(nullptr);
+        self->_workerStackFree.store(stackFree, std::memory_order_release);
+        // BOTHY (2026-12-10): a stack overflow in this task reset the device. Say so before it happens: one line
+        // each time the least free stack ever seen drops, once less than half is free.
+        {
+            static uint32_t least = UINT32_MAX;
+            if (stackFree < least) {
+                least = stackFree;
+                if (stackFree < Budget::WorkerStack / 2) Serial.printf("[store] worker stack: %lu bytes free at the worst\n", (unsigned long)stackFree);
+            }
+        }
         uint8_t index;
         if (xQueueReceive(static_cast<QueueHandle_t>(self->_queue), &index, portMAX_DELAY) != pdTRUE) continue;
         if (index == StopSlot) {
