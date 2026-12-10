@@ -229,6 +229,17 @@ void FakeBackend::rrcOpenRoom(const std::string& room) {
     emit(Change::Rrc);  // unread of that room went to 0
 }
 
+void FakeBackend::rrcClearHistory(const std::string& room) {
+    std::printf("[rrc] %u ms: clear history of '%s'\n", unsigned(now_ms_), room.c_str());
+    for (auto& rl : rrc_lines_)
+        if (rl.room == room) rl.lines.clear();
+    if (m_->rrc.open_room == room) {
+        rrcShowRoom();
+        emit(Change::RrcLines);
+    }
+    emit(Change::Rrc);
+}
+
 void FakeBackend::rrcSend(const std::string& text) {
     Rrc& r = m_->rrc;
     std::printf("[rrc] %u ms: send %u bytes to %s\n", unsigned(now_ms_), unsigned(text.size()), r.open_room.c_str());

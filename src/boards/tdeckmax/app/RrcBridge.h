@@ -30,6 +30,7 @@ public:
     void directory();
     void join(const std::string& room, bool join);
     void openRoom(const std::string& room);
+    void clearHistory(const std::string& room);  // D41: the room's stored lines on this device
     void send(const std::string& text);
 
     bool roomOpen() const { return !room_.empty(); }
@@ -63,6 +64,8 @@ private:
     uint32_t history_rev_ = UINT32_MAX;
     uint32_t read_through_ = 0, read_sent_ = 0;
     uint32_t newest_incoming_ = 0;
+    uint32_t opened_at_ = 0;      // "[rrc] room shown N ms after it was opened" (D41)
+    bool first_lines_ = false;
 
     // The one message in flight.
     uint32_t send_id_ = 0;

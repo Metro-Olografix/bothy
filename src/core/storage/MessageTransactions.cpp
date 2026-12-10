@@ -147,6 +147,41 @@ Error MessageTransactions::openDirectory(unsigned which, const char* path, bool 
 
 MessageTransactions::NameCache MessageTransactions::_names;
 bool MessageTransactions::_namesEnabled = false;
+MessageTransactions::SmallFile MessageTransactions::_small;
+
+int MessageTransactions::Medium::readSmall(const char* path, uint8_t* out, size_t capacity, size_t& length) {
+    length = 0;
+    if (!path || capacity > sizeof _small.bytes) return -1;
+    if (!flash) {  // SD: the plain two-step read
+        if (!sd || !sd->exists(path)) return 0;
+        File file = sd->openFile(path, "r");
+        if (!file) return -1;
+        const size_t size = file.size();
+        if (size > capacity) { length = capacity + 1; return 1; }
+        while (out && length < size) {
+            const auto part = file.read(out + length, size - length);
+            if (!part || part > size - length) return -1;
+            length += part;
+        }
+        length = size;
+        return 1;
+    }
+    if (names && names->lookup(*flash, path) == 0) return 0;
+    auto& cache = _small;
+    const uint32_t now = flash->generation();
+    if (!cache.valid || cache.generation != now || strcmp(cache.path, path)) {
+        cache.valid = false;
+        cache.state = flash->readSmall(path, cache.bytes, sizeof cache.bytes, cache.length);
+        if (cache.state >= 0 && strlen(path) < sizeof cache.path) {
+            strcpy(cache.path, path); cache.generation = now; cache.valid = true;
+        }
+    }
+    if (cache.state <= 0) return cache.state;
+    if (cache.length > capacity) { length = capacity + 1; return 1; }
+    length = cache.length;
+    if (out) memcpy(out, cache.bytes, cache.length);
+    return 1;
+}
 
 int MessageTransactions::NameCache::lookup(FlashStore& flash, const char* path) {
     // The listing is shared state: only the task that holds the storage lease may touch it.
@@ -1421,7 +1456,11 @@ void MessageTransactions::execute(const Request& request, uint8_t* bytes, size_t
     struct NamesScope { bool& flag; ~NamesScope() { flag = false; } } namesScope{_namesEnabled};
     _namesEnabled = request.operation == Operation::ReadRecord || request.operation == Operation::ReadAudio ||
                     request.operation == Operation::ReadPending || request.operation == Operation::ReadHistoryPage ||
-                    request.operation == Operation::ReadConversationPage || request.operation == Operation::ReadConversation;
+                    request.operation == Operation::ReadConversationPage || request.operation == Operation::ReadConversation ||
+                    // BOTHY (2026-12-10): every RRC operation, writes too. A mutation only costs one new listing
+                    // (the generation moves), and without the listing each record cost a lookup for a .bak copy
+                    // that is almost never there.
+                    (request.operation >= Operation::RrcRead && request.operation <= Operation::RrcObserve);
     switch (request.operation) {
     case Operation::MemoPromote: memoTransaction(request, bytes, length, capacity, result); break;
     case Operation::CreateIncoming: case Operation::CreateOutgoing:

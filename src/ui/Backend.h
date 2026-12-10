@@ -93,6 +93,8 @@ public:
     // Load the lines of one room into model.rrc.lines and keep them current (marks the room read while open);
     // "" closes it. Shares the core's one history window with LXMF threads: opening a room closes a thread's.
     virtual void rrcOpenRoom(const std::string& room) = 0;
+    // Remove the stored lines of one room from this device (D41). The hub and the other members keep theirs.
+    virtual void rrcClearHistory(const std::string& room) = 0;
     virtual void rrcSend(const std::string& text) = 0;  // to the open room; model.rrc.sending until it settles
 
     // ---- Wi-Fi (D29): results land in model.wifi_scan (Change::Status)

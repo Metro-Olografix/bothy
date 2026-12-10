@@ -75,6 +75,16 @@ private:
         std::vector<char> names;
         int lookup(FlashStore& flash, const char* path);  // 1 listed, 0 certainly absent, -1 unknown
     };
+    // BOTHY (2026-12-10): the last small file read from flash, valid for one FlashStore::generation(). The RRC
+    // walks ask for a file's size and then for its record: one read serves both (RrcTransactions.inc).
+    struct SmallFile {
+        bool valid = false;
+        uint32_t generation = 0;
+        int state = 0;
+        size_t length = 0;
+        char path[200] = {};
+        uint8_t bytes[512] = {};
+    };
     struct Medium {
         FlashStore* flash = nullptr;
         SDStore* sd = nullptr;
@@ -91,6 +101,11 @@ private:
             if (flash && names && mode[0] == 'r' && !mode[1] && names->lookup(*flash, path) == 0) { errno = ENOENT; return File(); }
             return flash ? flash->openFile(path, mode) : sd ? sd->openFile(path, mode) : File();
         }
+        // Names in a flash directory (FlashStore::listNames): 1 listed, 0 no such directory, -1 unknown.
+        int listNames(const char* dir, std::vector<char>& out) { return flash ? flash->listNames(dir, out, NameListingMax) : -1; }
+        // A file of at most `capacity` (<= 512) bytes: 1 read, 0 absent, -1 error; length = capacity + 1 if longer.
+        // `out` may be null to ask for the length only.
+        int readSmall(const char* path, uint8_t* out, size_t capacity, size_t& length);
         Error write(const char* path, const AtomicSource& source) { return flash ? flash->writeAtomic(path, source) : sd ? sd->writeAtomic(path, source) : Error::Unavailable; }
     };
     Medium medium(unsigned index) const {
@@ -110,6 +125,7 @@ public:
     };
 private:
     static NameCache _names;
+    static SmallFile _small;
     static bool _namesEnabled;  // set by execute() for the duration of a read-only operation
     static constexpr size_t NameListingMax = 64 * 1024;
     void path(const RecordKey&, unsigned medium, char output[128], const char* suffix = "") const;

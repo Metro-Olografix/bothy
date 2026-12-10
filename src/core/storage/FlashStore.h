@@ -72,6 +72,10 @@ public:
     // Appends the names in `dir`: each one 'd' (directory) or 'f', then the name and a NUL. Returns 1 = listed,
     // 0 = there is no such directory, -1 = unknown (I/O error, too many names): the caller must ask the filesystem.
     int listNames(const char* dir, std::vector<char>& out, size_t maxBytes);
+    // BOTHY (2026-12-10): a file of at most maxLen bytes with one path lookup (POSIX open and read; LittleFS.open
+    // looks the name up a second time for its fstat). 1 = read, 0 = no such file, -1 = error. A longer file
+    // answers 1 with bytesRead = maxLen + 1 and only the first maxLen bytes.
+    int readSmall(const char* path, uint8_t* buffer, size_t maxLen, size_t& bytesRead);
     size_t totalBytes() const;
     size_t usedBytes() const;
 

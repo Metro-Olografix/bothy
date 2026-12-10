@@ -15,7 +15,7 @@ Bothy has two jobs:
 Never route user data through the modem's own TLS/HTTP stacks. Wi-Fi is back (D29: station, off by default, uplink priority in Settings). **Still deferred** (D1): apps / messenger gateway
 (`docs/15-apps-and-messengers.md`); keep their UI behind feature flags that are off.
 
-Owner decisions are in `docs/16-decision-log.md` (D1–D40); the plan is `docs/10-roadmap.md` (Phase A without hardware,
+Owner decisions are in `docs/16-decision-log.md` (D1–D41); the plan is `docs/10-roadmap.md` (Phase A without hardware,
 then M0–M5, then phase C). Add a row to `16` for every new owner decision.
 
 Everything researched before this repo existed lives in `docs/`. Read `docs/00-project-brief.md` first, then the doc
@@ -151,7 +151,7 @@ for the area you are touching. Upstream code and datasheets are fetched with `sc
 - Firmware app modules (`src/boards/tdeckmax/app/`): `Mesh` (src/core runtime: LoRa, identity, LXMF, service task;
   TCP hub over the active uplink), `Telephony` (modem task: UART1/RI/DTR, CMUX, data DLCI dial), `DataLink` (PPP into
   lwIP), `WifiLink` (Wi-Fi station, D29: saved networks, scan; uplink chosen by `src/net/LinkPolicy.h`),
-  `RrcBridge` (D31: the core's RRC session onto `model::Rrc`, shown by the Rooms app `src/ui/apps/Rrc.cpp`; owns the history window while a room is open; never connects at boot (D32), room lines notify while a session is open; hubs heard from announces are kept in flash across reboots, D40),
+  `RrcBridge` (D31: the core's RRC session onto `model::Rrc`, shown by the Rooms app `src/ui/apps/Rrc.cpp`; owns the history window while a room is open; never connects at boot (D32), room lines notify while a session is open; hubs heard from announces are kept in flash across reboots, D40; 100 stored lines a room and "Clear history" in the room's menu, D41: each line is a file in flash, `src/core/storage/RrcTransactions.inc`),
   `FirmwareBackend` (Backend.h for the UI; drives the LTE data link with `src/net/DataPolicy.h`, on demand by
   default, D25), `EpdPanel`. Flags: `BOTHY_CELLULAR` (0, D24: SMS/calls off),
   `BOTHY_EMERGENCY_CALL` (0, D39: no 112 entry in the UI, `dial("112")` refused),

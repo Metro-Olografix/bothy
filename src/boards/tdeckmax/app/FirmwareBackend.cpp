@@ -809,6 +809,7 @@ void FirmwareBackend::rrcOpenRoom(const std::string& room) {
     }
     rrc_.openRoom(room);
 }
+void FirmwareBackend::rrcClearHistory(const std::string& room) { rrc_.clearHistory(room); }
 void FirmwareBackend::rrcSend(const std::string& text) { rrc_.send(text); }
 
 void FirmwareBackend::wifiScan() {

@@ -57,6 +57,7 @@ public:
     void rrcDirectory() override;
     void rrcJoin(const std::string& room, bool join) override;
     void rrcOpenRoom(const std::string& room) override;
+    void rrcClearHistory(const std::string& room) override;
     void rrcSend(const std::string& text) override;
 
     void wifiScan() override;

@@ -6,7 +6,28 @@
 namespace {
 constexpr size_t RrcPath = 192;
 constexpr size_t RrcQuota = WriteQueue::CompactProfile ? 256 * 1024 : 1024 * 1024;
-constexpr size_t RrcHistoryLimit = WriteQueue::CompactProfile ? 100 : 300;
+// BOTHY (D41, 2026-12-10): 100 records a room on every profile (ratspeak keeps 300 on the large one). Each record
+// is a file in one LittleFS directory, where finding a name reads the directory from its start: with 300 files a
+// stored line cost about 20 s of the storage worker on the T-Deck Max and a room took over a minute to show.
+constexpr size_t RrcHistoryLimit = 100;
+static_assert(rrc::Maximum <= 512, "MessageTransactions::SmallFile holds one RRC record");
+
+// The record walks never block, so the idle task starved and the task watchdog fired (45 times in five minutes,
+// 2026-12-10). One tick every 100 ms lets it run, as in MessageTransactions::nextRecord.
+void rrcPause() {
+    static uint32_t last = 0;
+    const uint32_t now = millis();
+    if (now - last >= 100) { vTaskDelay(1); last = millis(); }
+}
+// One name of a FlashStore::listNames result at `at` ('d' or 'f', the name, NUL); "." and ".." are skipped.
+bool rrcNextName(const std::vector<char>& names, size_t& at, bool& directory, const char*& name) {
+    while (at < names.size()) {
+        directory = names[at] == 'd'; name = names.data() + at + 1;
+        at += strlen(name) + 2;
+        if (strcmp(name, ".") && strcmp(name, "..")) return true;
+    }
+    return false;
+}
 
 void rrcDirectory(const rrc::Context& context, char (&path)[RrcPath]) {
     char local[33], hub[33], room[33];
@@ -44,18 +65,14 @@ bool rrcRemove(Medium& medium, const char* path) {
 }
 template<class Medium>
 Error rrcInspect(Medium& medium, const char* path, rrc::Record& record, bool& present) {
-    present = medium.exists(path);
+    // BOTHY: one lookup instead of four (exists, then open, each with its own fstat), and none at all for a name
+    // the directory listing does not hold. Same answers as before.
+    size_t length = 0;
+    const int state = medium.readSmall(path, record.bytes, rrc::Maximum, length);
+    present = state != 0;
     if (!present) return Error::None;
-    File file = medium.open(path);
-    if (!file) return Error::Read;
-    const auto length = file.size();
+    if (state < 0) return Error::Read;
     if (length < rrc::Header || length > rrc::Maximum) return Error::InvalidRecord;
-    size_t received = 0;
-    while (received < length) {
-        const auto part = file.read(record.bytes + received, length - received);
-        if (!part || part > length - received) return Error::Read;
-        received += part;
-    }
     return record.valid(length) ? Error::None : Error::InvalidRecord;
 }
 template<class Medium>
@@ -99,32 +116,127 @@ bool rrcEnsure(Medium& medium, const rrc::Context& context) {
 // recursive directory allocation, protocol callback or foreign identity scan.
 template<class Medium, class Visit>
 Error rrcWalk(Medium& medium, const uint8_t local[16], Visit&& visit) {
+    // BOTHY (2026-12-10): the three levels come from directory listings. openNextFile looked every name up again
+    // (twice: open and fstat), which on LittleFS reads the directory from its start each time.
     char id[33], root[RrcPath]; encodeHex(local, 16, id); snprintf(root, sizeof root, "/rrc/%s", id);
-    if (!medium.exists(root)) return Error::None;
-    File hubs = medium.open(root); if (!hubs || !hubs.isDirectory()) return Error::Read;
+    std::vector<char> hubs, rooms, files;
+    const int listed = medium.listNames(root, hubs);
+    if (listed == 0) return Error::None;
+    if (listed < 0) return Error::Read;
     unsigned visited = 0;
-    while (File hub = hubs.openNextFile()) {
+    size_t hubAt = 0; bool directory = false; const char* hubName = nullptr;
+    while (rrcNextName(hubs, hubAt, directory, hubName)) {
         rrc::Context context; memcpy(context.local, local, 16);
-        const char* hubName = rrcBasename(hub.name());
-        if (!hub.isDirectory() || !decodeHex(hubName, strlen(hubName), context.hub, 16)) continue;
-        while (File room = hub.openNextFile()) {
-            const char* roomName = rrcBasename(room.name());
-            if (!room.isDirectory() || !decodeHex(roomName, strlen(roomName), context.conversation, 16)) continue;
-            while (File file = room.openNextFile()) {
+        if (!directory || !decodeHex(hubName, strlen(hubName), context.hub, 16)) continue;
+        char hubPath[RrcPath];
+        if (snprintf(hubPath, sizeof hubPath, "%s/%s", root, hubName) >= int(sizeof hubPath)) return Error::InvalidRecord;
+        rooms.clear();
+        if (medium.listNames(hubPath, rooms) < 0) return Error::Read;
+        size_t roomAt = 0; const char* roomName = nullptr;
+        while (rrcNextName(rooms, roomAt, directory, roomName)) {
+            if (!directory || !decodeHex(roomName, strlen(roomName), context.conversation, 16)) continue;
+            char parent[RrcPath]; rrcDirectory(context, parent);
+            files.clear();
+            if (medium.listNames(parent, files) < 0) return Error::Read;
+            size_t fileAt = 0; const char* name = nullptr;
+            while (rrcNextName(files, fileAt, directory, name)) {
                 if (++visited > 16384) return Error::InvalidRecord;
-                if (file.isDirectory()) return Error::InvalidRecord;
+                if (directory) return Error::InvalidRecord;
                 char path[RrcPath]; rrcDirectory(context, path);
-                const auto at = strlen(path); const char* name = rrcBasename(file.name());
+                const auto at = strlen(path);
                 if (strlen(name) >= sizeof path - at - 1) return Error::InvalidRecord;
                 snprintf(path + at, sizeof path - at, "/%s", name);
-                const auto size = file.size(); file.close();
+                // The size comes with the read that the visitor's rrcLoad is about to ask for (Medium::readSmall
+                // keeps the last file). Only a file too long to be a record needs its own lookup.
+                size_t size = 0;
+                const int state = medium.readSmall(path, nullptr, rrc::Maximum, size);
+                if (state < 0) return Error::Read;
+                if (state == 0) continue;  // gone since the listing: cannot happen under the storage lease
+                if (size > rrc::Maximum) { File file = medium.open(path); if (!file) return Error::Read; size = file.size(); }
                 const auto error = visit(context, path, size);
                 if (error != Error::None) return error;
-                yield();
+                rrcPause();
             }
         }
     }
     return Error::None;
+}
+
+// BOTHY (2026-12-10): the message records of one room (file key, counter, revision, status, flags), exact for one
+// FlashStore::generation(). A page read loaded every record of the room, and so did each "record with counter N"
+// read that followed it, one per visible line: nine walks to show eight lines. Now the first of them builds this
+// and the others only read the files they return.
+struct RrcIndex {
+    bool valid = false;
+    uint32_t generation = 0;
+    rrc::Context context;
+    std::vector<rrc::Selector> rows;
+};
+RrcIndex rrcIndex;
+
+template<class Medium>
+Error rrcIndexRoom(Medium& medium, const rrc::Context& context,
+                   const std::vector<rrc::Selector>*& rows) {
+    auto& index = rrcIndex;
+    rows = &index.rows;
+    if (index.valid && medium.flash && index.generation == medium.flash->generation() &&
+        !memcmp(&index.context, &context, sizeof context)) return Error::None;
+    index.valid = false; index.rows.clear();
+    char parent[RrcPath]; rrcDirectory(context, parent);
+    std::vector<char> names;
+    if (medium.listNames(parent, names) < 0) return Error::Read;
+    unsigned visited = 0;
+    size_t at = 0; bool directory = false; const char* entry = nullptr;
+    while (rrcNextName(names, at, directory, entry)) {
+        if (++visited > 4096) return Error::InvalidRecord;
+        rrc::Selector row; char name[RrcPath];
+        if (directory || !rrcEnumerate(medium, context, entry, row.file, name)) continue;
+        rrc::Record record; bool present = false;
+        const auto error = rrcLoad(medium, name, context, rrc::Kind::Message, record, present);
+        if (error != Error::None) { index.rows.clear(); return error; }
+        if (present) {
+            row.counter = record.counter(); row.revision = record.revision();
+            row.status = record.status(); row.flags = record.flags();
+            try { index.rows.push_back(row); } catch (...) { index.rows.clear(); return Error::Allocation; }
+        }
+        rrcPause();
+    }
+    if (medium.flash) {
+        index.context = context; index.generation = medium.flash->generation(); index.valid = true;
+    }
+    return Error::None;
+}
+// The index stays exact across a change this transaction made itself: `before` is the generation taken just
+// before the change, `apply` edits the rows. Any change nobody reported here leaves the generation behind and the
+// index is rebuilt on its next use.
+template<class Medium, class Apply>
+void rrcIndexFollow(Medium& medium, const rrc::Context& context, uint32_t before, Apply&& apply) {
+    auto& index = rrcIndex;
+    if (!index.valid || !medium.flash || index.generation != before || memcmp(&index.context, &context, sizeof context)) return;
+    try { apply(index.rows); } catch (...) { index.valid = false; return; }
+    index.generation = medium.flash->generation();
+}
+void rrcIndexPut(std::vector<rrc::Selector>& rows, const uint8_t file[16], const rrc::Record& record) {
+    rrc::Selector row; memcpy(row.file, file, 16);
+    row.counter = record.counter(); row.revision = record.revision(); row.status = record.status(); row.flags = record.flags();
+    for (auto& old : rows) if (!memcmp(old.file, file, 16)) { old = row; return; }
+    rows.push_back(row);
+}
+void rrcIndexErase(std::vector<rrc::Selector>& rows, const uint8_t file[16]) {
+    for (size_t n = 0; n < rows.size(); ++n) if (!memcmp(rows[n].file, file, 16)) { rows.erase(rows.begin() + n); return; }
+}
+// Removes one message record and keeps the index of `context`'s room right when the file was in that room.
+template<class Medium>
+bool rrcRemoveIndexed(Medium& medium, const rrc::Context& context, const char* canonical) {
+    const uint32_t before = medium.flash ? medium.flash->generation() : 0;
+    if (!rrcRemove(medium, canonical)) return false;
+    char parent[RrcPath]; rrcDirectory(context, parent);
+    const size_t length = strlen(parent);
+    uint8_t key[16];
+    const bool sameRoom = !strncmp(canonical, parent, length) && canonical[length] == '/' &&
+        !strchr(canonical + length + 1, '/') && rrcMessageName(canonical, key);
+    rrcIndexFollow(medium, context, before, [&](std::vector<rrc::Selector>& rows) { if (sameRoom) rrcIndexErase(rows, key); });
+    return true;
 }
 }
 
@@ -284,35 +396,25 @@ void MessageTransactions::rrcTransaction(const Request& request, uint8_t* bytes,
         if (result.error != Error::None) return;
         constexpr size_t Count = Budget::SmallPayload / sizeof(rrc::Selector);
         rrc::Selector rows[Count]{}; size_t used = 0, eligible = 0;
-        char parent[RrcPath]; rrcDirectory(context, parent);
-        if (flash.exists(parent)) {
-            File directory = flash.open(parent);
-            if (!directory || !directory.isDirectory()) { result.error = Error::Read; return; }
-            unsigned visited = 0;
-            while (File file = directory.openNextFile()) {
-                if (++visited > 4096) { result.error = Error::InvalidRecord; return; }
-                rrc::Selector row; char name[RrcPath];
-                if (file.isDirectory() || !rrcEnumerate(flash, context, file.name(), row.file, name)) continue;
-                file.close();
-                rrc::Record record; bool present = false;
-                result.error = rrcLoad(flash, name, context, kind, record, present);
-                if (result.error != Error::None) return;
-                if (!present || !record.counter() || record.counter() <= deleted) continue;
-                ++result.total;
-                if (record.status() == rrc::Status::Received && !record.flags() && record.counter() > readThrough) ++result.unreadDelta;
-                if (request.key.counter && (before ? record.counter() >= request.key.counter :
-                    record.counter() <= request.key.counter)) continue;
-                ++eligible; row.counter = record.counter(); row.revision = record.revision();
-                row.status = record.status(); row.flags = record.flags();
-                // Retain the nearest bounded page on the requested side.
-                size_t at = 0; while (at < used && (before ? rows[at].counter > row.counter :
-                    rows[at].counter < row.counter)) ++at;
-                if (at < used && rows[at].counter == row.counter) { result.error = Error::InvalidRecord; return; }
-                if (at >= Count) continue;
-                if (used < Count) ++used;
-                for (size_t n = used - 1; n > at; --n) rows[n] = rows[n - 1];
-                rows[at] = row;
-            }
+        // BOTHY: from the room's index (rrcIndexRoom), which this page builds once for the record reads after it.
+        const std::vector<rrc::Selector>* all = nullptr;
+        result.error = rrcIndexRoom(flash, context, all);
+        if (result.error != Error::None) return;
+        for (const auto& entry : *all) {
+            if (!entry.counter || entry.counter <= deleted) continue;
+            ++result.total;
+            if (entry.status == rrc::Status::Received && !entry.flags && entry.counter > readThrough) ++result.unreadDelta;
+            if (request.key.counter && (before ? entry.counter >= request.key.counter :
+                entry.counter <= request.key.counter)) continue;
+            ++eligible; const rrc::Selector row = entry;
+            // Retain the nearest bounded page on the requested side.
+            size_t at = 0; while (at < used && (before ? rows[at].counter > row.counter :
+                rows[at].counter < row.counter)) ++at;
+            if (at < used && rows[at].counter == row.counter) { result.error = Error::InvalidRecord; return; }
+            if (at >= Count) continue;
+            if (used < Count) ++used;
+            for (size_t n = used - 1; n > at; --n) rows[n] = rows[n - 1];
+            rows[at] = row;
         }
         if (before) std::reverse(rows, rows + used);
         memcpy(bytes, rows, used * sizeof(rows[0]));
@@ -324,23 +426,20 @@ void MessageTransactions::rrcTransaction(const Request& request, uint8_t* bytes,
         rrc::Record record; bool present = false;
         if (request.operation == Operation::RrcRead && kind == rrc::Kind::Message && !request.hasMessageId) {
             if (!request.key.counter) { result.error = Error::InvalidRecord; return; }
-            char parent[RrcPath]; rrcDirectory(context, parent);
-            if (request.key.counter > deleted && flash.exists(parent)) {
-                File directory = flash.open(parent);
-                if (!directory || !directory.isDirectory()) { result.error = Error::Read; return; }
-                unsigned visited = 0;
-                while (File file = directory.openNextFile()) {
-                    if (++visited > 4096) { result.error = Error::InvalidRecord; return; }
-                    uint8_t key[16]; char name[RrcPath];
-                    if (file.isDirectory() || !rrcEnumerate(flash, context, file.name(), key, name)) continue;
-                    file.close(); rrc::Record candidate; bool found = false;
-                    result.error = rrcLoad(flash, name, context, kind, candidate, found);
+            if (request.key.counter > deleted) {
+                // BOTHY: the room's index names the file; only that one is read.
+                const std::vector<rrc::Selector>* all = nullptr;
+                result.error = rrcIndexRoom(flash, context, all);
+                if (result.error != Error::None) return;
+                const rrc::Selector* match = nullptr;
+                for (const auto& entry : *all) if (entry.counter == request.key.counter) {
+                    if (match) { result.error = Error::InvalidRecord; return; }
+                    match = &entry;
+                }
+                if (match) {
+                    char name[RrcPath]; rrcPath(context, kind, match->file, name);
+                    result.error = rrcLoad(flash, name, context, kind, record, present);
                     if (result.error != Error::None) return;
-                    if (found && candidate.counter() == request.key.counter) {
-                        if (present) { result.error = Error::InvalidRecord; return; }
-                        present = true; record = candidate;
-                    }
-                    yield();
                 }
             }
         } else result.error = rrcLoad(flash, path, context, kind, record, present, request.operation == Operation::RrcStatus);
@@ -357,7 +456,9 @@ void MessageTransactions::rrcTransaction(const Request& request, uint8_t* bytes,
         if (record.status() == input.status()) { finish(record, true); return; }
         record.status(input.status()); record.revision(record.revision() + 1); record.seal();
         const MemorySource source(record.bytes, record.length());
+        const uint32_t generation = flash.flash ? flash.flash->generation() : 0;
         result.error = flash.write(path, source); if (result.error != Error::None) return;
+        rrcIndexFollow(flash, context, generation, [&](std::vector<rrc::Selector>& rows) { rrcIndexPut(rows, request.messageId, record); });
         result.flash = {true, true, Error::None}; finish(record); return;
     }
 
@@ -373,6 +474,13 @@ void MessageTransactions::rrcTransaction(const Request& request, uint8_t* bytes,
         const uint32_t previous = hadMarker ? oldMarker.counter() : 0;
         uint32_t through = request.key.counter;
         uint32_t highest = std::max(previous, deleted);
+        if (!clearing) {
+            // BOTHY: marking a room read happens after every line shown; the index has the counters.
+            const std::vector<rrc::Selector>* all = nullptr;
+            result.error = rrcIndexRoom(flash, context, all);
+            if (result.error != Error::None) return;
+            for (const auto& entry : *all) highest = std::max(highest, entry.counter);
+        } else {
         char parent[RrcPath]; rrcDirectory(context, parent); File records = flash.open(parent);
         if (!records || !records.isDirectory()) { result.error = Error::Read; return; }
         unsigned scanned = 0;
@@ -387,6 +495,7 @@ void MessageTransactions::rrcTransaction(const Request& request, uint8_t* bytes,
             if (error == Error::None && found) highest = std::max(highest, old.counter());
         }
         records.close();
+        }
         if (clearing && (highest == UINT32_MAX || !reserveRrcCounter(through, highest + 1))) {
             result.error = Error::CounterExhausted; return;
         }
@@ -395,7 +504,10 @@ void MessageTransactions::rrcTransaction(const Request& request, uint8_t* bytes,
         record.counter(std::max(previous, through)); record.revision(hadMarker ? oldMarker.revision() + 1 : 1); record.seal();
         rrcPath(context, markerKind, request.messageId, path);
         const MemorySource source(record.bytes, record.length());
+        const uint32_t generation = flash.flash ? flash.flash->generation() : 0;
         result.error = flash.write(path, source); if (result.error != Error::None) return;
+        // A read marker is not a message record: the index stands. A clear drops it (nothing follows it below).
+        if (!clearing) rrcIndexFollow(flash, context, generation, [](std::vector<rrc::Selector>&) {});
         if (clearing) {
             // The marker already hides these records, including after a reset
             // during cleanup. Never touch preferences or drafts.
@@ -538,11 +650,31 @@ void MessageTransactions::rrcTransaction(const Request& request, uint8_t* bytes,
     // Prepare the entire compound write before its first durable mutation.
     // Pending/uncertain sends and drafts are never eviction candidates. Even a
     // failure after the descriptor, boundary or marker leaves quotas satisfied.
+    // BOTHY (D41): a room filled under the earlier limit of 300 is far over this one, and the loop below removes
+    // one record for every two walks, sixteen at most. Take the excess off in one pass, oldest first, with the
+    // same exemptions (this record, the boundary, pending and unconfirmed sends).
+    if (append && count + newRows > RrcHistoryLimit + 1) {
+        const std::vector<rrc::Selector>* all = nullptr;
+        result.error = rrcIndexRoom(flash, context, all); if (result.error != Error::None) return;
+        std::vector<rrc::Selector> order;
+        try { order = *all; } catch (...) { result.error = Error::Allocation; return; }
+        std::sort(order.begin(), order.end(), [](const rrc::Selector& a, const rrc::Selector& b) { return a.counter < b.counter; });
+        size_t excess = count + newRows - RrcHistoryLimit;
+        for (const auto& entry : order) {
+            if (!excess) break;
+            if (!entry.counter || entry.status == rrc::Status::Pending || entry.status == rrc::Status::Unconfirmed) continue;
+            char victim[RrcPath]; rrcPath(context, rrc::Kind::Message, entry.file, victim);
+            if (!strcmp(victim, path) || (boundaryPath[0] && !strcmp(victim, boundaryPath))) continue;
+            if (!rrcRemoveIndexed(flash, context, victim)) { result.error = Error::Unavailable; return; }
+            --excess; rrcPause();
+        }
+        result.error = usage(total, count, oldest, false); if (result.error != Error::None) return;
+    }
     for(unsigned n=0;total+newBytes>RrcQuota || count+newRows>RrcHistoryLimit;++n) {
         const bool roomOnly=count+newRows>RrcHistoryLimit;
         result.error=usage(total,count,oldest,roomOnly);if(result.error!=Error::None) return;
         if(total+newBytes<=RrcQuota && count+newRows<=RrcHistoryLimit) break;
-        if(n==16 || !oldest[0] || !rrcRemove(flash,oldest)) {result.error=Error::Unavailable;return;}
+        if(n==16 || !oldest[0] || !rrcRemoveIndexed(flash,context,oldest)) {result.error=Error::Unavailable;return;}
         result.error=usage(total,count,oldest,roomOnly);if(result.error!=Error::None) return;
     }
     highest=std::max(highest,deleted);
@@ -563,7 +695,9 @@ void MessageTransactions::rrcTransaction(const Request& request, uint8_t* bytes,
         rrc::Record::make(previous,context,rrc::Kind::Preferences,payload,sizeof payload);
         previous.counter(privateCounter);previous.revision(1);previous.seal();
         const MemorySource metadata(previous.bytes,previous.length());
+        const uint32_t generation = flash.flash ? flash.flash->generation() : 0;
         result.error=flash.write(privatePath,metadata);if(result.error!=Error::None) return;
+        rrcIndexFollow(flash, context, generation, [](std::vector<rrc::Selector>&) {});
     }
     if(writeObservation) {
         uint8_t payload[20];memcpy(payload+4,request.destination,16);
@@ -571,15 +705,23 @@ void MessageTransactions::rrcTransaction(const Request& request, uint8_t* bytes,
             memcpy(payload,"HGB1",4);rrc::Record::make(previous,context,rrc::Kind::Message,payload,sizeof payload);
             previous.flags(1);previous.counter(boundaryCounter);previous.revision(1);previous.seal();
             const MemorySource boundary(previous.bytes,previous.length());
+            const uint32_t generation = flash.flash ? flash.flash->generation() : 0;
             result.error=flash.write(boundaryPath,boundary);if(result.error!=Error::None) return;
+            rrcIndexFollow(flash, context, generation, [&](std::vector<rrc::Selector>& rows) { rrcIndexPut(rows, request.destination, previous); });
         }
         memcpy(payload,"HGO1",4);rrc::Record::make(previous,context,rrc::Kind::Observation,payload,sizeof payload);
         previous.counter(boundaryCounter);previous.revision(observationRevision+1);previous.seal();
         const MemorySource observation(previous.bytes,previous.length());
+        const uint32_t generation = flash.flash ? flash.flash->generation() : 0;
         result.error=flash.write(observationPath,observation);if(result.error!=Error::None) return;
+        rrcIndexFollow(flash, context, generation, [](std::vector<rrc::Selector>&) {});
         if(observe) {result.flash={true,true,Error::None};finish(previous);return;}
     }
     const MemorySource source(input.bytes, input.length());
+    const uint32_t generation = flash.flash ? flash.flash->generation() : 0;
     result.error = flash.write(path, source); if (result.error != Error::None) return;
+    rrcIndexFollow(flash, context, generation, [&](std::vector<rrc::Selector>& rows) {
+        if (kind == rrc::Kind::Message) rrcIndexPut(rows, request.messageId, input);
+    });
     result.flash = {true, true, Error::None};finish(input);
 }

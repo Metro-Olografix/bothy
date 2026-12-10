@@ -237,13 +237,23 @@ private:
     // ------------------------------------------------------------ room
     void buildRoom(lv_obj_t* pg) {
         shell::backend().rrcOpenRoom(room_);
-        w::header(pg, "#" + room_, "Leave", [this] {
+        w::header(pg, "#" + room_, "More", [this] {
             const std::string name = room_;
-            w::confirm("Leave #" + name + "?", "You stop receiving its messages. Its history stays here.", "Leave",
-                       [this, name] {
-                           shell::backend().rrcJoin(name, false);
-                           onBack();
-                       });
+            w::choose("#" + name,
+                      {{"Clear history",
+                        [name] {
+                            // D41: the lines are files in flash; a room that got slow is emptied here.
+                            w::confirm("Clear #" + name + "?",
+                                       "Its messages are removed from this device. The hub and the others keep theirs.",
+                                       "Clear", [name] { shell::backend().rrcClearHistory(name); });
+                        }},
+                       {"Leave room", [this, name] {
+                            w::confirm("Leave #" + name + "?", "You stop receiving its messages. Its history stays here.",
+                                       "Leave", [this, name] {
+                                           shell::backend().rrcJoin(name, false);
+                                           onBack();
+                                       });
+                        }}});
         });
         status_ = w::label(pg, "", theme::kFontSmall, false);
         lv_obj_set_style_border_width(status_, 1, 0);

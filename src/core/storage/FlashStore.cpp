@@ -1,4 +1,6 @@
 #include <dirent.h>
+#include <fcntl.h>
+#include <unistd.h>
 #include <atomic>
 #include <cerrno>
 #include "FlashStore.h"
@@ -399,6 +401,33 @@ int FlashStore::listNames(const char* dir, std::vector<char>& out, size_t maxByt
         }
     } catch (...) { result = -1; }
     closedir(handle);
+    return result;
+}
+
+int FlashStore::readSmall(const char* path, uint8_t* buffer, size_t maxLen, size_t& bytesRead) {
+    handheld::storage::assertOwner();
+    handheld::storage::StorageLease lease;
+    bytesRead = 0;
+    char full[224];
+    if (!lease.held() || !_ready || !path || path[0] != '/' || !buffer ||
+        snprintf(full, sizeof(full), "%s%s", FLASH_BASE_PATH, path) >= int(sizeof(full))) return -1;
+    FSLock lock;
+    errno = 0;
+    const int fd = ::open(full, O_RDONLY);
+    if (fd < 0) return errno == ENOENT ? 0 : -1;
+    int result = 1;
+    while (bytesRead < maxLen) {
+        const auto part = ::read(fd, buffer + bytesRead, maxLen - bytesRead);
+        if (part < 0) { result = -1; break; }
+        if (!part) break;
+        bytesRead += size_t(part);
+    }
+    if (result == 1 && bytesRead == maxLen) {
+        uint8_t extra;
+        const auto more = ::read(fd, &extra, 1);
+        if (more < 0) result = -1; else if (more) bytesRead = maxLen + 1;
+    }
+    ::close(fd);
     return result;
 }
 

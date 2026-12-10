@@ -143,6 +143,13 @@ void RrcBridge::openRoom(const std::string& room) {
     room_changed_ = true;
 }
 
+void RrcBridge::clearHistory(const std::string& room) {
+    if (room.empty()) return;
+    command(uint8_t(core::Action::ClearHistory), room, "");
+    rooms_wanted_ = true;
+    Serial.println("[rrc] clear history asked");  // never the room's name (AGENTS.md)
+}
+
 void RrcBridge::send(const std::string& body) {
     if (room_.empty() || body.empty() || send_id_) return;
     send_done_ = false;
@@ -331,6 +338,11 @@ void RrcBridge::pollLines(model::Model& m, std::vector<ui::Change>& out) {
         r.open_room = room_;
         r.lines.clear();
         out.push_back({ui::Change::RrcLines});
+        // How long a room takes to show its lines is the measure of the storage work of D41 (2026-12-10: 74 s
+        // with 300 stored lines). Times and counts only, never the room's name or text.
+        opened_at_ = millis();
+        first_lines_ = false;
+        if (!room_.empty()) Serial.println("[rrc] room opened");
     }
     if (room_.empty()) return;
 
@@ -382,6 +394,11 @@ void RrcBridge::pollLines(model::Model& m, std::vector<ui::Change>& out) {
         r.lines.push_back(std::move(line));
     }
     h.acknowledgePublication(history_rev_);
+    if (!first_lines_ && !r.lines.empty()) {
+        first_lines_ = true;
+        Serial.printf("[rrc] room shown %lu ms after it was opened: %u lines\n", (unsigned long)(millis() - opened_at_),
+                      unsigned(r.lines.size()));
+    }
     out.push_back({ui::Change::RrcLines, 0, r.lines.empty() ? 0 : r.lines.back().id,
                    newest_before && newest_incoming_ > newest_before});
 
