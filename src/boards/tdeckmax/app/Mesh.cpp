@@ -30,6 +30,9 @@
 #include "runtime/DiscoveryStartup.h"
 #include "runtime/ServiceClient.h"
 #include "runtime/ServiceRunner.h"
+#include "runtime/ServiceWake.h"
+#include <esp_timer.h>
+#include "app/PowerManager.h"
 #include "storage/FlashStore.h"
 #include "storage/Hex.h"
 #include "storage/MessageStore.h"
@@ -229,6 +232,7 @@ bothy::power::GnssPolicy gnssPolicy;
 std::atomic<uint16_t> gnssState{0x00FF};
 // UI task (console) -> service task: hold the receiver on for this many ms (0 = no request).
 std::atomic<uint32_t> gnssHoldMs{0};
+std::atomic<bool> gnssRelease{false};  // console `gps off`
 // Service task -> UI task (console): why it is on, and minutes until the next window.
 std::atomic<uint8_t> gnssWhy{0};
 std::atomic<uint32_t> gnssNextMin{0};
@@ -308,16 +312,16 @@ void pollScheduledAnnounces() {
 std::mutex probeLock;
 uint8_t probeDest[16];
 bool probeAsked = false;
+bool probeWaiting = false;  // service task only: a probe is out and its reply has not arrived
 constexpr uint32_t kProbeTimeoutMs = 20000;
 
 void pollProbe() {
-    static bool waiting = false;
     static uint8_t dest[16];
     static uint32_t sentAt = 0;
     rs_handheld_rns_t* ctx = protocolRuntime.context();
     if (!ctx) return;
     const uint32_t now = millis();
-    if (!waiting) {
+    if (!probeWaiting) {
         {
             std::lock_guard<std::mutex> g(probeLock);
             if (!probeAsked) return;
@@ -332,7 +336,7 @@ void pollProbe() {
             Serial.printf("[probe] path request refused: %d\n", int(st));
             return;
         }
-        waiting = true;
+        probeWaiting = true;
         sentAt = now;
         Serial.printf("[probe] path request on LoRa%s\n", st == RS_HANDHELD_PENDING ? " (stamp first)" : "");
         return;
@@ -347,15 +351,18 @@ void pollProbe() {
                       lora ? "LoRa" : "TCP");
         if (lora) Serial.printf(", rssi %d dBm snr %.1f dB", pump.lastLoraRssi(), double(pump.lastLoraSnr()));
         Serial.println();
-        waiting = false;
+        probeWaiting = false;
     } else if (now - sentAt > kProbeTimeoutMs) {
         Serial.printf("[probe] no reply in %lu s\n", (unsigned long)(kProbeTimeoutMs / 1000));
-        waiting = false;
+        probeWaiting = false;
     }
 }
 
 // Runs in the device-service task (core 0) once the storage owner is bound.
 void networkPoll() {
+    const int64_t pollStart = esp_timer_get_time();
+    uint32_t protoUs = 0;
+    bool protoRan = false;
     pollProbe();
     static bool bootRecorded = false;
     if (!bootRecorded && backend->pollRadioBeforeBlockingWork()) {
@@ -368,9 +375,14 @@ void networkPoll() {
     }
     static uint32_t lastRns = 0;
     const uint32_t now = millis();
-    if (now - lastRns >= 10) {  // ratspeak: protocol/radio no more often than every 10 ms
+    // ratspeak: protocol/radio no more often than every 10 ms. A frame waiting in the radio (DIO1 woke this
+    // task) is served on this pass.
+    if (now - lastRns >= 10 || radio.packetAvailable) {
         lastRns = now;
+        const int64_t t0 = esp_timer_get_time();
         backend->loop();
+        protoUs = uint32_t(esp_timer_get_time() - t0);
+        protoRan = true;
     }
     pollNetSettings();
     if (hub && hubReconnect) {
@@ -405,6 +417,7 @@ void networkPoll() {
         in.location_enabled = us.gpsLocationEnabled;
         in.clock_synced = handheld::ClockConfidence::synchronized();
         in.gnss_syncs = gps.timeSyncCount();
+        if (gnssRelease.exchange(false)) gnssPolicy.release(in, now);
         const bool want = gnssPolicy.step(in, now);
         if (want && !gps.isRunning()) {
             Serial.printf("[gps] on: %s\n", bothy::power::GnssPolicy::name(gnssPolicy.why()));
@@ -426,6 +439,29 @@ void networkPoll() {
         gnssNextMin.store(gnssPolicy.msUntilNextWindow(now) / 60000);
     }
     if (gps.isRunning()) gps.loop();
+    // Light sleep and the pace of this task (docs/03 plan steps 3-4). The GNSS UART loses bytes in light sleep and
+    // fills its buffer in ~65 ms, so the receiver keeps the chip awake and the pace short. So does everything that
+    // moves forward one pass at a time: a frame on its way out or half received (TX completion is polled; the
+    // radio is deaf until it is seen), an IP link (the hub socket is polled), a pending announce or probe, a
+    // stamp being computed (1 ms per pass: RustStampWork, the path-request stamp), a received message being
+    // stored, a storage operation in flight (the write queue's results are polled), a voice note. A message that
+    // waits for the network (a path, a proof, a retry in seconds) does not: DIO1 wakes the task. Otherwise the node
+    // only listens.
+    bothy::fw::pm::hold(bothy::fw::pm::Hold::Gnss, gps.isRunning());
+    {
+        bool probing;
+        {
+            std::lock_guard<std::mutex> g(probeLock);
+            probing = probeAsked || probeWaiting;
+        }
+        const uint16_t why = uint16_t(
+            (gps.isRunning() ? 1 : 0) | (loraIface.busy() ? 2 : 0) | (uplinkUp.load() ? 4 : 0) |
+            (announceRequested ? 8 : 0) | (probing ? 16 : 0) |
+            (protocolRuntime.stampBusy() || protocolRuntime.pump().pathRequestStampBusy() ? 32 : 0) |
+            (protocolRuntime.incomingPending() ? 64 : 0) | (messageStore.writeQueue().drainCount() > 0 ? 128 : 0) |
+            (!protocolRuntime.voiceDrained() ? 256 : 0));
+        handheld::serviceQuietMs(why ? 10 : 100, why);
+    }
     {
         const bool talking = gps.isRunning() && gps.baudDetected();
         const int sats = !talking ? -1 : gps.satellites() > 99 ? 99 : gps.satellites() < 0 ? 0 : gps.satellites();
@@ -448,6 +484,7 @@ void networkPoll() {
                       (unsigned long)st.stackFree, unsigned(backend->pathCount()), unsigned(backend->linkCount()),
                       backend->lxmfQueuedCount(), loraIface.isOnline() ? "online" : "offline");
     }
+    handheld::servicePaceNet(uint32_t(esp_timer_get_time() - pollStart), protoUs, protoRan);
 }
 
 void installHooks() {
@@ -637,6 +674,11 @@ bool command(const char* line) {
     }
     // D38: the receiver is powered on demand; `gps on` keeps it on for 15 minutes, `gps ubx` for 5 (the poll is
     // sent once the receiver answers).
+    if (std::strcmp(line, "gps off") == 0) {  // ends the window or the hold now (bench runs; D38)
+        gnssRelease.store(true);
+        Serial.println("[gps] window ended from the console");
+        return true;
+    }
     if (std::strcmp(line, "gps on") == 0) {
         gnssHoldMs.store(15u * 60000u);
         Serial.println("[gps] held on for 15 min");

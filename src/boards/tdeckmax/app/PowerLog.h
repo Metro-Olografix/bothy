@@ -8,6 +8,7 @@
 // UI loop only (FirmwareBackend::poll and main.cpp's shutdown path).
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 
 #include "hal/FuelGauge.h"
@@ -24,5 +25,8 @@ void tick(uint32_t now_ms, int64_t utc, const power::PowerState& s, uint32_t epd
 void flush();
 // Console `power`: the last state and reading, and the log's own status.
 void print();
+// Console `power log [rows]`: the newest rows, from the card and from RAM, so a measurement can be read over USB
+// without taking the card out.
+void tail(size_t rows);
 
 }  // namespace bothy::fw::powerlog

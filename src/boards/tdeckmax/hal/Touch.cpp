@@ -60,6 +60,11 @@ bool Touch::begin(Xl9555& io) {
     return ready_;
 }
 
+bool Touch::lowPowerScan(bool on) {
+    if (!ready_) return false;
+    return wr(on ? 0xD00004AB : 0xD0000400);
+}
+
 bool Touch::poll(TouchReport& out) {
     if (!ready_ || digitalRead(TOUCH_INT) != LOW) return false;
     const bothy::hal::I2cGuard i2c;

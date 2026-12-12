@@ -396,6 +396,7 @@ void LoRaInterface::loop() {
     if (_maintenance) { pollMaintenance(); return; }
     if (!_online || !_radio || _changingOwner || _notifying) return;
     if (!_radio->isRadioOnline()) { stop(); return; }
+    _radio->irqService();  // Bothy: DIO1 is a masked level interrupt (docs/03 "Wake pins")
     refreshRadioTiming();
     discardExpired();
     if (!_online || _maintenance) return;

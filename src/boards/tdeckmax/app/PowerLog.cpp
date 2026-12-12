@@ -1,13 +1,17 @@
 #include "app/PowerLog.h"
 
+#include "app/PowerManager.h"
+
 #include <Arduino.h>
 #include <SD.h>
 
+#include <algorithm>
 #include <cstdlib>
 #include <string>
 
 #include "config/BoardConfig.h"
 #include "hal/SharedSPIBus.h"
+#include "runtime/ServiceWake.h"
 
 namespace bothy::fw::powerlog {
 namespace {
@@ -30,6 +34,8 @@ power::PowerState lastState{};
 bool booted = false;
 uint32_t rowAt = 0, flushAt = 0;
 uint32_t epdAtRow = 0;
+uint32_t sleptAtRow = 0, periodAt = 0;
+bool headerChecked = false;
 std::string pending;
 uint32_t rowsWritten = 0, rowsDropped = 0, writeFails = 0;
 bool lastWriteOk = true;
@@ -47,6 +53,12 @@ void addRow(uint32_t now_ms, int64_t utc, char why, const power::PowerState& s, 
     }
     b.epd = uint16_t(epd_total - epdAtRow);
     epdAtRow = epd_total;
+    // Light sleep in the period (docs/03 plan step 4): how much of it the chip slept, and what kept it awake.
+    const uint32_t slept = pm::sleptMs(), period = now_ms - periodAt;
+    b.sleep_pct = period ? uint8_t(std::min<uint32_t>(100, uint64_t(slept - sleptAtRow) * 100 / period)) : 0;
+    b.awake = pm::holdsSeen();
+    sleptAtRow = slept;
+    periodAt = now_ms;
     char row[200];
     const size_t n = power::formatPowerRow(row, sizeof row, now_ms / 1000, utc, why, b, s);
     if (!n) return;
@@ -71,8 +83,15 @@ bool write() {
     if (!fresh) {
         File f = SD.open(kFile, FILE_READ);
         const size_t size = f ? f.size() : 0;
+        // A file written with other columns (an older firmware) is put aside: one header per file.
+        bool otherColumns = false;
+        if (f && !headerChecked) {
+            const String first = f.readStringUntil('\n');
+            otherColumns = first != power::kPowerHeader;
+            headerChecked = true;
+        }
         if (f) f.close();
-        if (size >= kRotateBytes) {
+        if (size >= kRotateBytes || otherColumns) {
             if (SD.exists(kOld)) SD.remove(kOld);
             SD.rename(kFile, kOld);
             fresh = true;
@@ -108,7 +127,8 @@ void tick(uint32_t now_ms, int64_t utc, const power::PowerState& s, uint32_t epd
         booted = true;
         pending.reserve(kKeepBytes + 256);
         epdAtRow = epd_total;
-        rowAt = flushAt = now_ms;
+        rowAt = flushAt = periodAt = now_ms;
+        sleptAtRow = pm::sleptMs();
         lastState = s;
         addRow(now_ms, utc, 'b', s, epd_total);
         return;
@@ -149,9 +169,59 @@ void print() {
                   "front %u, kbd light %d, silence %d, sd %d, rrc %d, cpu %u MHz, rails %04x\n",
                   s.usb, s.lora, unsigned(s.modem), s.modem_sleep, unsigned(s.data), s.hub, unsigned(s.wifi), s.gnss,
                   unsigned(s.front), s.kbd_light, s.silence, s.sd, s.rrc, unsigned(s.cpu_mhz), unsigned(s.rails));
+    char why[64];
+    const uint32_t up = millis(), slept = pm::sleptMs();
+    Serial.printf("[pwr] light sleep %s, CPU %u to 240 MHz: asleep %lu s of %lu s since boot (%lu%%, %lu sleeps); "
+                  "awake now for: %s\n",
+                  pm::lightSleep() ? "on" : "off", unsigned(pm::cpuFloorMhz()), (unsigned long)(slept / 1000),
+                  (unsigned long)(up / 1000), (unsigned long)(up ? uint64_t(slept) * 100 / up : 0),
+                  (unsigned long)pm::sleeps(), pm::names(pm::holds(), why, sizeof why));
+    const auto pace = handheld::servicePace();
+    Serial.printf("[pwr] service task: %lu passes since the last look (%lu of 3 ms or more, longest %lu ms), "
+                  "quiet wait %lu ms, short wait for: %03x (1 gnss, 2 radio busy, 4 IP link, 8 announce, 10 probe, 20 "
+                  "stamp, 40 incoming, 80 storage, 100 voice); %lu ms inside the passes, of which network poll %lu ms, of which %lu protocol "
+                  "passes %lu ms\n",
+                  (unsigned long)pace.passes, (unsigned long)pace.long_passes, (unsigned long)pace.max_ms,
+                  (unsigned long)pace.quiet_ms, unsigned(pace.quiet_why), (unsigned long)(pace.busy_us / 1000),
+                  (unsigned long)(pace.net_us / 1000), (unsigned long)pace.proto_passes,
+                  (unsigned long)(pace.proto_us / 1000));
     Serial.printf("[pwr] log %s: %lu rows written, %u bytes waiting, %lu dropped, %lu failed writes\n", kFile,
                   (unsigned long)rowsWritten, unsigned(pending.size()), (unsigned long)rowsDropped,
                   (unsigned long)writeFails);
+}
+
+void tail(size_t rows) {
+    rows = std::clamp<size_t>(rows, 1, 200);
+    Serial.printf("[pwr] %s\n", power::kPowerHeader);
+    size_t waiting = 0;
+    for (char c : pending) waiting += c == '\n';
+    if (rows > waiting) {
+        // The rows already on the card: read the end of the file (a row is under 160 bytes).
+        SharedSPILock lock(pdMS_TO_TICKS(500));
+        File f = lock.locked() && SD.cardType() != CARD_NONE ? SD.open(kFile, FILE_READ) : File();
+        if (f) {
+            const size_t want = (rows - waiting) * 160, size = f.size();
+            if (size > want) {
+                f.seek(size - want);
+                f.readStringUntil('\n');  // the row the seek landed in
+            } else {
+                f.readStringUntil('\n');  // the header, already printed
+            }
+            while (f.available()) {
+                const String line = f.readStringUntil('\n');
+                if (line.length()) Serial.printf("[pwr] %s\n", line.c_str());
+            }
+            f.close();
+        }
+    }
+    size_t skip = waiting > rows ? waiting - rows : 0, start = 0;
+    while (start < pending.size()) {
+        const size_t end = pending.find('\n', start);
+        if (end == std::string::npos) break;
+        if (skip) --skip;
+        else Serial.printf("[pwr] %.*s\n", int(end - start), pending.data() + start);
+        start = end + 1;
+    }
 }
 
 }  // namespace bothy::fw::powerlog

@@ -30,6 +30,11 @@ public:
     // Reads one report when the INT line is low (the controller has data); false otherwise.
     bool poll(TouchReport& out);
     bool ready() const { return ready_; }
+    // The controller's low-power scan (CST66xx Application Note V1.01 section 3, "LP Scan" at offset 0x04:
+    // D0 00 04 AB enables, D0 00 04 00 disables; LilyGO's hyn_cst66xx.c LP_MODE). LilyGO's driver switches it off
+    // before every command and never on; its effect on current and on the first touch is not documented:
+    // bench test only (console `touch lp on|off`).
+    bool lowPowerScan(bool on);
 
 private:
     bool ready_ = false;

@@ -79,6 +79,11 @@ Bothy differences from Meck's sequence (owner decisions in `16`):
   after the write succeeded. Never `AT+CMGD=1,4` blindly at boot. No SIM PIN: `+CPIN: SIM PIN` is an error state.
 - **`AT+CFGRI=1`** after every modem boot (NO_SAVE), so that every URC pulses RI and wakes the ESP32 from light
   sleep; with the default 0 only SMS and calls do, and other URCs can reach a sleeping UART and be lost (`03`).
+- **`AT+CURCD=100,1`** after every modem boot (NO_SAVE, AT manual 10.2.11 "Configure the delay time and number of
+  URC"): each URC leaves 100 ms after it is due, so that the ESP32, woken from light sleep by RI, is listening when
+  the bytes start (`03` "Light sleep in the firmware"). The manual limits the command to "platform 1601" modules;
+  **the A7682E answered OK (2026-12-12)**. With the modem awake and before the delay was set, the first byte
+  followed RI by 4 to 13 ms (`[modem] RI: first byte after N ms`); the delay with the modem asleep is still to see.
 - **PDU mode (`AT+CMGF=0`)** instead of text mode, see `13` §9 and roadmap step A6.
 - **No `AT+CNMP` write during testing (D15):** the modem stays in automatic mode.
 

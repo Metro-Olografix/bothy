@@ -1,4 +1,5 @@
 
+#include "runtime/PassProfile.h"
 #include "protocol/RustInterfacePump.h"
 #include "transport/LoRaInterface.h"
 #include "config/BoardConfig.h"
@@ -235,15 +236,20 @@ void RustInterfacePump::loop() {
     const auto generation = _generations[LORA_IFACE_ID];
     // LoRa RX/TX driver pass (raw sink feeds ingest inline). TCP clients are
     // looped by the mains' shared WiFi/TCP section; their sinks land here too.
-    if (_lora) _lora->loop();
+    { PASS_PROFILE(PumpLora); if (_lora) _lora->loop(); }
     if (!_ctx || !_clock || _ctx != context || _clock != clock ||
         _generations[LORA_IFACE_ID] != generation) return;
     // Table expiry + due announce-rebroadcast dispatch, then drain anything the
     // node queued (rebroadcasts, path responses).
-    if (!syncInterfaceFacts()) return;
-    rs_handheld_rns_tick(_ctx, _clock->nowMs());
-    stepPathRequestStamps();
-    drainOutbound();
+    { PASS_PROFILE(PumpFacts); if (!syncInterfaceFacts()) return; }
+    if (const uint32_t nowMs = millis(); _tickDue || nowMs - _lastTickMs >= kTickMs) {
+        PASS_PROFILE(PumpTick);
+        _tickDue = false;
+        _lastTickMs = nowMs;
+        rs_handheld_rns_tick(_ctx, _clock->nowMs());
+    }
+    { PASS_PROFILE(PumpStamps); stepPathRequestStamps(); }
+    { PASS_PROFILE(PumpDrain); drainOutbound(); }
 }
 
 // BOTHY (2026-12-08): Bothy's core defaults to RNS 1.6.1's stamp_prs (protocol/src/netpolicy.rs
@@ -275,6 +281,7 @@ void RustInterfacePump::stepPathRequestStamps() {
 void RustInterfacePump::ingest(const uint8_t* data, size_t len, uint8_t ifaceId) {
     if (!_ctx || !_clock || !data || len == 0) return;
     if (!syncInterfaceFacts()) { ++_counters.rxErrors; return; }
+    _tickDue = true;  // BOTHY: whatever this frame makes due is dispatched on the next pass
     _counters.rxFrames++;
     int32_t action = RS_HANDHELD_INGEST_DROPPED;
     rs_handheld_status_t st = rs_handheld_rns_packet_ingest_with_mode(

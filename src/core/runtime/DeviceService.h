@@ -84,6 +84,7 @@ private:
     uint8_t* _arena = nullptr;
     char _scratch[ServiceMailbox::MaxPayload + 1] = {};
     uint32_t _lastStatus = 0, _lastStorageStatus = 0;
+    uint32_t _storageSampleRevision = 0;  // BOTHY: store revision at the last flash usage sample
     uint32_t _lastIdentityRetry = 0;
     uint32_t _nodeFingerprint = 0;
     // Freeze membership, not string-heavy node records, for one bounded copy.

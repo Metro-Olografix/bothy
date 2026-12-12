@@ -162,8 +162,14 @@ private:
     float _loraSymbolTimeMs = 0;
 
     static SX1262* _instance;
+    static volatile bool _irqMasked;
+    static volatile uint32_t _irqMaskedAt;
+    static int _irqPin;
 
 public:
     // Interrupt-driven RX availability flag (set by DIO1 ISR)
     volatile bool packetAvailable = false;
+    // Bothy (docs/03 "Wake pins"): DIO1 is a level interrupt so that it also wakes the chip from light sleep. The
+    // handler masks it; irqService(), called on every interface pass, arms it again once DIO1 is low.
+    void irqService();
 };

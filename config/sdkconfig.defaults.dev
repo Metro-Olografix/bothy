@@ -1,3 +1,9 @@
 # Development builds (env tdeckmax).
 CONFIG_HEAP_POISONING_LIGHT=y
 CONFIG_LOG_DEFAULT_LEVEL_INFO=y
+
+# Power bring-up (docs/03 "Light sleep in the firmware"): time spent in each power mode and per lock
+# (console `power why`), and CPU time per task (console `power tasks`).
+CONFIG_PM_PROFILING=y
+CONFIG_FREERTOS_USE_TRACE_FACILITY=y
+CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS=y

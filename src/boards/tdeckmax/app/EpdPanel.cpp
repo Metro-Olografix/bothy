@@ -1,5 +1,7 @@
 #include "app/EpdPanel.h"
 
+#include "app/PowerManager.h"
+
 #include <Arduino.h>
 #include <GxEPD2_BW.h>
 #include <SPI.h>
@@ -76,7 +78,10 @@ void EpdPanel::taskMain(void* self) {
     auto* p = static_cast<EpdPanel*>(self);
     for (;;) {
         ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+        // Awake for the refresh (0.7 to 1.2 s): the task blocks on BUSY with the panel mid-waveform.
+        pm::hold(pm::Hold::Panel, true);
         p->runJob();
+        pm::hold(pm::Hold::Panel, false);
         p->busy_.store(false, std::memory_order_release);
     }
 }

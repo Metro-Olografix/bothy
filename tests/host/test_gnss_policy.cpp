@@ -113,4 +113,17 @@ TEST(millis_wrap) {
     CHECK(p.step(in, t0 + P::kWindowMs + P::kFirstRetryMs));
 }
 
+TEST(console_release) {
+    GnssPolicy p;
+    GnssInputs in;  // clock not synchronized
+    CHECK(p.step(in, 0));  // the window at boot
+    p.release(in, 2 * kMin);
+    CHECK(!p.step(in, 2 * kMin));
+    CHECK(!p.step(in, 2 * kMin + P::kFirstRetryMs - 1));  // the usual back-off, counted from the release
+    CHECK(p.step(in, 2 * kMin + P::kFirstRetryMs));
+    p.hold(40 * kMin, 10 * kMin);
+    p.release(in, 41 * kMin);  // ends a console hold too (and the retry window that was open)
+    CHECK(!p.step(in, 41 * kMin));
+}
+
 int main() { return bothy_test::runAll(); }

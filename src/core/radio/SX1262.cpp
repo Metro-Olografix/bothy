@@ -10,8 +10,14 @@
 #include <cmath>
 #include "config/BoardConfig.h"
 #include "hal/SharedSPIBus.h"
+#include "runtime/ServiceWake.h"
+#include <driver/gpio.h>
+#include <hal/gpio_ll.h>
 
 SX1262* SX1262::_instance = nullptr;
+volatile bool SX1262::_irqMasked = false;
+volatile uint32_t SX1262::_irqMaskedAt = 0;
+int SX1262::_irqPin = -1;
 
 namespace {
 constexpr uint8_t IMAGE_CAL_UNSUPPORTED = 0xFF;
@@ -543,7 +549,9 @@ void SX1262::receive(int size) {
         uint8_t irqBuf[8] = {0xFF, 0xFF, 0x00, IRQ_RX_DONE_MASK_6X, 0x00, 0x00, 0x00, 0x00};
         executeOpcode(OP_SET_IRQ_FLAGS_6X, irqBuf, 8);
         enableDio2RfSwitch();
-        attachInterrupt(digitalPinToInterrupt(_irq), onDio0Rise, RISING);
+        _irqPin = _irq;
+        _irqMasked = false;
+        attachInterrupt(digitalPinToInterrupt(_irq), onDio0Rise, ONHIGH_WE);  // level + wake (esp32-hal-gpio.c:240)
     }
 
     packetAvailable = false;
@@ -874,12 +882,32 @@ uint32_t SX1262::getBitrate() {
 }
 
 void IRAM_ATTR SX1262::onDio0Rise() {
+    // Bothy: a level interrupt fires for as long as DIO1 is high (until the driver clears RX_DONE), so it is
+    // masked here and armed again by irqService().
+    if (_irqPin >= 0) gpio_ll_intr_disable(&GPIO, uint32_t(_irqPin));
+    _irqMasked = true;
+    _irqMaskedAt = millis();
     if (_instance) {
         _instance->packetAvailable = true;
+        handheld::serviceWakeFromIsr();  // Bothy: the service task waits between passes (ServiceWake.h)
         // Don't call handleDio0Rise() from ISR — it does SPI which deadlocks
         // on the shared bus when the display holds the SPI mutex (causes
         // "Interrupt wdt timeout on CPU1" crash). LoRaInterface::loop() polls
         // packetAvailable and reads the radio buffer from main loop context.
+    }
+}
+
+void SX1262::irqService() {
+    if (!_irqMasked || _irqPin < 0) return;
+    if (digitalRead(_irqPin) == LOW) {  // served: RX_DONE was cleared
+        _irqMasked = false;
+        gpio_intr_enable(gpio_num_t(_irqPin));
+        return;
+    }
+    // Still high after 50 ms: the flag behind it was not read. Hand it to the loop again, as the interrupt would.
+    if (uint32_t(millis() - _irqMaskedAt) > 50) {
+        _irqMaskedAt = millis();
+        packetAvailable = true;
     }
 }
 
@@ -898,7 +926,9 @@ void SX1262::onReceive(void(*callback)(int)) {
         uint8_t buf[8] = {0xFF, 0xFF, 0x00, IRQ_RX_DONE_MASK_6X, 0x00, 0x00, 0x00, 0x00};
         executeOpcode(OP_SET_IRQ_FLAGS_6X, buf, 8);
         enableDio2RfSwitch();
-        attachInterrupt(digitalPinToInterrupt(_irq), onDio0Rise, RISING);
+        _irqPin = _irq;
+        _irqMasked = false;
+        attachInterrupt(digitalPinToInterrupt(_irq), onDio0Rise, ONHIGH_WE);
     } else {
         detachInterrupt(digitalPinToInterrupt(_irq));
     }

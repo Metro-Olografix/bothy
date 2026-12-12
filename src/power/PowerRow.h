@@ -27,7 +27,7 @@ struct PowerState {
     uint8_t front = 0;         // front light level 0..3
     bool kbd_light = false;    // keyboard backlight
     bool silence = false;      // radio silence (Privacy)
-    uint16_t cpu_mhz = 0;      // CPU clock at the time of the row
+    uint16_t cpu_mhz = 0;      // lowest CPU clock allowed when idle (240 = no scaling; the maximum is 240)
     bool modem_sleep = false;  // DTR HIGH: the modem may sleep (AT+CSCLK=1); LOW = held awake (PPP, AT traffic)
     bool sd = false;           // microSD mounted
     bool rrc = false;          // an RRC session is open (D32: only when the owner picks a hub)
@@ -58,22 +58,27 @@ struct PowerSample {
     uint8_t soc = 0;           // StateOfCharge %
     int16_t temp_dc = 0;       // Temperature in 0.1 °C
     uint16_t epd = 0;          // e-paper refreshes in the period
+    uint16_t awake = 0;        // every reason that kept the chip out of light sleep in the period, one bit each
+                               // (app/PowerManager.h Hold: 1 boot, 2 usb, 4 modem, 8 gnss, 10 panel, 20 light,
+                               // 40 audio, 80 wifi; hex)
+    uint8_t sleep_pct = 0;     // share of the period spent in light sleep, 0..100
 };
 
 constexpr const char* kPowerHeader =
     "up_s,utc,why,mv,ma_mean,ma_min,ma_max,n,avg_ma,rem_mah,soc,temp_dc,epd,usb,lora,modem,data,hub,wifi,gnss,front,"
-    "kbd_light,silence,cpu_mhz,modem_sleep,sd,rrc,rails";
+    "kbd_light,silence,cpu_mhz,modem_sleep,sd,rrc,rails,awake,sleep_pct";
 
 // Formats one row (no newline). Returns the length, or 0 if `cap` is too small.
 inline size_t formatPowerRow(char* out, size_t cap, uint32_t up_s, int64_t utc, char why, const PowerSample& b,
                              const PowerState& s) {
-    const int n = std::snprintf(out, cap, "%lu,%lld,%c,%u,%d,%d,%d,%u,%d,%u,%u,%d,%u,%d,%d,%u,%u,%d,%u,%d,%u,%d,%d,%u,%d,%d,%d,%04x",
+    const int n = std::snprintf(out, cap, "%lu,%lld,%c,%u,%d,%d,%d,%u,%d,%u,%u,%d,%u,%d,%d,%u,%u,%d,%u,%d,%u,%d,%d,%u,%d,%d,%d,%04x,%02x,%u",
                                 (unsigned long)up_s, (long long)utc, why, unsigned(b.mv), int(b.ma_mean),
                                 int(b.ma_min), int(b.ma_max), unsigned(b.readings), int(b.avg_ma), unsigned(b.rem_mah),
                                 unsigned(b.soc), int(b.temp_dc), unsigned(b.epd), int(s.usb), int(s.lora),
                                 unsigned(s.modem), unsigned(s.data), int(s.hub), unsigned(s.wifi), int(s.gnss),
                                 unsigned(s.front), int(s.kbd_light), int(s.silence), unsigned(s.cpu_mhz),
-                                int(s.modem_sleep), int(s.sd), int(s.rrc), unsigned(s.rails));
+                                int(s.modem_sleep), int(s.sd), int(s.rrc), unsigned(s.rails), unsigned(b.awake),
+                                unsigned(b.sleep_pct));
     return n > 0 && size_t(n) < cap ? size_t(n) : 0;
 }
 

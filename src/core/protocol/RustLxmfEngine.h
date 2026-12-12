@@ -67,6 +67,8 @@ public:
     // after durable admission. Existing receipt owners retire on admission.
     handheld::storage::Submission requestRetry(const handheld::storage::RecordKey&,uint32_t revision);
     bool propagationBusy() const { return _relay.ticket.valid() && !_relay.direct; }
+    // BOTHY (docs/03 "The service task"): a stamp is being computed, 1 ms per pass (RustStampWork).
+    bool stampBusy() const { return _relay.work.busy(); }
     RustPropagationInbox& inbox() { return _inbox; }
     const RustPropagationInbox& inbox() const { return _inbox; }
     void onLinkSetupFailure(const uint8_t peer[16], const rs_handheld_route_t& failedRoute);

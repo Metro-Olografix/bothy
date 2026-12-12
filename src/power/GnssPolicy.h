@@ -62,6 +62,13 @@ public:
         return why_ != Why::Off;
     }
 
+    // Console `gps off`: ends an open window and a console hold now, as a timeout would (the next window follows
+    // the usual back-off). The location opt-in still keeps the receiver on.
+    void release(const GnssInputs& in, uint32_t now) {
+        holding_ = false;
+        if (window_) closeWindow(in, now, false);
+    }
+
     Why why() const { return why_; }
     // Milliseconds until the next window opens (0 while one is open or due); for the console.
     uint32_t msUntilNextWindow(uint32_t now) const {

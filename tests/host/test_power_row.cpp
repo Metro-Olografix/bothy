@@ -26,6 +26,8 @@ TEST(row_has_the_header_columns) {
     b.soc = 88;
     b.temp_dc = 251;
     b.epd = 3;
+    b.awake = 0x14;
+    b.sleep_pct = 97;
     PowerState s;
     s.lora = true;
     s.modem = 3;
@@ -38,7 +40,7 @@ TEST(row_has_the_header_columns) {
     const size_t n = formatPowerRow(row, sizeof row, 3600, 1765400000, 't', b, s);
     CHECK(n > 0);
     CHECK_EQ(std::string(row),
-             std::string("3600,1765400000,t,3987,-23,-110,-9,6,-21,1234,88,251,3,0,1,3,0,0,0,1,0,0,0,240,1,1,0,0817"));
+             std::string("3600,1765400000,t,3987,-23,-110,-9,6,-21,1234,88,251,3,0,1,3,0,0,0,1,0,0,0,240,1,1,0,0817,14,97"));
     CHECK_EQ(columns(row), columns(kPowerHeader));
 }
 

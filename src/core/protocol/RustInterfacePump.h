@@ -155,6 +155,15 @@ private:
     uint64_t _peekIdentity = 0;
     uint32_t _drainEpoch = 1;
     uint32_t _prStampUs = 0;  // BOTHY: time spent on the current path-request stamp job
+    // BOTHY (docs/03 "The service task"): rs_handheld_rns_tick is table expiry and due rebroadcasts, 1.1 ms per call
+    // on the device. Python RNS runs those jobs every 250 ms (Transport.job_interval); ratspeak ran the tick on
+    // every pump pass, 100 times a second. Here: every kTickMs, and on the pass after a frame was ingested.
+    static constexpr uint32_t kTickMs = 100;
+    uint32_t _lastTickMs = 0;
+    bool _tickDue = true;
+public:
+    bool pathRequestStampBusy() const { return _prStampUs != 0; }
+private:
     void stepPathRequestStamps();
     bool _draining = false;
     static_assert(sizeof(PendingFrame) <= 640, "Review pending-frame retention budget");

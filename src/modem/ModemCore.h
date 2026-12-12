@@ -148,7 +148,7 @@ private:
         MarkSimCheck, MarkInitDone, MarkSweep,
         Probe, EchoOff, Cmee, Cgmm, CpinQuery, Ccid, Cimi,
         CmgfQuery, CmgfSet, CnmiQuery, CnmiSet, ClipQuery, ClipSet, CtzuQuery, CtzuSet, CscbQuery,
-        Ctzr, Csdvc, Cfgri, Csclk, CregSet, CeregSet, CpmsQuery, ClvlRange,
+        Ctzr, Csdvc, Cfgri, Curcd, Csclk, CregSet, CeregSet, CpmsQuery, ClvlRange,
         CregQuery, CeregQuery, CopsFormat, CopsQuery, Csq, Cclk,
         Cmgl, Cmgr, Cmgd, Cmgs,
         Dial, Answer, Hangup, Vts, Cmut, Clvl, Clcc, Cpof,

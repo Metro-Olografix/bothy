@@ -44,6 +44,10 @@ public:
     // requires both incoming and outgoing ownership drained.
     void stopReceive();
     void pollReceive();
+    // BOTHY (docs/03 "The service task"): what needs the short pace of the service task. A message that waits for
+    // the network (a path, a proof, a retry timer) does not: the radio wakes the task, and timers are in seconds.
+    bool stampBusy() const { return _enginesUp && _lxmf.stampBusy(); }
+    bool incomingPending() const { return _enginesUp && _lxmf.incoming().pendingRows() != 0; }
     bool receiveDrained() const { return _lxmf.incoming().drained() && _lxmf.drained() && _rrc.drained() && _voice.drained() && _memos.drained(); }
 
     // Retains the context and the caller-owned radio until both message owners

@@ -68,6 +68,9 @@ public:
     void pauseForReconfigure(bool pause) { _reconfigurePending = pause; }
     // Owner-side transient diagnostic changes must not interrupt a retained
     // packet or either half of an active split exchange.
+    // Bothy (docs/03 plan step 3): a frame is on its way out or half received. The service task keeps its short
+    // pace meanwhile: TX completion is polled, and the radio is deaf until it is seen.
+    bool busy() const { return _txPending || _splitTxPending || _splitRxPending || _txCount != 0; }
     bool canReconfigure() const {
         return isOnline() && !_maintenance && !_changingOwner && !_notifying &&
                !_txPending && !_splitTxPending && !_splitRxPending && _txCount == 0;

@@ -1,4 +1,5 @@
 #include "ServiceClient.h"
+#include "ServiceWake.h"
 #include "storage/MessageRecord.h"
 #include <freertos/FreeRTOS.h>
 #if !defined(RSCARDPUTER)
@@ -57,6 +58,7 @@ uint32_t ServiceClient::submit(Request request, const void* body, size_t length,
         return 0;
     }
     pending->id = id; pending->callback = std::move(callback);
+    serviceWake();  // Bothy: the service task waits between passes (ServiceWake.h)
     return id;
 }
 

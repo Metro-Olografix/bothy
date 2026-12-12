@@ -1,4 +1,5 @@
 #include "DeviceService.h"
+#include "PassProfile.h"
 #include "MaintenanceOperation.h"
 #include "config/SettingsTransaction.h"
 #include "config/NetworkSettings.h"
@@ -165,24 +166,25 @@ void DeviceService::poll() {
     const bool maintenanceIo=_backend.pollRadioBeforeBlockingWork();
     // Deferred maintenance uses the storage worker. Immediate diagnostic builds
     // may perform maintenance only when the radio owner permits blocking I/O.
+    { PASS_PROFILE(StoreLifecycle);
     _messages.configureVoiceRetention(_config.settings().voice.maxMessages);
-    _messages.enableSpaceReclaim();
-    _messages.poll(maintenanceIo);
+    _messages.enableSpaceReclaim(); }
+    { PASS_PROFILE(StorePoll); _messages.poll(maintenanceIo); }
     // Observe UI cancellation before the pump can start another queued frame.
-    pollSends();
+    { PASS_PROFILE(Sends); pollSends(); }
     if (_status.state == ServiceState::Running) { _backend.configureVoice(_config.settings().voice);_backend.configurePropagation(_config.settings().propagation); }
     if (_status.state == ServiceState::Running && pollNetwork) pollNetwork();
     else if (!_maintenance.accepting() && pollSettlements) pollSettlements();
-    pollSends();
-    pollStorageWrites();
-    pollRrcCommands();
-    if (_backend.pollRadioBeforeBlockingWork()) pollSettings();
+    { PASS_PROFILE(Sends); pollSends(); }
+    { PASS_PROFILE(StorageWrites); pollStorageWrites(); }
+    { PASS_PROFILE(RrcCommands); pollRrcCommands(); }
+    { PASS_PROFILE(Settings); if (_backend.pollRadioBeforeBlockingWork()) pollSettings(); }
     if (_status.state == ServiceState::Running && millis() - _lastIdentityRetry >= 30000 &&
         _backend.pollRadioBeforeBlockingWork()) {
         _lastIdentityRetry = millis();
         if (!_identities.flushPending()) notice("Identity metadata save failed; retry pending");
     }
-    if (_backend.pollRadioBeforeBlockingWork() || _messages.deferredIO()) pollHistory();
+    { PASS_PROFILE(History); if (_backend.pollRadioBeforeBlockingWork() || _messages.deferredIO()) pollHistory(); }
     if (_scanSlot != ServiceMailbox::NoSlot && finishScan) {
         String json;
         const auto scan = finishScan(json);
@@ -306,6 +308,7 @@ void DeviceService::pollMaintenance() {
 }
 
 void DeviceService::refreshStatus() {
+    PASS_PROFILE(Status);
     _lastStatus = millis();
     _status.heartbeat = _lastStatus;
     // begin() publishes Starting before any binding attempt, when setup still
@@ -314,6 +317,7 @@ void DeviceService::refreshStatus() {
         _mailbox.publishStatus(_status);
         return;
     }
+    { PASS_PROFILE(StatBackend);
     _status.ready = _backend.protocolReady();
     _status.transport = _backend.isTransportActive();
     _status.paths = _backend.pathCount();
@@ -321,39 +325,51 @@ void DeviceService::refreshStatus() {
     _status.queued = _backend.lxmfQueuedCount();
     _status.resources = _backend.activeResourceTransfers();
     _status.propagation = _backend.propagationStatus();
-    _status.lastAnnounce = _backend.lastAnnounceTime();
+    _status.lastAnnounce = _backend.lastAnnounceTime(); }
+    { PASS_PROFILE(StatMessages);
     _status.unread = _messages.totalUnreadCount();
     _status.storeRevision = _messages.revision();
     _status.historyRevision = _messages.historyRevision();
-    _status.statusRevision = _backend.lxmfStatusRevision();
+    _status.statusRevision = _backend.lxmfStatusRevision(); }
+    { PASS_PROFILE(StatBackend);
     _status.rrc = _backend.rrcStatus();
     _status.voice = _backend.voiceStatus();
-    _status.memo = _backend.memoStatus();
+    _status.memo = _backend.memoStatus(); }
+    { PASS_PROFILE(StatStorage);
     _status.flash = _flash.isReady();
     _status.sd = _sd.isReady();
     _status.history = _messages.historyMode();
     _status.historyRolledOff = _messages.historyRolledOff();
-    if ((!_lastStorageStatus || _lastStatus - _lastStorageStatus >= 5000) &&
+    // BOTHY (docs/03 "The service task", measured 2026-12-12): LittleFS.usedBytes() walks the whole filesystem,
+    // about 520 ms on this device, with this task not serving the radio and the other core stalled for the flash
+    // reads. ratspeak sampled it every 5 s (10% of this task's time). Here: when the message store has changed,
+    // at most every 30 s, and every 10 minutes otherwise.
+    const uint32_t storageAge = _lastStatus - _lastStorageStatus;
+    const bool storageChanged = _status.storeRevision != _storageSampleRevision;
+    if ((!_lastStorageStatus || storageAge >= 600000 || (storageChanged && storageAge >= 30000)) &&
         _backend.pollRadioBeforeBlockingWork()) {
         storage::StorageLease lease;
         // The storage worker may own a long scan. Preserve the last sample
         // until it finishes; lease contention is not an empty filesystem.
         if (lease.held()) {
-            _lastStorageStatus = _lastStatus;
+            _lastStorageStatus = _lastStatus ? _lastStatus : 1;
+            _storageSampleRevision = _status.storeRevision;
             _status.flashUsed = _flash.usedBytes();
             _status.flashTotal = _flash.totalBytes();
         }
-    }
+    } }
     if (_owner) _status.stackFree = uxTaskGetStackHighWaterMark(_owner);
+    { PASS_PROFILE(StatIds);
     strlcpy(_status.identity, _backend.identityHash().c_str(), sizeof(_status.identity));
     strlcpy(_status.identityHex, _backend.identityHashHex().c_str(), sizeof(_status.identityHex));
     strlcpy(_status.destination, _backend.destinationHashHex().c_str(), sizeof(_status.destination));
-    strlcpy(_status.publicKey, _backend.publicKeyHex().c_str(), sizeof(_status.publicKey));
+    strlcpy(_status.publicKey, _backend.publicKeyHex().c_str(), sizeof(_status.publicKey)); }
     uint32_t fingerprint = 2166136261u;
     auto fingerprintBytes = [&](const void* data, size_t length) {
         const auto* bytes = static_cast<const uint8_t*>(data);
         for (size_t i = 0; i < length; ++i) fingerprint = (fingerprint ^ bytes[i]) * 16777619u;
     };
+    { PASS_PROFILE(StatNodes);
     if (_nodes) for (const auto& node : _nodes->nodes()) {
         fingerprintBytes(node.hash.data(), node.hash.size());
         fingerprintBytes(node.name.c_str(), node.name.size() + 1);
@@ -364,7 +380,8 @@ void DeviceService::refreshStatus() {
         fingerprintBytes(&node.hops, sizeof(node.hops));
         fingerprintBytes(&node.saved, sizeof(node.saved));
     }
-    if (fingerprint != _nodeFingerprint) { _nodeFingerprint = fingerprint; ++_status.nodeRevision; }
+    if (fingerprint != _nodeFingerprint) { _nodeFingerprint = fingerprint; ++_status.nodeRevision; } }
+    PASS_PROFILE(StatPublish);
     if (networkStatus) networkStatus(_status);
     _mailbox.publishStatus(_status);
 }

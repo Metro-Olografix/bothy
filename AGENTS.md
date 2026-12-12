@@ -15,7 +15,7 @@ Bothy has two jobs:
 Never route user data through the modem's own TLS/HTTP stacks. Wi-Fi is back (D29: station, off by default, uplink priority in Settings). **Still deferred** (D1): apps / messenger gateway
 (`docs/15-apps-and-messengers.md`); keep their UI behind feature flags that are off.
 
-Owner decisions are in `docs/16-decision-log.md` (D1–D41); the plan is `docs/10-roadmap.md` (Phase A without hardware,
+Owner decisions are in `docs/16-decision-log.md` (D1–D42); the plan is `docs/10-roadmap.md` (Phase A without hardware,
 then M0–M5, then phase C). Add a row to `16` for every new owner decision.
 
 Everything researched before this repo existed lives in `docs/`. Read `docs/00-project-brief.md` first, then the doc
@@ -60,7 +60,7 @@ for the area you are touching. Upstream code and datasheets are fetched with `sc
   shifter). Power-up: P10 LOW, P00 HIGH, wait 1.5 s, try `AT`; if silent pulse PWRKEY (P10 HIGH 1.1 s). Off: `AT+CPOF`.
 - **Modem sleep**: `AT+CSCLK=1` + DTR HIGH → ~2 mA LTE sleep, still receives calls/SMS; RI pulses LOW (SMS 120 ms; call 5.9 s
   repeating). Pull DTR LOW before talking to it — on **every** CMUX DLCI: asleep it ignores input but still sends
-  URCs; hold DTR LOW for the whole PPP session (`Modem::holdAwake`). CSCLK/CFGRI are not saved — set them after every modem boot
+  URCs; hold DTR LOW for the whole PPP session (`Modem::holdAwake`). CSCLK/CFGRI/CURCD are not saved — set them after every modem boot
   (`AT+CFGRI=1`, so every URC pulses RI).
 - **RI (GPIO7) floats when the modem rail is off** (level shifter unpowered): use `INPUT_PULLUP` and disable RI wake
   while the modem is off (measured 2026-12-08, `docs/02`).
@@ -89,7 +89,9 @@ for the area you are touching. Upstream code and datasheets are fetched with `sc
   The clock does not wait for a fix (D35): until it is synchronized, `GPSManager` polls UBX-NAV-TIMEUTC every 5 s
   (`src/core/hal/UbxTime.h`) and trusts it with validTOW, validWKN, validUTC and accuracy < 1 s. The status bar shows
   the satellites in use (`➤N`, check mark on a fix) from `mesh::gnss()`, polled every 10 s by `FirmwareBackend`.
-- Wake GPIOs (all RTC-capable): LoRa DIO1 5, modem RI 7, keyboard INT 15, touch INT 12, IMU INT 21, BOOT 0.
+- Wake GPIOs (all RTC-capable): LoRa DIO1 5, modem RI 7, keyboard INT 15, touch INT 12, IMU INT 21, BOOT 0. All but
+  the IMU are level interrupts that wake the chip from light sleep (`pm::wakeAttach`): the handler masks its pin,
+  the task arms it again once the level is gone (`docs/03` "Wake pins"). Never attach a plain edge interrupt to one.
 - SIM (nano, inferred) shares a tray with the microSD → handle SD removal gracefully.
 
 ## Architecture direction (agreed)
@@ -114,9 +116,14 @@ for the area you are touching. Upstream code and datasheets are fetched with `sc
   the UI via a queue; owns the CMUX and the data DLCI (D24).
   Reference implementations: Meck `examples/companion_radio/ui-new/ModemManager.cpp` (MIT) and LilyGO
   `examples/factory/factory.ino`. Name things `modem_*`, not `a7682e_*` (an A7670G board variant exists).
-- Power manager: automatic light sleep with GPIO wake; peripherals off unless used (see `docs/03-power-and-sleep.md`).
+- Power manager (`app/PowerManager`, `docs/03-power-and-sleep.md`): CPU clock 80 to 240 MHz and automatic light
+  sleep since 2026-12-12 (D42; 95 mW at rest on the bench against 248 mW before, `03` "Bench results"; the long battery run is still to do). The chip sleeps whenever every task is blocked, so **a task must wait for an event,
+  never poll** (the service task waits up to 100 ms, the UI loop 250 ms, `kbd` and `modem` for their interrupt), and
+  whatever needs the chip awake takes a named hold with `pm::hold` (USB, modem awake, GNSS on, panel refresh, a
+  light on, a voice note, Wi-Fi): bytes on a UART are lost in light sleep and PWM stops. A pin that must keep its
+  level in sleep is listed in `PowerManager::begin` (`gpio_sleep_sel_dis`); the others are isolated.
   D38: no feature lost to save power; LoRa + LTE first; power diagnostics in `/bothy/power/log.csv` (`app/PowerLog`,
-  what is on and off at each moment, never message content). Light sleep is not active yet (`03` "State of the firmware").
+  what is on and off at each moment, how much the chip slept and what kept it awake, never message content).
 - LTE data (D24): the modem task owns CMUX; one DLC carries AT (status, registration, 112, the D14 SMS sweep), one
   carries PPP into lwIP. Data is on demand by default (`docs/14` §5: a held-open socket keeps the modem awake). A
   Reticulum TCP client interface runs over it to the owner's transport node.
@@ -157,7 +164,7 @@ for the area you are touching. Upstream code and datasheets are fetched with `sc
   `BOTHY_EMERGENCY_CALL` (0, D39: no 112 entry in the UI, `dial("112")` refused),
   `BOTHY_LTE_DATA` (1: CMUX at modem boot). USB console: `mesh`, `nodes`, `announce`, `send <hex> <text>`, `hub`,
   `hub <host> <port>` (saved like the Settings page, applied live), `ifac <lora|hub> <network_name> <passphrase>` /
-  `ifac <lora|hub> off` (never echoed), `gps`, `gps on` (hold the receiver on for 15 min, D38), `gps ubx` (poll the UBX time once; `gps` shows the answer), `power` / `power flush` (battery, what is on, the SD power log, D38), `wifi`, `wifi scan`, `wifi on|off`, `wifi add "<name>" <password>` (D29; state and counts only, never echoes names or passwords), `lte`, `lte up` / `lte down` (hold /
+  `ifac <lora|hub> off` (never echoed), `gps`, `gps on` (hold the receiver on for 15 min, D38), `gps off` (end the window now), `gps ubx` (poll the UBX time once; `gps` shows the answer), `power` / `power flush` (battery, what is on, light sleep, the SD power log, D38), `power log [rows]` (the newest rows over USB), `power sleep on|off` (light sleep, saved), `power bench <seconds> [sleep]` (consumption measured over USB: the charger's input is switched off for the run, `docs/03` "Measuring on the bench"), `power floor 40|80`, `touch lp on|off` and `rail imu on|off` (bench comparisons, not saved), `wifi`, `wifi scan`, `wifi on|off`, `wifi add "<name>" <password>` (D29; state and counts only, never echoes names or passwords), `lte`, `lte up` / `lte down` (hold /
   release the link through the on-demand policy), `apn`, `apn <name>` (NV write: owner only), `audio`, `haptic`, `memo <hash>`, `memo send`, `memo discard`, `rrc` (D31, Reticulum Relay Chat: `rrc hubs`, `rrc connect <hex>`, `rrc list`, `rrc join|leave <room>`, `rrc say <room> <text>`, `rrc off`; `app/RrcConsole.h`, never prints message text),
   `prop` (propagation sync state and the candidate nodes; they are kept in flash across reboots, D34),
   `probe <hex>` (LoRa round trip for antenna tests, D37: drops the path, path request on LoRa, logs time, hops and

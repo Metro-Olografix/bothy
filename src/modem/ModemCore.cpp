@@ -74,6 +74,10 @@ Modem::Command Modem::make(Cmd k) const {
         case Cmd::Ctzr: c.text = "AT+CTZR=1"; break;                                  // §4.2.13 +CTZV URC, NO_SAVE
         case Cmd::Csdvc: c.text = "AT+CSDVC=3"; break;                                // §7.2.20 speaker phone, NO_SAVE
         case Cmd::Cfgri: c.text = "AT+CFGRI=1"; break;                                // §10.2.10 RI on every URC, NO_SAVE
+        // §10.2.11: URCs leave 100 ms after they are due, so a host that RI has just woken from light sleep is
+        // listening when the bytes start (docs/03 "UART"; awake, bytes were seen 5 ms after RI). NO_SAVE. The manual
+        // limits it to "platform 1601" modules: a refusal is logged and changes nothing else.
+        case Cmd::Curcd: c.text = "AT+CURCD=100,1"; break;
         case Cmd::Csclk: c.text = "AT+CSCLK=1"; break;                                // §10.2.7 DTR sleep, NO_SAVE
         case Cmd::CregSet: c.text = "AT+CREG=1"; break;                               // §4.2.1 URC on change, NO_SAVE
         case Cmd::CeregSet: c.text = "AT+CEREG=1"; break;                             // §5.2.2, NO_SAVE
@@ -805,6 +809,9 @@ void Modem::handle(const Command& c, const Result& r, Pending& p) {
         case Cmd::CopsFormat:
             if (!r.ok()) log("init command refused (non-fatal)");
             return;
+        case Cmd::Curcd:
+            log(r.ok() ? "URC delay 100 ms set" : "URC delay refused (URCs may follow RI at once)");
+            return;
         case Cmd::Csclk:
             csclk_ok_ = r.ok();  // without DTR sleep the modem stays awake; keep DTR LOW
             return;
@@ -1050,6 +1057,7 @@ void Modem::pushSimInit() {
     push(make(Cmd::Ctzr));
     push(make(Cmd::Csdvc));
     push(make(Cmd::Cfgri));   // after every boot: NO_SAVE (docs/02)
+    push(make(Cmd::Curcd));   // after every boot: NO_SAVE
     push(make(Cmd::Csclk));   // after every boot: NO_SAVE (docs/02)
     push(make(Cmd::CregSet));
     push(make(Cmd::CeregSet));

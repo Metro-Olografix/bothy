@@ -1,4 +1,5 @@
 
+#include "runtime/PassProfile.h"
 #include "protocol/ProtocolRuntime.h"
 #include "runtime/TaskOwner.h"
 #include "protocol/RustEntropy.h"
@@ -416,8 +417,8 @@ void ProtocolRuntime::loop() {
     handheld::assertDeviceOwner();
     if (_maintenanceRadio) { pollMaintenance(); return; }
     if (!_ctx || !_nodeOpen) return;
-    _pump.loop();
-    pollPathResponses();
+    { PASS_PROFILE(Pump); _pump.loop(); }
+    { PASS_PROFILE(PathResponses); pollPathResponses(); }
     if ((_announceTiming & NormalPending) && int32_t(uint32_t(millis()) - _normalAnnouncePendingUntil) >= 0 &&
         pollRadioBeforeBlockingWork()) {
         _announceTiming &= ~NormalPending;
@@ -430,21 +431,21 @@ void ProtocolRuntime::loop() {
         }
     }
     if (_enginesUp) {
-        pollPropagation();
-        _lxmf.loop();
-        _links.loop();
-        _rrc.loop();
-        _voice.loop(handheld::voice::VoiceWorker::stopEpoch());
-        _memos.poll(_clock.nowMs());
-        _resources.loop();
+        { PASS_PROFILE(Propagation); pollPropagation(); }
+        { PASS_PROFILE(Lxmf); _lxmf.loop(); }
+        { PASS_PROFILE(Links); _links.loop(); }
+        { PASS_PROFILE(Rrc); _rrc.loop(); }
+        { PASS_PROFILE(Voice); _voice.loop(handheld::voice::VoiceWorker::stopEpoch()); }
+        { PASS_PROFILE(Memos); _memos.poll(_clock.nowMs()); }
+        { PASS_PROFILE(Resources); _resources.loop(); }
     }
     // TX is asynchronous. Do not hold the owner in flash while the modem
     // finishes into standby and a remote peer immediately returns a proof.
     if (!pollRadioBeforeBlockingWork()) return;
-    _ratchets.flushPeers(_ctx, millis(), false);
-    _keymap.loop(_clock.nowMs());
-    if (_enginesUp) flushPropagationNodes(false);
-    if (_enginesUp) flushRrcHubs(false);
+    { PASS_PROFILE(Ratchets); _ratchets.flushPeers(_ctx, millis(), false); }
+    { PASS_PROFILE(Keymap); _keymap.loop(_clock.nowMs()); }
+    { PASS_PROFILE(NodeFlush); if (_enginesUp) flushPropagationNodes(false); }
+    { PASS_PROFILE(HubFlush); if (_enginesUp) flushRrcHubs(false); }
     if (_enginesUp && _voiceEnabled && !_maintenanceRadio && _clock.nowMs() >= _nextVoiceAnnounce) {
         uint8_t raw[200], seed[5];size_t length=0;RustEntropy::fill(seed,sizeof seed);
         const bool sent=rs_handheld_voice_announce(_ctx,seed,RustClock::epochSecs(),0,raw,sizeof raw,&length)==RS_HANDHELD_OK && _pump.sendAll(raw,length);

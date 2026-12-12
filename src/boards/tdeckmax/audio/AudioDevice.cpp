@@ -68,6 +68,18 @@ bool codec(bool capture) {
     return ok;
 }
 
+// Power-down between voice notes (docs/03, D38): ratspeak's end() only muted the DAC and powered the ADC down, so
+// after the first voice note the codec stayed in normal operation (8 mA typical, ES8311.DS.txt "DC
+// CHARACTERISTICS") until the next reboot. This is Espressif's es8311_suspend() register sequence
+// (references/T-Deck-MAX/lib/esp_codec_dev/device/es8311/es8311.c:294-308); it ends on the reset defaults of
+// REG00 (0x1F) and REG0D (0xFC), the datasheet's power-down mode. codec() writes the whole setup again.
+void codecSuspend() {
+    static const uint8_t seq[][2] = {{0x32, 0x00}, {0x17, 0x00}, {0x0e, 0xff}, {0x12, 0x02}, {0x14, 0x00},
+                                     {0x0d, 0xfa}, {0x15, 0x00}, {0x02, 0x10}, {0x00, 0x00}, {0x00, 0x1f},
+                                     {0x01, 0x30}, {0x01, 0x00}, {0x45, 0x00}, {0x0d, 0xfc}, {0x02, 0x00}};
+    for (const auto& r : seq) reg(r[0], r[1]);
+}
+
 void closeChannel() {
     if (!chan) return;
     i2s_channel_disable(chan);
@@ -249,6 +261,7 @@ void AudioDevice::end() {
     reg(0x0e, 0x6a);
     bothyAudioSpeaker(false);
     closeChannel();
+    codecSuspend();
     _rx = _tx = _ready = _capture = false;
     _events = nullptr;
     std::memset(_io, 0, sizeof _io);
@@ -256,6 +269,9 @@ void AudioDevice::end() {
 }
 
 }  // namespace handheld::voice
+
+// Boot (main.cpp): a restart without a power cycle leaves the codec as the last voice note left it.
+void bothyAudioCodecOff() { handheld::voice::codecSuspend(); }
 
 // DIAG(2026-12-08): energy per slot since the last call, for the console "audio" test.
 void bothyAudioSlotEnergy(double& left, double& right) {

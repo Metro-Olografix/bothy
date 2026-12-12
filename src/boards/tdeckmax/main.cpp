@@ -17,6 +17,8 @@
 #include <esp_flash.h>
 #include <esp_heap_caps.h>
 #include <esp_idf_version.h>
+#include <driver/usb_serial_jtag.h>
+#include <hal/usb_serial_jtag_ll.h>
 #include <esp_psram.h>
 #include <Wire.h>
 
@@ -38,6 +40,7 @@
 #include "app/DataLink.h"
 #include "app/Mesh.h"
 #include "app/PowerLog.h"
+#include "app/PowerManager.h"
 #include "app/RrcConsole.h"
 #include "app/Telephony.h"
 #include "config/BoardConfig.h"
@@ -57,8 +60,57 @@ SET_LOOP_TASK_STACK_SIZE(16384);  // ratspeak's UI loop size: ServiceClient copi
 #endif
 
 bool bothyMemoForeground();  // FirmwareBackend.cpp: a voice note view is recording or playing
+void bothyAudioCodecOff();   // audio/AudioDevice.cpp: ES8311 into power-down
+bool chargerHiz(bool on);
+void usbBusAttach(bool attach);
+void benchStart(uint32_t seconds, bool sleep);
+void benchPrintLast();
 
 namespace {
+
+// The UI loop sleeps between passes (docs/03 plan step 3, D38). It keeps the old 5 ms pace for kUiBusyMs after
+// any input and while a voice note, a touch or the panel needs it; otherwise it runs every kUiQuietMs (the UI
+// creates no LVGL timer or animation of its own, and LVGL's input and refresh timers have nothing to do without
+// input). A key (kbd task), a touch (INT, GPIO12) or the BOOT button (GPIO0) wakes it at once; touch and BOOT are
+// level interrupts that also wake the chip from light sleep (docs/03 "Wake pins"): the handler masks the pin and
+// the loop arms it again once the level is gone.
+constexpr uint32_t kUiBusyMs = 2000, kUiQuietMs = 250;
+SemaphoreHandle_t uiWake = nullptr;
+uint32_t uiBusyUntil = 0;
+volatile bool touchMasked = false, bootMasked = false;
+uint32_t uiPasses = 0;   // diagnostics (console `power`): passes since the last look
+uint8_t uiBusyWhy = 0;   // and why the loop kept its short pace: 1 input, 2 voice note, 4 touch down, 8 panel,
+                         // 16 touch INT low, 32 BOOT down
+void uiBusy() { uiBusyUntil = millis() + kUiBusyMs; }
+void uiWakeFromTask() {
+    if (uiWake) xSemaphoreGive(uiWake);
+}
+void IRAM_ATTR uiWakeFromIsr() {
+    BaseType_t higher = pdFALSE;
+    if (uiWake) xSemaphoreGiveFromISR(uiWake, &higher);
+    if (higher == pdTRUE) portYIELD_FROM_ISR();
+}
+void IRAM_ATTR onTouchInt() {
+    bothy::fw::pm::maskFromIsr(TOUCH_INT);
+    touchMasked = true;
+    uiWakeFromIsr();
+}
+void IRAM_ATTR onBootInt() {
+    bothy::fw::pm::maskFromIsr(BOOT_BUTTON);
+    bootMasked = true;
+    uiWakeFromIsr();
+}
+// After the loop has read the input: arm the pins whose level is gone.
+void rearmUiWakePins() {
+    if (touchMasked && digitalRead(TOUCH_INT) == HIGH) {
+        touchMasked = false;
+        bothy::fw::pm::rearm(TOUCH_INT);
+    }
+    if (bootMasked && digitalRead(BOOT_BUTTON) == HIGH) {
+        bootMasked = false;
+        bothy::fw::pm::rearm(BOOT_BUTTON);
+    }
+}
 
 constexpr int16_t kW = TFT_WIDTH;   // 240, portrait (docs/04)
 constexpr int16_t kH = TFT_HEIGHT;  // 320
@@ -162,6 +214,7 @@ void pollTouch() {
     bool any = false;
     while (touch.poll(r)) {
         any = true;
+        uiBusy();
         const uint32_t now = millis();
         bothy::ui::shell::activity();
         if (r.key) {
@@ -184,7 +237,10 @@ void pollTouch() {
 }
 
 void pollKeyboard() {
-    while (const uint32_t k = keyboard.poll()) input.key(k);
+    while (const uint32_t k = keyboard.poll()) {
+        uiBusy();
+        input.key(k);
+    }
 }
 
 // The shell sees every key first (back, shortcuts, PIN, send), then LVGL, and only after LVGL has taken the keys
@@ -217,11 +273,15 @@ void bothyLoraAntenna(bool external) {
 // TODO(D38): measure the receiver's start after a power cycle (does V_BCKP keep its RTC? docs/09 Q29).
 bool bothyGnssPower(bool on) {
     if (!on) pinMode(GPS_TX, INPUT);
+    // With the receiver off nothing drives its UART pins: isolated in light sleep, not left as floating inputs.
+    bothy::fw::pm::keepInSleep(GPS_RX, on);
+    bothy::fw::pm::keepInSleep(GPS_TX, on);
     return expander.set(XL9555_GPS_EN, on);
 }
 // Power log (D38): e-paper refreshes since boot and the expander's output word (every rail and route at once).
 uint32_t bothyEpdRefreshes() { return panel.policy().partialCount() + panel.policy().fullCount(); }
 uint16_t bothyRails() { return expander.outputs(); }
+
 // Power menu (FirmwareBackend::restart / powerOff). `ready` = the mesh reported it is quiesced; without that answer
 // the shutdown goes ahead after 8 s anyway. The loop runs it once the panel has drawn the last frame.
 namespace {
@@ -235,7 +295,12 @@ void bothyShutdown(bool off, bool ready) {
 }
 
 // FirmwareBackend::alert(): one DRV2605 effect (hal/Haptics.h). UI task only.
-void bothyHaptic(uint8_t effect) { haptics.play(effect); }
+// The DRV2605 leaves standby to play and goes back only when busy() sees the effect over (0.6 mA against 1.9 uA,
+// drv2605.txt:324-325): the loop asks until then.
+namespace {
+bool hapticPlaying = false;
+}
+void bothyHaptic(uint8_t effect) { hapticPlaying = haptics.play(effect) || hapticPlaying; }
 void bothyAudioSlotEnergy(double& left, double& right);  // DIAG, voice/AudioDevice.cpp
 
 namespace {
@@ -288,15 +353,59 @@ void pollConsole() {
     static char line[201];
     static size_t len = 0;
     while (Serial.available()) {
+        uiBusy();
         const char c = char(Serial.read());
         if (c == '\r' || c == '\n') {
             line[len] = 0;
             if (!len) {
             } else if (!std::strcmp(line, "power")) {
                 bothy::fw::powerlog::print();  // D38: battery, what is on, the SD log's status
+                Serial.printf("[pwr] UI loop: %lu passes since the last look, short pace for: %02x (1 input, 2 voice "
+                              "note, 4 touch down, 8 panel, 10 touch INT, 20 BOOT)\n",
+                              (unsigned long)uiPasses, unsigned(uiBusyWhy));
+                uiPasses = 0;
+                uiBusyWhy = 0;
+                benchPrintLast();
+            } else if (!std::strcmp(line, "power why")) {
+                bothy::fw::pm::printWhyAwake();
+            } else if (!std::strcmp(line, "power tasks")) {
+                bothy::fw::pm::printTasks(5000);
+            } else if (!std::strcmp(line, "power trysleep")) {
+                bothy::fw::pm::trySleep(200);
             } else if (!std::strcmp(line, "power flush")) {
                 bothy::fw::powerlog::flush();
                 bothy::fw::powerlog::print();
+            } else if (!std::strncmp(line, "power log", 9)) {
+                bothy::fw::powerlog::tail(line[9] ? size_t(std::atoi(line + 9)) : 10);
+            } else if (!std::strcmp(line, "power sleep on") || !std::strcmp(line, "power sleep off")) {
+                // Saved: light sleep can be switched off in the field if something misbehaves with it (docs/03).
+                bothy::fw::pm::setLightSleep(line[13] == 'n', true);
+                bothy::fw::powerlog::print();
+            } else if (!std::strcmp(line, "touch lp on") || !std::strcmp(line, "touch lp off")) {
+                // Bench test (docs/03 "Other consumers"): the controller's low-power scan, not saved.
+                const bool on = line[10] == 'n';
+                Serial.printf("[touch] low-power scan %s: %s\n", on ? "on" : "off",
+                              touch.lowPowerScan(on) ? "sent" : "NOT acknowledged");
+            } else if (!std::strcmp(line, "rail imu on") || !std::strcmp(line, "rail imu off")) {
+                // Bench test: the BHI260AP's 1.8 V rail (P03), then who still answers on the I2C bus.
+                const bool on = line[10] == 'n';
+                expander.set(XL9555_IMU_1V8_EN, on);
+                delay(50);
+                Serial.printf("[io] IMU 1.8 V rail %s; I2C answers:", on ? "on" : "off");
+                for (const uint8_t a : {uint8_t(ES8311_I2C_ADDR), uint8_t(TOUCH_I2C_ADDR_1), uint8_t(XL9555_ADDR),
+                                        uint8_t(IMU_I2C_ADDR), uint8_t(KB_I2C_ADDR), uint8_t(FUEL_GAUGE_ADDR),
+                                        uint8_t(HAPTIC_I2C_ADDR), uint8_t(CHARGER_ADDR_SY6970)}) {
+                    const bothy::hal::I2cGuard i2c;
+                    Wire.beginTransmission(a);
+                    Serial.printf(" %02X=%s", a, Wire.endTransmission() == 0 ? "yes" : "no");
+                }
+                Serial.println();
+            } else if (!std::strcmp(line, "power floor 40") || !std::strcmp(line, "power floor 80")) {
+                bothy::fw::pm::setCpuFloor(uint16_t(std::atoi(line + 12)));  // bench comparison, not saved
+                bothy::fw::powerlog::print();
+            } else if (!std::strncmp(line, "power bench ", 12)) {
+                // "power bench 120" measures awake; "power bench 120 sleep" lets the chip sleep with USB in.
+                benchStart(uint32_t(std::atoi(line + 12)), std::strstr(line + 12, "sleep") != nullptr);
             } else if (!std::strcmp(line, "lte up")) {
                 backend.consoleData(true);  // held up until "lte down" (D25 on-demand policy)
             } else if (!std::strcmp(line, "apn")) {
@@ -532,7 +641,12 @@ void startShell() {
 }  // namespace
 
 void setup() {
+    // A bench run with sleep takes the device off the USB bus (benchStart). The USB Serial/JTAG block keeps its
+    // registers across a software reset, so a restart in the middle of such a run would leave the device
+    // invisible to the host until a hardware reset: put it back on the bus before anything else.
+    usbBusAttach(true);
     Serial.begin(115200);
+    bothy::fw::pm::init();  // the "stay awake" locks exist before any task asks for one (docs/03)
     delay(1500);  // give the USB CDC host time to open the port
     printBuildInfo();
     seedEntropy();
@@ -544,6 +658,8 @@ void setup() {
     const bool io = bothy::hal::expanderSafeDefaults(expander);
     Serial.printf("[io] XL9555 safe defaults %s\n", io ? "applied" : "FAILED");
     delay(50);  // rails settle before the devices behind them are touched
+    chargerHiz(false);     // a bench run cut short by a reset would leave the USB input off (no charging)
+    bothyAudioCodecOff();  // a restart without a power cycle leaves the codec as the last voice note left it
     panel.begin();  // starts the refresh task: the UI loop never waits for the panel (D33)
     const bool ui = startDisplay();
 
@@ -564,9 +680,14 @@ void setup() {
     };
 
     begin(1);
+    uiWake = xSemaphoreCreateBinary();
+    keyboard.onKeys(uiWakeFromTask);
     const bool kbd = keyboard.begin();
     Serial.printf("[kbd] TCA8418 %s\n", kbd ? "ready" : "not found");
     touch.begin(expander);
+    // hal/Touch reads the level of INT; the interrupt wakes the loop and the chip. Not attached without a touch
+    // controller: nothing would release the line.
+    if (touch.ready()) bothy::fw::pm::wakeAttach(TOUCH_INT, false, onTouchInt);
     haptics.begin(expander);
     end(1, kbd, "keyboard not found");
 
@@ -579,6 +700,8 @@ void setup() {
     begin(3);
     const bool phone = bothy::fw::phone::begin(expander);
     end(3, phone, "modem task not started");
+
+    bothy::fw::pm::begin();  // after every peripheral is up: clock scaling and light sleep (docs/03)
 
     if (ui) {
         bothy::ui::boot::finish();
@@ -595,7 +718,8 @@ void pollBootButton(uint32_t now) {
     static bool init = false, down = false, longDone = false;
     static uint32_t since = 0, lastChange = 0;
     if (!init) {
-        pinMode(0, INPUT_PULLUP);
+        pinMode(BOOT_BUTTON, INPUT_PULLUP);
+        bothy::fw::pm::wakeAttach(BOOT_BUTTON, false, onBootInt);
         init = true;
     }
     const bool pressed = digitalRead(0) == LOW;
@@ -609,6 +733,7 @@ void pollBootButton(uint32_t now) {
             bothy::ui::shell::scrollPage(+1);
         }
     }
+    if (down) uiBusy();  // the hold is timed by this loop
     if (down && !longDone && now - since >= 600) {
         longDone = true;
         if (bothy::ui::shell::running()) bothy::ui::shell::scrollPage(-1);
@@ -647,11 +772,143 @@ bool bothyOnUsb() {
     return true;
 }
 
+// Charger REG00 bit 7 = EN_HIZ on the SY6970 and the BQ25896 (XPowersLib PowersSY6970.tpp:677-685 enterHizMode /
+// exitHizMode, POWERS_PPM_REG_00H 0x00): the USB input is disconnected, so the device runs from the battery with
+// the cable still in and the fuel gauge shows the real consumption. Used only by the bench run below; cleared at
+// boot, at the end of the run and before a shutdown (the battery does not charge while it is set).
+bool chargerHiz(bool on) {
+    const bothy::hal::I2cGuard i2c;
+    for (const uint8_t addr : {uint8_t(CHARGER_ADDR_SY6970), uint8_t(CHARGER_ADDR_BQ25896)}) {
+        Wire.beginTransmission(addr);
+        Wire.write(0x00);
+        if (Wire.endTransmission(false) != 0 || Wire.requestFrom(addr, uint8_t(1)) != 1) continue;
+        const uint8_t v = uint8_t(Wire.read());
+        if (bool(v & 0x80) == on) return true;
+        Wire.beginTransmission(addr);
+        Wire.write(0x00);
+        Wire.write(on ? uint8_t(v | 0x80) : uint8_t(v & ~0x80));
+        if (Wire.endTransmission() == 0) return true;
+    }
+    return false;
+}
+
+// 1 = the USB input is off (EN_HIZ set), 0 = on, -1 = the charger does not answer.
+int chargerHizState() {
+    const bothy::hal::I2cGuard i2c;
+    for (const uint8_t addr : {uint8_t(CHARGER_ADDR_SY6970), uint8_t(CHARGER_ADDR_BQ25896)}) {
+        Wire.beginTransmission(addr);
+        Wire.write(0x00);
+        if (Wire.endTransmission(false) != 0 || Wire.requestFrom(addr, uint8_t(1)) != 1) continue;
+        return (uint8_t(Wire.read()) & 0x80) ? 1 : 0;
+    }
+    return -1;
+}
+
+// On or off the USB bus (hal/usb_serial_jtag_ll.h usb_serial_jtag_ll_phy_enable_pull_override). Off: every pull
+// resistor off under software control, so the host sees the cable pulled. On: the D+ pull-up written back first,
+// then control handed back. Clearing the override alone left the pull-up bit at 0 and the device never came
+// back on the bus until a hardware reset (2026-12-12): the override call writes the pull bits themselves.
+void usbBusAttach(bool attach) {
+    const usb_serial_jtag_pull_override_vals_t pulls = {.dp_pu = attach, .dm_pu = false, .dp_pd = false, .dm_pd = false};
+    usb_serial_jtag_ll_phy_enable_pull_override(&pulls);
+    if (attach) usb_serial_jtag_ll_phy_disable_pull_override();
+}
+
+// Console `power bench <seconds> [sleep]` (docs/03 "Measuring on the bench"): the consumption of the state the
+// device is in, measured over USB. The charger's input is switched off for the run, the gauge is read once a
+// second after 10 s of settling, and the result is printed and kept for `power`. With "sleep" the USB hold is
+// dropped too, so the chip sleeps as it would on battery: the console is silent until the run ends.
+namespace {
+struct Bench {
+    bool on = false, sleep = false;
+    uint32_t sampleAt = 0, until = 0, t0 = 0, slept0 = 0, sleeps0 = 0, n = 0, sumMv = 0, drops = 0;
+    int32_t sumMa = 0;
+    int16_t lo = 0, hi = 0;
+} bench;
+char benchResult[240] = "";
+bool benchSleeping = false;
+}  // namespace
+bool bothyBenchSleep() { return benchSleeping; }
+void benchPrintLast() {
+    if (benchResult[0]) Serial.printf("[pwr] last %s\n", benchResult);
+}
+
+void benchStart(uint32_t seconds, bool sleep) {
+    seconds = std::clamp<uint32_t>(seconds, 10, 3600);
+    if (!chargerHiz(true)) {
+        Serial.println("[pwr] bench: the charger does not answer");
+        return;
+    }
+    bench = Bench{};
+    bench.on = true;
+    bench.sleep = sleep;
+    bench.sampleAt = millis() + 10000;
+    bench.until = bench.sampleAt + seconds * 1000;
+    Serial.printf("[pwr] bench: USB input off, on battery for %lu s%s\n", (unsigned long)seconds,
+                  sleep ? ", light sleep allowed (no console until the end)" : "");
+    if (sleep) {
+        Serial.flush();
+        delay(100);
+        // Leave the USB bus for the run: with the pull-up off the host sees the cable pulled. Otherwise it starts
+        // to enumerate the device again at every wake, and those interrupts keep the chip awake as no battery
+        // run would (hal/usb_serial_jtag_ll.h usb_serial_jtag_ll_phy_enable_pull_override).
+        usbBusAttach(false);
+        bothy::fw::pm::hold(bothy::fw::pm::Hold::Boot, false);
+        benchSleeping = true;
+    }
+}
+
+void pollBench(uint32_t now) {
+    if (!bench.on) return;
+    if (int32_t(now - bench.sampleAt) >= 0) {
+        bench.sampleAt = now + 1000;
+        if (!bench.t0) {
+            bench.t0 = now;
+            bench.slept0 = bothy::fw::pm::sleptMs();
+            bench.sleeps0 = bothy::fw::pm::sleeps();
+        }
+        // The charger's watchdog may put the input back (BQ25896 table 6 resets EN_HIZ on expiry; the SY6970
+        // datasheet does not say): such a second is not a reading, and the input is switched off again.
+        const bool dropped = chargerHizState() == 0;
+        if (dropped) {
+            ++bench.drops;
+            chargerHiz(true);
+        }
+        static bothy::hal::FuelGauge gauge;
+        bothy::hal::GaugeReading r;
+        if (!dropped && gauge.read(r)) {
+            if (!bench.n || r.current_ma < bench.lo) bench.lo = r.current_ma;
+            if (!bench.n || r.current_ma > bench.hi) bench.hi = r.current_ma;
+            bench.sumMa += r.current_ma;
+            bench.sumMv += r.voltage_mv;
+            ++bench.n;
+        }
+    }
+    if (int32_t(now - bench.until) < 0) return;
+    const bool usbSeen = bothyOnUsb();  // what the charger reports with its input off (does the log count it?)
+    chargerHiz(false);
+    if (benchSleeping) usbBusAttach(true);
+    benchSleeping = false;
+    bench.on = false;
+    const uint32_t span = now - bench.t0, slept = bothy::fw::pm::sleptMs() - bench.slept0;
+    const float ma = bench.n ? float(bench.sumMa) / float(bench.n) : 0;
+    const float mv = bench.n ? float(bench.sumMv) / float(bench.n) : 0;
+    snprintf(benchResult, sizeof benchResult,
+             "bench%s: %lu s, %lu readings, mean %.1f mA (%d to %d), %.0f mV, %.0f mW, asleep %lu%% in %lu sleeps, "
+             "charger saw USB %d, input came back %lu times",
+             bench.sleep ? " with sleep" : "", (unsigned long)(span / 1000), (unsigned long)bench.n, ma,
+             int(bench.lo), int(bench.hi), mv, -ma * mv / 1000.0f,
+             (unsigned long)(span ? uint64_t(slept) * 100 / span : 0),
+             (unsigned long)(bothy::fw::pm::sleeps() - bench.sleeps0), int(usbSeen), (unsigned long)bench.drops);
+    Serial.printf("[pwr] %s\n", benchResult);
+}
+
 void runShutdown(uint32_t now) {
     if (!shutdownKind || int32_t(now - shutdownAt) < 0 || !panel.idle(now)) return;
     const bool off = shutdownKind == 2;
     shutdownKind = 0;
     bothy::fw::powerlog::flush();  // D38: the rows still in RAM reach the card before the power goes
+    chargerHiz(false);             // a bench run must not leave the USB input off
     // Both ways the modem is shut down with AT+CPOF first: the next boot cuts its rail (expanderSafeDefaults), and
     // a restart used to do that to a registered modem. The modem task sends AT+CPOF, then cuts the rail itself.
     Serial.println(off ? "[pwr] power off: modem off (AT+CPOF), touch in reset, battery path off"
@@ -685,6 +942,9 @@ void loop() {
     runShutdown(now);
     pollBootButton(now);
     pollConsole();
+    pollBench(now);
+    if (now > 60000) bothy::fw::pm::hold(bothy::fw::pm::Hold::Boot, false);
+    if (hapticPlaying && !haptics.busy()) hapticPlaying = false;  // busy() puts the driver back in standby
     mark(1);
     bothy::fw::mesh::loop();
     mark(2);
@@ -704,5 +964,14 @@ void loop() {
                       (unsigned long)(t[6] - t[0]), (unsigned long)(t[1] - t[0]), (unsigned long)(t[2] - t[1]),
                       (unsigned long)(t[3] - t[2]), (unsigned long)(t[4] - t[3]), (unsigned long)(t[5] - t[4]),
                       (unsigned long)(t[6] - t[5]));
-    delay(5);
+    const uint32_t end = millis();
+    rearmUiWakePins();
+    const uint8_t why = uint8_t((int32_t(uiBusyUntil - end) > 0 ? 1 : 0) | (::bothyMemoForeground() ? 2 : 0) |
+                                (lastTouch.down ? 4 : 0) | (!panel.idle(end) ? 8 : 0) | (touchMasked ? 16 : 0) |
+                                (bootMasked ? 32 : 0));
+    const bool busy = why != 0;
+    ++uiPasses;
+    uiBusyWhy |= why;
+    const uint32_t wait = busy ? 5 : kUiQuietMs;
+    if (uiWake ? xSemaphoreTake(uiWake, pdMS_TO_TICKS(wait)) == pdTRUE : (delay(wait), false)) uiBusy();
 }

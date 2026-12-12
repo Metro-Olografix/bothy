@@ -70,32 +70,28 @@ their state during ESP32 light sleep (it's an external I2C chip).
    the owner's unit) or BQ25896 (0x6B) — detect at boot.
 10. Use the shared-SPI mutex so e-paper updates never block LoRa reads (see `04`).
 
-## State of the firmware (discovery 2026-12-10)
+## State of the firmware (2026-12-12)
 
-Owner's frame (D38): battery life is a goal, 48 h idle is the floor and longer is better; no feature may be lost;
-LoRa + LTE first, Wi-Fi later.
+Owner's frame (D38, D42): battery life is a goal, 48 h idle is the floor and longer is better; no feature may be
+lost; LoRa + LTE first, Wi-Fi later; where a figure was never measured, the datasheet's is used.
 
-Already in place: modem DTR sleep (`ModemCore` sends `AT+CSCLK=1` and `AT+CFGRI=1` after every boot, DTR HIGH when
-idle, `holdAwake` for PPP), RI with pull-up and interrupt, Wi-Fi modem sleep, panel power-off between refreshes,
-battery from the BQ27220, power off through BATFET_DIS.
+In the firmware:
 
-Not in place: **light sleep is configured but never entered.** `CONFIG_PM_ENABLE` and tickless idle are set
-(`config/sdkconfig.defaults`), but nothing calls `esp_pm_configure`, so the CPU runs at its full clock all the time.
-Tickless idle would not help yet anyway, because every task polls:
+- **Automatic light sleep and CPU clock scaling** (`app/PowerManager`, "Light sleep in the firmware" below): the
+  chip sleeps whenever every task is blocked, and whoever needs it awake holds it awake by name.
+- **Tasks that wait for events** instead of polling ("The service task: from polling to waiting").
+- Modem DTR sleep (`ModemCore`: `AT+CSCLK=1`, `AT+CFGRI=1` and `AT+CURCD=100,1` after every boot, DTR HIGH when
+  idle, `holdAwake` for PPP), GNSS on demand, panel power-off between refreshes, the audio codec in power-down
+  between voice notes, the haptics driver in standby between effects, Wi-Fi modem sleep, power off through
+  BATFET_DIS.
+- The power log on the SD card, with how much of each minute the chip slept and what kept it awake.
 
-| Task | Wakes every | Where |
-|---|---|---|
-| `device-service` (src/core) | 1 ms (`vTaskDelay(1)` after each `tick()`) | `src/core/runtime/ServiceRunner.cpp` |
-| UI loop | 5 ms (`delay(5)`) | `main.cpp` `loop()` |
-| `kbd` | 10 ms (TCA8418 over I2C), although its INT (GPIO15) is wired | `hal/Keyboard.cpp` |
-| `modem` | ≤ 20 ms (UART1 polled) | `app/Telephony.cpp` |
+Until 2026-12-12 light sleep was configured but never entered: nothing called `esp_pm_configure`, and every task
+polled (`device-service` every 1 ms, the UI loop every 5 ms, `kbd` every 10 ms over I2C, `modem` every 20 ms), so
+tickless idle had no gap to sleep in. The measurements of that firmware are in "First battery log".
 
-What light sleep has to handle is in "Light sleep on ESP-IDF 5.5.6" below (read from the sources, nothing measured
-yet).
-
-Always-on parts found: the GNSS rail (fixed by D38, below); the IMU 1.8 V rail (P03) and the haptics rail (P05,
-`Haptics::begin` turns it on and nothing turns it off): currents unknown, the power log measures them; front light
-and keyboard backlight follow Settings with no timeout.
+Still open: the front light and the keyboard backlight follow Settings with no timeout and keep the chip awake while
+on; the other consumers are in "Other consumers".
 
 ## GNSS on demand (D38, 2026-12-10)
 
@@ -125,7 +121,10 @@ rail was off; whether V_BCKP keeps the receiver's RTC).
 written every minute (`why` = `t`), at once when anything in the state columns changes (`s`, with the state of the
 period that just ended; at most one every 5 s, so a state shorter than that is folded into the next period), and at boot (`b`). Rows wait in RAM and are appended every 5 minutes (or past 3 KB), before
 a restart or power off, and with the console `power flush`; without a card the newest 8 KB are kept. Past 4 MB
-(~4 weeks) the file becomes `log.1.csv`. Console `power` prints the last reading, the state and the log's status.
+(~4 weeks) the file becomes `log.1.csv`; so does a file written with other columns by an older firmware (one header
+per file: the rows up to 2026-12-12 have no `awake` and `sleep_pct`). Console `power` prints the last reading, the
+state, the light sleep figures and the log's status; `power log [rows]` prints the newest rows over USB, so a
+measurement can be read without taking the card out.
 
 | Columns | Meaning |
 |---|---|
@@ -134,23 +133,77 @@ a restart or power off, and with the console `power flush`; without a card the n
 | `avg_ma`, `rem_mah`, `soc`, `temp_dc` | the gauge's AverageCurrent, RemainingCapacity (its fall over hours is the true average drain), %, 0.1 °C |
 | `epd` | e-paper refreshes in the period |
 | `usb`, `lora`, `modem`, `data`, `hub`, `wifi`, `gnss` | VBUS; SX1262 up; `model::ModemState` (0 off … 3 idle); `model::DataLink` (0 down, 2 up); hub connected; `model::WifiState`; GNSS powered |
-| `front`, `kbd_light`, `silence`, `cpu_mhz` | front light 0-3; keyboard backlight; radio silence; CPU clock |
+| `front`, `kbd_light`, `silence`, `cpu_mhz` | front light 0-3; keyboard backlight; radio silence; lowest CPU clock allowed when idle (240 = no scaling, the rows before 2026-12-12) |
 | `modem_sleep`, `sd`, `rrc` | DTR HIGH (the modem may sleep); SD mounted; RRC session open |
+| `awake`, `sleep_pct` | every reason that kept the chip out of light sleep in the period, one bit each, in hex (1 boot, 2 usb, 4 modem, 8 gnss, 10 panel, 20 light, 40 audio, 80 wifi: `app/PowerManager.h` `Hold`); share of the period spent in light sleep, 0-100 |
 | `rails` | XL9555 output word in hex: bit n = P0n, bit 8+n = P1n (P00 modem rail, P01 LoRa, P02 GNSS, P03 IMU 1.8 V, P04 antenna, P05 haptics, P06 amplifier, P07 touch reset, P10 PWRKEY, P11 keyboard reset, P12 audio route) |
 
 Only levels, counts and states: no message text, names, numbers, positions or network names. With USB connected the
 current is the charge current: analyse the rows with `usb` = 0.
 
-## Plan (D38)
+## First battery log (2026-12-10 evening, before any power work)
 
-1. **Done 2026-12-10:** power log on SD; GNSS on demand. On the device: a baseline on battery (a few hours idle with
-   LoRa RX and the modem registered) from the log.
-2. Rails and CPU clock: IMU and haptics rails off unless used (haptics on for the buzz only); dynamic frequency
-   scaling (`esp_pm_configure` with light sleep still off, minimum 80 MHz). Measure each from the log.
-3. Tasks wait for events instead of polling: `kbd` on its INT, the UI loop until the next LVGL timer or input, the
-   modem task on UART events, the core's service task until its next deadline (`src/core`, the delicate part).
-4. Light sleep on battery: level wake on DIO1/RI/keyboard/touch/BOOT, PM locks for USB, PPP, voice notes and panel
-   refreshes; then the ≥ 48 h run (`09` acceptance).
+Read from `/bothy/power/log.csv` on 2026-12-11: 726 one-minute rows, 631 of them on battery. The currents are the
+BQ27220's (not a power meter); the gauge's own capacity counter agrees with the mean of the rows (861 mAh in 6.13 h =
+140 mA against a row mean of 140 mA). This was a day of use, **not an idle baseline**: an RRC session was open almost
+all the time, so the LTE data link stayed up and the modem never slept.
+
+| State (LoRa RX on, CPU 240 MHz, no light sleep, GNSS off) | Minutes | Mean |
+|---|---|---|
+| Modem registered and asleep (DTR HIGH), data link down | 7 | ~88 mA |
+| Data link up, hub not connected, RRC session open | 119 | 103 mA |
+| Data link up, hub connected, RRC session open | 320 | 149 mA (median 140) |
+| Same two states with front light and keyboard light on | 30 / 85 | 139 / 224 mA |
+
+- The longest run went from 78% to 16% in 6 h 08 min (18:09 to 00:18), 140 mA on average: about 10 h on the 1400 mAh
+  the gauge reports as full. The 48 h target needs about 29 mA.
+- The floor with the modem asleep is already ~88 mA (only 7 minutes of data, to be measured again): the ESP32 that
+  never sleeps and the radio in RX are the largest share, as the discovery expected. Plan steps 2 to 4 attack this.
+- The data link up costs ~15 mA over that floor, the hub connected another ~45 mA on average (traffic, the modem in
+  RRC connected). The two lights together cost ~35 mA.
+- The panel refreshed in all but one of the minutes (1 or 2 refreshes a minute, the status bar clock).
+- In that run the hub was not connected from 23:00 to the end (00:18) while the data link stayed up. Not explained yet.
+- Still missing: an idle run with no RRC session (data on demand, modem asleep), which is the M4 baseline.
+
+**Modem off, at rest (2026-12-12, 01:32 to 11:32 on battery, device not touched).** Modem switched off in Settings
+(rail P00 low), LoRa in RX, lights off, no RRC session, CPU 240 MHz, GNSS off:
+
+- **60 mA on average over 8 h 28 min** (509 mAh on the gauge's counter, row mean 60 mA, minutes between 55 and 64 mA):
+  100% to 64%. This is the floor of the ESP32 that never sleeps plus LoRa RX: about 23 h on 1400 mAh.
+- The power is constant at about 235 mW: the current rises from 57 to 63 mA as the battery falls from 4.12 to 3.71 V.
+- The GNSS daily refresh window (10:01 to 10:15, 14 minutes, no sync indoors) drew 82 mA: **about 20 mA for the
+  receiver while it searches**, above the 12.9 mA tracking figure of the datasheet.
+- The panel refreshed 1.07 times a minute (the clock), with nobody using the device.
+- The ~88 mA "modem asleep" figure above (7 minutes) was the GNSS window at boot, not the modem (see below).
+
+**Modem on and asleep, at rest (2026-12-12, 12:37 to 17:37 on battery).** Same conditions, modem registered, data on
+demand, timed sync off; the data link never came up. Compared in mW because the battery was lower than at night:
+
+| State (LoRa RX, CPU 240 MHz, lights off, no RRC) | Minutes | Mean | Power |
+|---|---|---|---|
+| Modem off (night run) | 508 | 60 mA at 3.9 V | 235 mW |
+| Modem registered and asleep | 132 | 68 mA at 3.64 V | 248 mW |
+| Same, GNSS window open | 20 | 88 mA at 3.68 V | 323 mW |
+| Same, Wi-Fi connected and hub connected over it (owner's test, from 14:52) | 133 | 90 mA at 3.58 V | 323 mW |
+
+- **The sleeping modem costs about 13 mW (3.5 mA)**, close to the 2 mA of the datasheet. The log shows DTR low in
+  one sample every 5 minutes (a periodic exchange with the modem), which is part of that figure.
+- **The GNSS receiver searching costs about 75 mW (20 mA)**, confirmed on two windows (boot and the 30-minute retry).
+- **Wi-Fi connected with the hub over it costs about 75 mW (21 mA)** at rest, with peaks to 148 mA.
+- The floor is the ESP32 and LoRa RX: 235 of the 248 mW.
+
+## Plan (D38, D42)
+
+1. **Done 2026-12-10:** power log on SD; GNSS on demand. Baseline on battery: 235 mW with the modem off, 248 mW
+   with it asleep ("First battery log").
+2. **In the firmware since 2026-12-12:** CPU clock scaling, 80 to 240 MHz (`app/PowerManager`). A 40 MHz floor was
+   tried and is not usable here ("Bench results"). The rails are not worth it: the DRV2605 is in standby between
+   effects (1.9 µA typical, `drv2605.txt` line 324; P05 is its EN pin), and the BHI260AP's draw without its
+   firmware is not in its datasheet (bench test: console `rail imu off`).
+3. **In the firmware since 2026-12-12:** tasks wait for events ("What changed on 2026-12-12").
+4. **In the firmware since 2026-12-12:** automatic light sleep ("Light sleep in the firmware"). On the bench, off
+   the USB bus: 95 mW, 82% asleep ("Bench results"). Next: a battery run of hours read from the power log
+   (`sleep_pct`, `awake`), then the ≥ 48 h run (`09` acceptance).
 
 ## The service task: from polling to waiting (analysis 2026-12-10, plan step 3)
 
@@ -189,6 +242,30 @@ Plan, smallest change first (each keeps every feature and is measurable in the p
 Risk to watch in step 2: a "busy" condition that is missed makes something slow, not broken (it is served at the
 next timeout); the host tests cannot see it, so each condition gets a log line while the long wait is new.
 
+### What changed on 2026-12-12
+
+| Task | Before | Now |
+|---|---|---|
+| `device-service` | a pass every 1 ms | 1 ms only while a command from the UI is queued or running (and for the first minute after boot); 10 ms while anything moves forward pass by pass (a frame on its way out or half received, an IP link, GNSS on, a stamp, a message being stored, a storage operation in flight, a voice note, a pending announce or probe); 100 ms when the node only listens. The DIO1 interrupt and a UI command end the wait at once (`runtime/ServiceWake.h`) |
+| `kbd` | I2C read every 10 ms | sleeps until the TCA8418's INT (GPIO15) is low; looks every 250 ms anyway (every 2 s once a key has arrived through INT); goes back to the 10 ms poll, with one log line, if it finds key events with INT high or INT stuck low (LilyGO's example only polls: the line was never proven) |
+| `modem` | at most 20 ms between UART reads | woken by received bytes (`Serial1.onReceive`), by RI and by requests; at most 250 ms otherwise |
+| UI loop | `delay(5)` | 5 ms for 2 s after any input and while a voice note, a touch or the panel needs it; otherwise every 250 ms; woken at once by a key, the touch INT and the BOOT button |
+
+**What a pass costs** (profiled on the device, 2026-12-12, console `power why` in a build with
+`-DBOTHY_PASS_PROFILE=1`, `runtime/PassProfile.h`). ratspeak's runtime checks everything on every pass, and a pass
+that finds nothing still costs CPU: at the old pace of a pass every millisecond the task never left core 0.
+
+| Part | Cost | What was done |
+|---|---|---|
+| `rs_handheld_rns_tick` (table expiry, due rebroadcasts) | 1.1 to 1.4 ms per call, 100 calls a second | every 100 ms and on the pass after a received frame (`RustInterfacePump`); Python RNS runs the same jobs every 250 ms (`Transport.job_interval`) |
+| `LittleFS.usedBytes()` in the status refresh | ~520 ms every 5 s, with the radio not served and the other core stalled for the flash reads | sampled when the message store changed (at most every 30 s) and every 10 minutes (`DeviceService::refreshStatus`) |
+| 250 ms at the 1 ms pace after every received frame | ~0.3 s of CPU per frame on a busy mesh | a wake runs one pass and returns to the pace the state asks for |
+| The rest of a protocol pass (LXMF 0.2 to 0.3 ms, interface facts, outbound drain, RRC, memos, ...) | ~1 ms per pass | unchanged: 10 passes a second when the node only listens |
+
+After these the task uses 4% of core 0 at rest (205 ms in 5 s, `power tasks`), against 100% before. *To watch:* a
+condition missing from the "moves forward pass by pass" list makes that thing ten times slower, not broken; `power`
+prints which conditions held the short wait.
+
 ## Light sleep on ESP-IDF 5.5.6: what the sources say (2026-12-10, plan step 4)
 
 Read from the installed sources (`~/.platformio/packages/framework-espidf` 5.5.6, Arduino core 3.3.13) and from the
@@ -212,11 +289,25 @@ keeps its level in sleep only after `gpio_sleep_sel_dis(pin)`. As the firmware i
 **Wake pins.** GPIO wake is level-only and works on any GPIO (`gpio.c:674`). `gpio_wakeup_enable` overwrites the
 pin's interrupt type, so the edge ISRs on DIO1 (RISING) and RI (FALLING) become level interrupts that fire again for
 as long as the level holds: the handler must disable the interrupt until the task has served the event. Arduino has
-the modes for it: `attachInterrupt(pin, fn, ONLOW_WE / ONHIGH_WE)`. The wake overhead the IDF budgets on the S3 is
-8.6 ms as configured (382 µs with `CONFIG_PM_SLP_IRAM_OPT=y`, ~2.1 KB of IRAM), far below RI's 60 ms pulse.
+the modes for it: `attachInterrupt(pin, fn, ONLOW_WE / ONHIGH_WE)` (`esp32-hal-gpio.c:240-244`). Read again on
+2026-12-12:
 
-**Idle time.** `CONFIG_FREERTOS_IDLE_TIME_BEFORE_SLEEP=8`: the chip sleeps only when every task is blocked for at
-least 8 ms. Today no gap is that long (the service task wakes every 1 ms), which is why plan step 3 comes first.
+- `gpio_wakeup_enable` alone wakes nothing: one call to `esp_sleep_enable_gpio_wakeup()` sets the trigger
+  (`sleep_modes.c:2233`), and neither esp_pm nor `attachInterrupt` makes it.
+- While a wake pin sits at its active level, also with its interrupt masked, every sleep attempt is rejected
+  (`RTC_SLEEP_REJECT_MASK`, `sleep_modes.c:1115`): the chip stays awake until the line is released, so an event is
+  never slept through, and a line stuck at its active level costs the sleep.
+- `detachInterrupt` always calls `gpio_wakeup_disable`, which puts the pin back into sleep isolation
+  (`esp32-hal-gpio.c:261`, `gpio.c:695`), also after `gpio_sleep_sel_dis`.
+- An input that is taken out of isolation must not float: the chip can reset on wake after a small electrostatic
+  pulse on such a pin (`CONFIG_ESP_SLEEP_GPIO_RESET_WORKAROUND`, `esp_hw_support/Kconfig:143`).
+
+**Idle time and overhead.** `CONFIG_FREERTOS_IDLE_TIME_BEFORE_SLEEP=8`: the chip sleeps only when every task on
+both cores is blocked for at least 8 ms and no lock is held (`tasks.c:4367`, `pm_impl.c:830`). Each sleep loses
+0.1 ms (early wake), about 0.44 ms of fixed overhead, and the time the entry and the exit code take. The exit part
+starts at 8.6 ms as configured (382 µs with `CONFIG_PM_SLP_IRAM_OPT=y`, ~2.1 KB of IRAM) and is replaced by the
+measured value after the first sleep that succeeds (`sleep_modes.c:180`, `:1690`), which needs a window above
+~9.2 ms. So waits of 10 ms sleep little or not at all, and waits of 100 ms sleep almost all of it.
 
 **USB console.** The USB Serial/JTAG pads and clock are switched off in every light sleep (`sleep_console.c`), so the
 port drops. `CONFIG_USJ_NO_AUTO_LS_ON_CONNECTION=y` (available here, off today) holds a no-light-sleep lock while
@@ -235,13 +326,22 @@ sleep. The IDF driver can: `ledc_channel_config_t.sleep_mode = LEDC_SLEEP_MODE_K
 and the pin driven. The two lights move to the IDF LEDC driver; the extra sleep current of a light that is on is *to
 measure* (the IDF calls it "the high-power-consumption mode").
 
-**Buses.** I2C (Arduino Wire on the IDF `i2c_master` driver) holds a no-light-sleep lock for each transaction: safe.
-Arduino's SPI takes no lock but busy-waits, so a transfer cannot be interrupted; the gap is a task that blocks with
-a chip select held low, which is why the CS pins need `gpio_sleep_sel_dis`. I2S holds a lock from channel enable to
-disable: the ES8311 channel must be disabled when no voice note is running, or the chip never sleeps.
+**Buses.** I2C (Arduino Wire on the IDF `i2c_master` driver) holds a no-light-sleep lock for each transaction
+(`i2c_master.c:690`, `i2c_common.c:296`): safe. Arduino's SPI takes no lock but busy-waits, so a transfer cannot be
+interrupted; the gap is a task that blocks with a chip select held low, which is why the CS pins need
+`gpio_sleep_sel_dis`. I2S holds a lock from channel enable to disable (`ESP_PM_APB_FREQ_MAX` with the default PLL
+clock: 80 MHz or more and no light sleep, `i2s_common.c:713`): `AudioDevice` deletes the channel when a voice note
+ends.
 
-**Frequency scaling.** `esp_pm_configure{max, min, light_sleep_enable}`: 80/160/240 MHz from the PLL, 40 MHz (the
-XTAL) is the safe minimum. The CPU runs at the maximum whenever a task runs, and drops in the idle hook.
+**Frequency scaling.** `esp_pm_configure{max, min, light_sleep_enable}`: 80/160/240 MHz from the PLL, 40 MHz is the
+XTAL. The CPU goes to the maximum at the first interrupt on an idle core, which includes each core's 1 ms tick, and
+back down when the idle task runs again and no lock is held (`pm_impl.c:1039-1091`). Scaling down to 40 MHz leaves
+the PLL running (`rtc_clk.c:410`), halves APB and retimes flash and PSRAM at each switch (`clk_utils.c:33`); with an
+80 MHz floor neither happens. Light sleep switches the PLL off whatever the floor (`rtc_clk.c:392`). On the device
+the 40 MHz floor did not work (2026-12-12, "Bench results"): the floor is 80 MHz.
+
+**Time.** After each sleep esp_timer (so `millis()`) and the tick count are advanced by the time slept
+(`sleep_modes.c:1622`, `pm_impl.c:876`), as measured by the RTC slow clock.
 
 **RAM.** `CONFIG_PM_POWER_DOWN_CPU_IN_LIGHT_SLEEP=y` (−650 µA in sleep, 8.6 KB of internal RAM) and
 `CONFIG_PM_RESTORE_CACHE_TAGMEM_AFTER_LIGHT_SLEEP=y` (up to 9 KB) are on: up to ~17.6 KB of internal RAM, the scarce
@@ -252,7 +352,125 @@ note with Wi-Fi and the hub up.
 (`CONFIG_RTC_CLK_SRC_INT_RC=y`), recalibrated against the XTAL before every sleep. The sources give no accuracy
 figure: *to measure* against GNSS/SNTP; the GNSS daily refresh is the correction.
 
-During bring-up `CONFIG_PM_PROFILING=y` gives `esp_pm_dump_locks` (who is keeping the chip awake).
+During bring-up `CONFIG_PM_PROFILING=y` gives `esp_pm_dump_locks` (who is keeping the chip awake); the firmware's
+own holds are named in `power` and in the power log.
+
+## Light sleep in the firmware (2026-12-12, plan step 4)
+
+`app/PowerManager` calls `esp_pm_configure` at the end of `setup()`: CPU clock 80 to 240 MHz, automatic light sleep
+on. Nothing decides when to sleep: ESP-IDF sleeps whenever every task is blocked for 20 ms or more
+(`CONFIG_FREERTOS_IDLE_TIME_BEFORE_SLEEP=20`), and wakes for the next timer or a wake pin. The firmware only says when the chip must stay awake, and why.
+
+**Holds.** A hold is one ESP-IDF no-light-sleep lock named after its reason (`pm::hold(reason, on)`); `power` and the
+log's `awake` column show them. The CPU still drops to 80 MHz when idle while a hold is taken.
+
+| Hold | Taken while | Why |
+|---|---|---|
+| `boot` | the first minute after boot | every task settles; the console is reachable |
+| `usb` | the charger sees power on VBUS (read every 10 s), or a USB host is talking (`usb_serial_jtag_is_connected`) | the USB console drops in light sleep; on external power there is nothing to save |
+| `modem` | the modem rail is on and DTR is LOW (boot, registration, AT traffic, PPP), for 3 s after RI, for 1 s after the last byte | bytes on UART1 are lost in light sleep |
+| `gnss` | the receiver is on | same for UART2, which has no wake of its own |
+| `panel` | an e-paper refresh runs (0.7 to 1.2 s) | the task blocks on BUSY with the panel mid-waveform |
+| `light` | front light or keyboard backlight on | their PWM stops in light sleep |
+| `audio` | a voice note is recording or playing | on top of the I2S driver's own lock |
+| `wifi` | the Wi-Fi station is on | its sleep modes are not measured yet (Wi-Fi comes after LoRa + LTE, D38) |
+
+**Wake pins.** All five are level interrupts with wake (`pm::wakeAttach`). The handler masks its own pin
+(`pm::maskFromIsr`) and wakes its task; the task arms the pin again once the level is gone (`pm::rearm`).
+
+| Pin | Level | Wakes | Armed again |
+|---|---|---|---|
+| LoRa DIO1 (5) | HIGH until the driver clears RX_DONE | the service task (`runtime/ServiceWake.h`) | `SX1262::irqService` on every interface pass, when DIO1 is low; after 50 ms still high the packet flag is raised again |
+| Keyboard INT (15) | LOW while the TCA8418 holds events | the `kbd` task | after the FIFO is empty and INT_STAT cleared |
+| Touch INT (12) | LOW while a report waits | the UI loop | after the reports are read |
+| BOOT (0) | LOW while pressed | the UI loop | when released |
+| Modem RI (7) | LOW for 60 ms (URC), 120 ms (SMS), 5.9 s (call) | the modem task | when RI is high again; attached only while the modem rail is on (it floats with the rail off, `02`) |
+
+**Pins in sleep.** `PowerManager::begin` calls `gpio_sleep_sel_dis` for the pins that must keep their level: the
+SPI chip selects, clock and MOSI (3, 34, 48, 36, 33), LoRa reset (4), panel DC and reset (35, 9), modem DTR (8), the
+two light pins (41, 42), I2C (13, 14) and the wake pins. Arduino does it for the UART pins; with the modem rail off
+or the GNSS receiver off nothing drives them, and they are put back into isolation (`pm::keepInSleep`). Every other
+pin is isolated by ESP-IDF, MISO included (with all chip selects high nothing drives it).
+
+**Modem.** With the modem asleep (DTR HIGH) a URC arrives with DTR still HIGH: RI wakes the chip and the modem task
+holds it awake for 3 s. `AT+CURCD=100,1` (AT manual 10.2.11, NO_SAVE, sent after every modem boot) asks the modem
+to hold each URC back for 100 ms; the A7682E accepted it (2026-12-12). The task logs `[modem] RI: first byte after
+N ms` for the first 20 RI pulses of a boot: with the modem awake and before the delay was set, bytes were seen
+4 to 13 ms after RI. *To verify on the device:* that line with "(modem may sleep)" after a URC received in light
+sleep, and `CMUX frames ... bad` staying at 0 (a URC cut at its start fails the frame check). The SMS sweep every
+10 minutes stays as the safety net for a lost `+CMTI`; a cell broadcast (D19) has none.
+
+**Switching it off.** `power sleep off` (saved in NVS `bothy_pwr`) keeps clock scaling and disables light sleep;
+`power sleep on` restores it. For a diagnosis in the field: if something misbehaves only on battery, this tells
+whether light sleep is involved.
+
+**Internal RAM.** `esp_pm_configure` with light sleep takes 13 028 to 13 896 bytes of internal RAM (measured 2026-12-12: the
+CPU and cache-tag save areas). *To verify:* a voice note with Wi-Fi and the hub up (`04`).
+
+**Clock.** In light sleep time is kept by the internal 136 kHz RC oscillator, calibrated before every sleep over 10
+of its cycles (`sleep_modes.c:167`). *To measure:* the drift over a day against GNSS (the daily refresh corrects it).
+
+## Measuring on the bench (2026-12-12)
+
+The fuel gauge shows the consumption only on battery, and a battery run takes hours. `power bench <seconds>` gives
+a figure in a minute with the cable in: it sets the charger's EN_HIZ (REG00 bit 7, XPowersLib
+`PowersSY6970.tpp:677`), which disconnects the USB input so that the system runs from the battery (BQ25896 datasheet
+9.2.3.1), waits 10 s, reads the gauge once a second and clears the bit. The charger reports "no input" meanwhile and
+the bit held for the whole of every run (no watchdog reset seen in runs up to 120 s). It is cleared at boot and
+before a shutdown: the battery does not charge while it is set.
+
+- `power bench N`: the device as it is, awake (a USB host keeps the `usb` hold). The USB port itself adds to the
+  figure: compare runs, do not read it as the battery figure.
+- `power bench N sleep`: drops the `usb` hold and takes the device off the USB bus (pull-ups off under software
+  control, `usbBusAttach` in `main.cpp`) for the run, so the chip sleeps as on battery; the console is silent until
+  the end, then the device comes back on the bus by itself and `power` shows the result. The first such run left
+  the device invisible to the host until a hardware reset: handing the pull-ups back without writing the D+
+  pull-up bit again leaves it at 0. The firmware had not restarted (the power log went on). The USB block keeps
+  its registers across a software reset, so `setup()` puts the device back on the bus too.
+- `power why`: the wake pins' levels, every ESP-IDF power lock with its time, the share of time in each power mode
+  and how often the idle task tried to sleep. `power tasks`: CPU time per task over 5 s. `power trysleep`: one forced
+  light sleep with ESP-IDF's answer. `power floor 40|80`, `touch lp on|off`, `rail imu on|off`: comparisons.
+
+### Bench results (2026-12-12, modem registered and asleep, LoRa in RX on a busy mesh, GNSS off, lights off)
+
+| Firmware state | Power | Note |
+|---|---|---|
+| Before the power work, on battery | 248 mW | "First battery log" |
+| Clock scaling to 40 MHz, tasks waiting (first stage), awake on USB | 203 mW | 59 readings |
+| Same, light sleep allowed | 181 mW | **no sleep at all** (0 in 120 s) |
+| 80 MHz floor, light sleep allowed, before the pass fixes | 203 to 229 mW | 14% asleep; then 2% asleep in 712 sleeps of under 1 ms, which cost more than staying awake |
+| 80 MHz floor, pass fixes, sleep gaps of 20 ms or more, on the USB bus | 180 to 182 mW | 18 to 22% asleep |
+| **Same, off the USB bus (as on battery)** | **95 mW** (22.4 mA at 4.22 V) | **82% asleep**, 1148 sleeps in 89 s, 81 readings; the log row of that minute: 20 mA, 85% asleep |
+
+- **The 40 MHz floor keeps the chip from sleeping.** With it the idle task never tried to sleep, core 1 took about
+  7000 interrupts a second and the CPU was at 240 MHz for 78% of the time (`power why`). With 80 MHz the first
+  sleeps appeared at once. At 40 MHz ESP-IDF retimes flash and PSRAM at every switch (`clk_utils.c:33`); the cause
+  was not pinned down further.
+- **Sleeping in the 10 ms gaps of a busy service task costs more than it saves**: hence the 20 ms threshold.
+- **The cable distorts the sleep runs.** With a host connected every wake starts a USB enumeration: on the bus the
+  chip slept a fifth of the time, off the bus four fifths.
+- 95 mW against the 248 mW of the same state before the power work is 62% less: about 56 h on the 5.3 Wh of the
+  battery (1400 mAh at 3.8 V), from a run of 90 seconds on a full battery with the first minutes' traffic after
+  boot in it. **Still to do:** a run of hours on battery with the cable out, read from the power log (`sleep_pct`,
+  `ma_mean`); keys, a URC from the sleeping modem and a voice note with light sleep on.
+- What is left of the awake time (18%): the service task's 10 passes a second, the UI loop, `kbd` and `modem`
+  looking four times a second each, the bench's own gauge read every second, and 13 sleeps a second with their
+  entry and exit.
+
+## Other consumers (datasheets and sources, 2026-12-12)
+
+| Part | Figure | State in the firmware |
+|---|---|---|
+| ESP32-S3, both cores idle | 32.9 mA at 240 MHz, 22.0 at 80, 13.2 at 40; light sleep 0.24 mA plus PSRAM (datasheet v2.2, tables 5-9 and 5-10) | 80 MHz floor and light sleep |
+| SX1262 in RX | 5.3 mA with DC-DC and boosted gain, 10.1 mA on the LDO (Semtech datasheet rev 1.2, table 3-5; 5.6 mA in the S62F datasheet) | DC-DC and boosted gain already. RX duty cycling cannot pay off: the network sends 18-symbol preambles (RNode firmware `Config.h`), which leaves 2 symbols of sleep per cycle by RadioLib's rule |
+| ES8311 codec | 8 mA in operation, 0 µA in power-down (`ES8311.DS.txt` DC characteristics) | **fixed 2026-12-12:** after the first voice note it stayed in operation until the next reboot; `AudioDevice::end` now runs Espressif's `es8311_suspend` sequence, and so does boot |
+| DRV2605L haptics | 0.6 mA ready, 1.9 µA standby (`drv2605.txt:324`) | **fixed 2026-12-12:** an alert left it ready; the loop now returns it to standby when the effect ends |
+| CST3530 touch | no public datasheet; the application note names an "LP scan" switch (`D0 00 04 AB`) and LilyGO's driver keeps it off | unchanged; bench test `touch lp on`, then a check that touches still arrive |
+| BHI260AP IMU (unused) | 7.3 µA asleep, 0.95 to 2.8 mA running; nothing for the boot ROM without firmware (datasheet table 115) | rail on; bench test `rail imu off` |
+| microSD in SPI mode | 0.1 to 0.75 mA idle across cards (measurements; the SD specification gives none) | nothing to do short of cutting power |
+| Panel GDEQ031T10 | 40 µA with the booster off, 1 µA in deep sleep (panel datasheet 3.2) | powered off after each refresh |
+| SY6970 charger | 32 µA from the battery (datasheet p. 7) | - |
+| LoRa TX | 103 to 107 mA at +20 dBm (S62F datasheet, table above; the device sends at +22 dBm, D9) | the device is an endpoint, not a relay (`rs_handheld_rns_open_transport` with `transport_enabled` 0, `ProtocolRuntime.cpp:294`; `transport 1` in `mesh` only says the stack is open). In the first minutes after boot it sent about 5 frames in 30 s (announce, path responses, the link to the propagation node); its share over a day is to measure (a `tx` column in the power log) |
 
 ## Wi-Fi (D29, 2026-12-08)
 

@@ -3,6 +3,7 @@
 #include <Arduino.h>
 #include <Preferences.h>
 #include <esp_netif.h>
+#include <driver/usb_serial_jtag.h>
 #include <esp_timer.h>
 
 #include <atomic>
@@ -15,6 +16,7 @@
 #include "app/WifiLink.h"
 #include "app/Mesh.h"
 #include "app/PowerLog.h"
+#include "app/PowerManager.h"
 #include "app/Telephony.h"
 #include "config/AnnounceInterval.h"
 #include "config/BoardConfig.h"
@@ -42,6 +44,7 @@ void bothyShutdown(bool off, bool ready);  // main.cpp: restart / power off once
 bool bothyOnUsb();                         // main.cpp: VBUS present (charger REG0B)
 uint32_t bothyEpdRefreshes();              // main.cpp: e-paper refreshes since boot (power log, D38)
 uint16_t bothyRails();                     // main.cpp: XL9555 output word, every rail (power log, D38)
+bool bothyBenchSleep();                    // main.cpp: a bench run asked for light sleep with USB connected
 
 // D24: cellular voice calls and SMS are frozen behind this flag (off).
 #ifndef BOTHY_CELLULAR
@@ -524,6 +527,13 @@ void FirmwareBackend::pollBattery(model::Model& m, uint32_t now_ms, std::vector<
 // What is on and what is off, for the power log (D38): the model the UI shows, plus what it does not carry (GNSS,
 // modem DTR, the CPU clock, the expander's rails).
 void FirmwareBackend::pollPowerLog(const model::Model& m, uint32_t now_ms) {
+    // What keeps the chip out of light sleep and is known here (docs/03 plan step 4, app/PowerManager.h). USB: the
+    // charger sees power on VBUS (read every 10 s), or a host is talking to the USB port (seen at once); a bench
+    // run can ask for sleep anyway. Wi-Fi: held awake while the station is on (its own sleep modes are not
+    // measured yet).
+    pm::hold(pm::Hold::Usb, (on_usb_ || usb_serial_jtag_is_connected()) && !bothyBenchSleep());
+    pm::hold(pm::Hold::Wifi, m.status.wifi != model::WifiState::Off);
+    pm::hold(pm::Hold::Audio, ::bothyMemoForeground());  // a voice note is recording or playing
     power::PowerState s;
     s.usb = on_usb_;
     s.lora = m.status.lora_ok;
@@ -535,7 +545,7 @@ void FirmwareBackend::pollPowerLog(const model::Model& m, uint32_t now_ms) {
     s.front = m.settings.frontlight;
     s.kbd_light = m.settings.kbd_backlight;
     s.silence = m.settings.radio_silence;
-    s.cpu_mhz = uint16_t(getCpuFrequencyMhz());
+    s.cpu_mhz = pm::cpuFloorMhz();  // the floor: read here the clock is always the maximum (a task is running)
     s.modem_sleep = phone::running() && phone::modemMaySleep();
     s.sd = m.status.storage_ok;
     s.rrc = m.rrc.phase != model::RrcPhase::Off;
@@ -1003,13 +1013,27 @@ namespace {
 // UI-only settings (no core equivalent) live in Bothy's own NVS namespace.
 constexpr const char* kUiNs = "bothy_ui";
 
+// The lights' PWM stops in light sleep (docs/03 "Front light and keyboard backlight"): the chip stays awake while
+// either is on. Taken before the light comes on, released after it is off.
+bool kbdLightOn = false;
+uint8_t frontLightLevel = 0;
+void lightHold() { pm::hold(pm::Hold::Light, kbdLightOn || frontLightLevel != 0); }
+
 void keyboardLight(bool on) {
     static bool attached = false;
+    if (on) {
+        kbdLightOn = true;
+        lightHold();
+    }
     if (!attached) {
         ledcAttach(KB_BACKLIGHT_PWM, 5000, 8);  // GPIO42 (TDeckMaxBoard.h:63 BOARD_KEYBOARD_LED)
         attached = true;
     }
     ledcWrite(KB_BACKLIGHT_PWM, on ? 128 : 0);  // TODO(M2, docs/09 Q9): tune the duty on the device
+    if (!on) {
+        kbdLightOn = false;
+        lightHold();
+    }
 }
 }  // namespace
 
@@ -1195,12 +1219,21 @@ void FirmwareBackend::alert(ui::Alert a) {
 // values are a first guess, tuned in M0 (docs/09 Q9: PWM ranges).
 void FirmwareBackend::setFrontlight(uint8_t level) {
     static bool attached = false;
+    level &= 3;
+    if (level) {
+        frontLightLevel = level;
+        lightHold();
+    }
     if (!attached) {
         ledcAttach(EPD_FRONTLIGHT_PWM, 5000, 8);
         attached = true;
     }
     static const uint8_t kDuty[4] = {0, 40, 120, 255};
-    ledcWrite(EPD_FRONTLIGHT_PWM, kDuty[level & 3]);
+    ledcWrite(EPD_FRONTLIGHT_PWM, kDuty[level]);
+    if (!level) {
+        frontLightLevel = 0;
+        lightHold();
+    }
 }
 
 }  // namespace bothy::fw

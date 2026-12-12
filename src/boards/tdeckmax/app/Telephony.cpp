@@ -21,6 +21,7 @@
 
 #include "ModemCmux.h"
 #include "app/DataLink.h"
+#include "app/PowerManager.h"
 #include "ModemCore.h"
 #include "config/BoardConfig.h"
 #include "hal/SharedSPIBus.h"
@@ -474,7 +475,15 @@ public:
     }
 };
 
+// RI is a level interrupt so that it also wakes the chip from light sleep (docs/03 "Wake pins"): masked here,
+// armed again by the task once the line is high (the pulse lasts 60 ms for a URC, 120 ms for an SMS and 5.9 s for
+// a call: sleep app note 3.2).
+volatile bool riMasked = false;
+volatile uint32_t riAtMs = 0;
 void IRAM_ATTR onRi() {
+    pm::maskFromIsr(MODEM_RI);
+    riMasked = true;
+    riAtMs = millis();
     riEdges = riEdges + 1;
     BaseType_t woken = pdFALSE;
     if (task) vTaskNotifyGiveFromISR(task, &woken);
@@ -561,7 +570,30 @@ void taskMain(void* arg) {
 
     uint8_t buf[256];
     uint32_t lastRi = riEdges;
+    // Light sleep (docs/03 plan step 4). Bytes that arrive on the UART while the chip sleeps are lost, so it stays
+    // awake whenever the modem can talk: while DTR is LOW (awake: AT traffic, PPP), for kRiAwakeMs after RI (the
+    // modem announces a URC with it and may send it with DTR still HIGH) and for kRxAwakeMs after the last byte.
+    // RI is a wake pin only while the modem rail is on: with the rail off the line floats (docs/02).
+    constexpr uint32_t kRiAwakeMs = 3000, kRxAwakeMs = 1000;
+    int8_t rail = -1;  // unknown: the first pass sets the pins up for the state it finds
+    bool riSeen = false, rxSeen = false, riTiming = false;
+    uint32_t riMs = 0, rxMs = 0, riLogged = 0;
     for (;;) {
+        const bool railOn = !modemOff.load();
+        if (int8_t(railOn) != rail) {
+            // With the rail off the level shifter drives nothing: the UART pins are isolated in sleep, not left
+            // as floating inputs.
+            pm::keepInSleep(MODEM_UART_RX, railOn);
+            pm::keepInSleep(MODEM_UART_TX, railOn);
+            if (railOn) {
+                riMasked = false;
+                pm::wakeAttach(MODEM_RI, false, onRi);
+            } else if (rail == 1) {
+                pm::wakeDetach(MODEM_RI);  // also isolates RI in sleep (gpio_wakeup_disable)
+                riMasked = false;
+            }
+            rail = int8_t(railOn);
+        }
         std::deque<Request> todo;
         {
             std::lock_guard<std::mutex> g(mtx);
@@ -571,12 +603,27 @@ void taskMain(void* arg) {
         while (const int n = Serial1.available()) {
             const size_t got = Serial1.readBytes(buf, std::min<size_t>(size_t(n), sizeof buf));
             if (!got) break;
+            rxSeen = true;
+            rxMs = millis();
+            if (riTiming) {
+                // Evidence for docs/09 Q20: how long after RI the modem's bytes start (is the chip awake in time?).
+                riTiming = false;
+                if (riLogged++ < 20)
+                    Serial.printf("[modem] RI: first byte after %lu ms (modem %s)\n", (unsigned long)(rxMs - riAtMs),
+                                  dtrHigh.load() ? "may sleep" : "awake");
+            }
             uart.rx(buf, got);
         }
         const uint32_t ri = riEdges;
         if (ri != lastRi) {
             lastRi = ri;
+            riSeen = riTiming = true;
+            riMs = millis();
             modem.onRingIndicator();
+        }
+        if (riMasked && digitalRead(MODEM_RI) == HIGH) {
+            riMasked = false;
+            pm::rearm(MODEM_RI);
         }
         modem.tick();
         uart.dataTick();
@@ -592,9 +639,14 @@ void taskMain(void* arg) {
             lastStats = millis();
             uart.stats();
         }
-        // UART bytes are polled: never block longer than 20 ms (115200 baud fills ~230 bytes in that time; the RX
-        // buffer is 4 KB). RI and requests wake the task early.
-        const uint32_t wait = std::min<uint32_t>(modem.msUntilNextWork(), 20);
+        // docs/03 plan step 3: received bytes wake the task (Serial1.onReceive in begin()), like RI and requests,
+        // so it no longer looks at the UART every 20 ms. The 250 ms cap covers the timeouts of dataTick() and a
+        // missed UART event (the RX buffer is 4 KB).
+        const uint32_t nowMs = millis();
+        pm::hold(pm::Hold::Modem, railOn && (!dtrHigh.load() || riMasked || (riSeen && nowMs - riMs < kRiAwakeMs) ||
+                                             (rxSeen && nowMs - rxMs < kRxAwakeMs)));
+        // While RI is low the task looks again soon, to arm the interrupt when the pulse ends.
+        const uint32_t wait = std::min<uint32_t>(modem.msUntilNextWork(), riMasked ? 20 : 250);
         ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(wait ? wait : 1));
     }
 }
@@ -617,14 +669,17 @@ bool begin(hal::Xl9555& io) {
     pinMode(MODEM_DTR, OUTPUT);
     digitalWrite(MODEM_DTR, LOW);  // LOW = awake (docs/02 "Sleep and wake")
     // Pull-up: with the modem rail off the level shifter leaves GPIO7 floating (docs/02, measured 2026-12-08).
-    pinMode(MODEM_RI, INPUT_PULLUP);
-    attachInterrupt(MODEM_RI, onRi, FALLING);
+    pinMode(MODEM_RI, INPUT_PULLUP);  // the interrupt is attached by the task while the rail is on
     // Core 0 next to the mesh service; priority above it so call URCs are never stuck behind storage work.
     if (xTaskCreatePinnedToCore(taskMain, "modem", 8192, &io, 2, &task, 0) != pdPASS) {
         task = nullptr;
         Serial.println("[modem] task allocation failed; phone not running");
         return false;
     }
+    // Arduino's UART event task calls this when the RX FIFO reaches its threshold or the line goes idle after bytes.
+    Serial1.onReceive([] {
+        if (task) xTaskNotifyGive(task);
+    });
     Serial.println("[modem] task started");
     return true;
 }

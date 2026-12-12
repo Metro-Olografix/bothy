@@ -40,7 +40,7 @@ TEST(warm_boot_runs_the_init_sequence) {
         "AT", "ATE0", "AT+CMEE=1", "AT+CGMM", "AT+CPIN?", "AT+CICCID", "AT+CIMI",
         // The §9.2.9 example "+CNMI: 2,1,0,0,0" lacks <bm>=2 and the factory CTZU is 0: two D18 writes.
         "AT+CMGF?", "AT+CNMI?", "AT+CNMI=2,1,2,0,0", "AT+CLIP?", "AT+CTZU?", "AT+CTZU=1", "AT+CSCB?",
-        "AT+CTZR=1", "AT+CSDVC=3", "AT+CFGRI=1", "AT+CSCLK=1", "AT+CREG=1", "AT+CEREG=1", "AT+CPMS?", "AT+CLVL=?",
+        "AT+CTZR=1", "AT+CSDVC=3", "AT+CFGRI=1", "AT+CURCD=100,1", "AT+CSCLK=1", "AT+CREG=1", "AT+CEREG=1", "AT+CPMS?", "AT+CLVL=?",
         "AT+CREG?", "AT+CEREG?", "AT+COPS=3,0", "AT+COPS?", "AT+CSQ", "AT+CCLK?", "AT+CMGL=4",
     };
     CHECK_EQ(r.uart.cmds.size(), want.size());

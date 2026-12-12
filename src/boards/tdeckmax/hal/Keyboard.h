@@ -22,12 +22,15 @@ public:
     // Next key press as a shell/LVGL key code, or 0 when nothing is pending. Call often (from the UI loop).
     uint32_t poll();
     bool present() const { return present_; }
+    // Called from the reader task after it queued keys (the UI loop sleeps between passes, docs/03 plan step 3).
+    void onKeys(void (*wake)()) { wake_ = wake; }
 
 private:
     uint32_t readChip();  // decodes the chip's FIFO: the task's side (or the loop's, if the task did not start)
     static void taskMain(void* self);
     bool present_ = false;
     bool bus_ok_ = true;     // the last readChip() could talk to the chip
+    void (*wake_)() = nullptr;
     void* queue_ = nullptr;  // QueueHandle_t; null = no task, poll() reads the chip itself
     bool up_held_ = false;
     bool caps_ = false;
