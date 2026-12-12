@@ -28,7 +28,9 @@
 - Refreshes run in their own task (`epd`, stack in PSRAM, D33, 2026-12-09). Before that a refresh **blocked the UI
   loop** for its BUSY wait (0.7-1.5 s): keys beyond the TCA8418's 10-event FIFO (5 presses) were lost, and the
   voice-note heartbeat had to be fed from GxEPD2's busy callback. The loop now hands over one refresh at a time and
-  keeps running; the keyboard is drained every 10 ms by its own task (`kbd`, 64-key queue, `hal/Keyboard`).
+  keeps running; the keyboard is drained by its own task (`kbd`, 64-key queue, `hal/Keyboard`): every 10 ms until
+  2026-12-12, since then when the TCA8418's INT (GPIO15) goes low, with a look every 250 ms and the 10 ms poll as
+  the fallback if the line turns out not to work (`03` "What changed on 2026-12-12", `09` Q30).
 - Other e-paper libs mentioned around T-Deck Pro: `bb_epaper` (listed in LilyGO T-Deck-Pro README as "frustration-free
   e-paper library"). LovyanGFX (used by ratspeak for ST7789) does not target UC8253 as far as known — plan on GxEPD2.
 
@@ -108,6 +110,8 @@ Voice notes with Wi-Fi up (2026-12-09; the owner saw takes stop after 2-3 s). Fo
   only 34 KB were free. `config/sdkconfig.defaults` now turns off Wi-Fi's IRAM speed-ups and sends allocations of 4 KB
   and up to PSRAM (internal free with Wi-Fi up: ~90 KB). The stack is reserved once at boot (static, 32 KB): the heap
   had the bytes but no 33 KB block (largest 31.7 KB). Internal free afterwards: ~56 KB, worst seen ~35 KB.
+  Since 2026-12-12 light sleep takes another 13.9 KB of internal RAM at boot (`03` "Light sleep in the firmware"):
+  a voice note with Wi-Fi and the hub up has to be tried again (`09` Q33).
 - **Heartbeat wrap**: the age was `uint32(now) - heartbeat` across two cores; a newer heartbeat made it ~4e9 ms. Now
   signed and clamped at 0.
 - **Heartbeat during start-up**: the keep-alive during refreshes only ran in the recording phases, but the worker

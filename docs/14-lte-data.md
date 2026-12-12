@@ -152,6 +152,12 @@ The datasheet gives no figure for "connected but not transferring" (RRC connecte
 Consequences for a 1400 mAh battery (*estimate*, see `03`):
 
 - Short bursts (send a message, sync a chat) are fine: a few seconds at ~600 mA cost about 1 mAh each.
+- While PPP is up the ESP32 does not sleep either: DTR is held LOW and the `modem` hold keeps the chip out of light
+  sleep, because bytes on the UART are lost in it (`03` "Light sleep in the firmware"). Measured before the power
+  work (`03` "First battery log"): 103 mA with the link up and no hub, 149 mA with the hub connected, against 68 mA
+  with the modem asleep. With light sleep the modem-asleep figure fell to 95 mW on the bench (about 25 mA at the
+  voltage of those runs); the link-up figures have not been measured again, so how many times the idle figure an
+  open link costs now is to measure (Q19).
 - A **permanently open TCP connection** (what push notifications from a server need) keeps the modem out of
   `AT+CSCLK` sleep every time a keep-alive is exchanged. The Sleep Mode app note requires the module to be idle
   ("no data transmission, no audio playing, no other AT…") before sleeping, and entering sleep takes ~10–20 s

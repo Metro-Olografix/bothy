@@ -120,7 +120,7 @@ LilyGO ships a `HynTouch` library and examples `touch_hyn_core`, `Elink_paper/to
 
 | Function | GPIO |
 |---|---|
-| INT | 15 |
+| INT | 15 (LilyGO's `keypad.ino` only polls the chip; Bothy waits on this line since 2026-12-12 and falls back to polling if it does not follow the chip, `09` Q30) |
 | Backlight PWM (`BOARD_KEYBOARD_LED`) | 42 |
 | RST | XL9555 P11 |
 

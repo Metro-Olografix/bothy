@@ -91,6 +91,9 @@ Everything below runs on the device. `docs/09-bringup-and-test-plan.md` keeps th
   never waits for the panel.
 - GNSS time and satellite status. The clock takes UTC from the u-blox receiver before it has a position fix.
 - Touch with configurable touch keys, haptics, the battery gauge, restart and power off.
+- Power management: the CPU clock scales down and the chip sleeps between events, woken by the radio, the keyboard,
+  the touch panel, the BOOT button and the modem. Measured on the bench at rest: 95 mW against 248 mW before; the
+  run of hours on battery is still to do ([power](docs/03-power-and-sleep.md)).
 
 Cellular calls and SMS are switched off at build time (`BOTHY_CELLULAR=0`), and so is the 112 call for now (`BOTHY_EMERGENCY_CALL=0`). Live voice calls
 over Reticulum (LXST) are planned. Encryption at rest and a lock screen that actually protects anything come after

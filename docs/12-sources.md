@@ -159,3 +159,28 @@ Cellular:
 - Silent SMS (Germany 2025): https://cybernews.com/tech/germany-silent-sms/ ; Simjacker/WIBattack: https://securityaffairs.com/91800/hacking/wibattack-sim-attack.html
 - AGCOM anti-spoofing filters: https://www.punto-informatico.it/telemarketing-filtro-chiamate-mobile-19-novembre/
 - IT-alert (cell broadcast): https://www.it-alert.it/en/how-it-works/
+
+## Power (consulted 2026-12-12, see `03-power-and-sleep.md`)
+
+- ESP32-S3 Series Datasheet v2.2, section 5.6.2 (current in modem-sleep per CPU clock, light sleep, deep sleep):
+  https://www.espressif.com/sites/default/files/documentation/esp32-s3_datasheet_en.pdf
+- ESP-IDF 5.5.6 sources as installed by PlatformIO (`esp_pm/pm_impl.c`, `esp_hw_support/sleep_modes.c`,
+  `sleep_gpio.c`, `sleep_console.c`, `port/esp32s3/rtc_clk.c`, `esp_driver_gpio/src/gpio.c`, `esp_driver_i2c`,
+  `esp_driver_i2s`, `esp_driver_ledc`) and Arduino core 3.3.13 (`esp32-hal-gpio.c`, `esp32-hal-uart.c`,
+  `esp32-hal-ledc.c`): file and line in `03`.
+- Semtech SX1261/2 datasheet rev 1.2, table 3-5 (RX current) and section 13.1.7 (SetRxDutyCycle):
+  https://files.waveshare.com/upload/e/e1/DS_SX1261-2_V1.2.pdf
+- RNode firmware, preamble length (`Config.h` `LORA_PREAMBLE_SYMBOLS_MIN 18`):
+  https://github.com/markqvist/RNode_Firmware/blob/56775c51b60a6190242e324c210997dcc7637e53/Config.h
+- RadioLib, the rule for RX duty cycling against the sender's preamble (`PhysicalLayer.cpp` `startReceiveDutyCycleAuto`):
+  https://github.com/jgromes/RadioLib/blob/ae44c00d62e204d417daa50d97f276f88d73c002/src/protocols/PhysicalLayer/PhysicalLayer.cpp
+- TI BQ25896 datasheet SLUSC76C (EN_HIZ, REG00 bit 7; section 9.2.3.1): https://www.ti.com/lit/ds/symlink/bq25896.pdf ;
+  SY6970 datasheet and `PowersSY6970` (`enterHizMode`) in XPowersLib: https://github.com/lewisxhe/XPowersLib
+- Hynitron CST66xx Application Note V1.01 (work modes, LP scan), in the LilyGO repo: `hardware/touch_CST66xx_Application Note_en_V1.01.pdf`
+- Bosch BHI260AP datasheet BST-BHI260AP-DS000 rev 1.1, table 115:
+  https://www.bosch-sensortec.com/media/boschsensortec/downloads/datasheets/bst-bhi260ap-ds000.pdf
+- Espressif `esp_codec_dev` ES8311 driver, `es8311_suspend` (in LilyGO's `lib/esp_codec_dev/device/es8311/es8311.c`).
+- microSD idle current, measurements on nine cards: https://neurotechhub.wustl.edu/?p=1727 ; SanDisk microSD OEM
+  product manual rev 3.1 (sleep current): https://cdn-shop.adafruit.com/product-files/1294/P1294+C11713-001SDSDQM-008G-Z35+%281%29.pdf
+- SIMCom A76XX AT Command Manual V1.09, 10.2.10 `AT+CFGRI` and 10.2.11 `AT+CURCD`; Sleep Mode Application Note V1.03,
+  3.2 (RI timing): `references/_txt/`.

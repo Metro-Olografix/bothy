@@ -64,8 +64,8 @@ A2 and A3 come first: if the toolchain or the core rebuild fails, everything aft
   `BOTHY_AUDIO_DEVICE=1`; the firmware backend wired to ratspeak's memo controller once M1 runs `ProtocolRuntime`;
   measure Codec2 encode/decode time per 40 ms frame (estimate 5-15 / 2-8 ms) via the worker's `encodeUs`/`decodeUs`.
   Codec state and buffers live in PSRAM; the voice task stack is 32 KB.
-- `src/core/compat/` (ratspeak's IDF 4.4.7 backports) is not built. In M4, check that light sleep on IDF 5.5 needs
-  none of its RTC patches.
+- `src/core/compat/` (ratspeak's IDF 4.4.7 backports) is not built. Light sleep on IDF 5.5.6 runs without its RTC
+  patches (2026-12-12, `03` "Bench results").
 
 ## Phase B — hardware milestones
 
@@ -121,6 +121,7 @@ stores written during testing have to be migrated or wiped when phase C lands.
 | Q22 | After M3, only with the owner's approval of the `AT+CNMP=38` write (D15) |
 | Q17–Q19 | M3 (LTE data link, D24); Q17 half closed 2026-12-08 |
 | Q20 | M3 (measure), M4 (decides on-demand vs light sleep) |
+| Q29–Q34 | M4 (GNSS on demand; keyboard INT, URCs in light sleep, the clock in light sleep, voice notes with light sleep, the other consumers) |
 | Q21 | Parked with the gateway (D1) |
 
 ## Risks

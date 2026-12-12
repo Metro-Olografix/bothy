@@ -25,6 +25,10 @@ front light and keyboard backlight leakage, MIA-M10Q off-state, BHI260AP.
 LoRa RX continuous (5.6) + modem LTE sleep (2) + ESP32-S3 light sleep (~0.3) + board overhead (unknown)
 ≈ **8–10 mA** → with 1400 mAh ≈ **5–6 days idle on paper**; with real use, plan for **2–3 days**.
 
+**Measured 2026-12-12:** 22.4 mA at 4.22 V (95 mW) on the bench with light sleep, the chip asleep 82% of the time
+("Bench results"); before the power work the same state drew 248 mW, 59 mA at that voltage. The gap to this
+estimate is the time the chip is still awake and the board's other consumers ("Other consumers").
+
 Treat 8–10 mA as a **lower bound**, not an estimate of the battery current: the figures above are rail currents at
 different voltages added as if they were battery current. The modem's 2 mA is at its 3.8–4.2 V rail behind the
 SGM6609 boost converter, whose light-load efficiency and quiescent current are unknown; the SX1262 and ESP32
@@ -69,6 +73,11 @@ their state during ESP32 light sleep (it's an external I2C chip).
 9. Battery telemetry from BQ27220 (read only in the firmware, 2026-12-08); charger control/status via SY6970 (0x6A,
    the owner's unit) or BQ25896 (0x6B) — detect at boot.
 10. Use the shared-SPI mutex so e-paper updates never block LoRa reads (see `04`).
+
+Status 2026-12-12: 1 to 4, 7, 9 and 10 are in the firmware ("State of the firmware"); the panel is powered off
+between refreshes, not put in deep sleep (40 µA against 1 µA, "Other consumers"). Not done: the timeout of the two
+lights (5: they follow Settings and keep the chip awake while on) and the IMU rail (6: still on, its draw is
+unknown). 8 is the modem switch in Settings > Interfaces.
 
 ## State of the firmware (2026-12-12)
 
@@ -269,13 +278,15 @@ prints which conditions held the short wait.
 ## Light sleep on ESP-IDF 5.5.6: what the sources say (2026-12-10, plan step 4)
 
 Read from the installed sources (`~/.platformio/packages/framework-espidf` 5.5.6, Arduino core 3.3.13) and from the
-generated `sdkconfig.tdeckmax`. **Nothing here is measured on the device yet**; items marked *to test* cannot be
-settled from the sources.
+generated `sdkconfig.tdeckmax`, before the implementation; read again and corrected on 2026-12-12. What the firmware
+does with each point is in "Light sleep in the firmware"; what the device showed is in "Bench results". Items marked
+*to test* cannot be settled from the sources.
 
 **Pins are isolated in light sleep unless told otherwise.** `CONFIG_PM_SLP_DISABLE_GPIO=y` is already set, selected by
 `CONFIG_ESP_SLEEP_GPIO_RESET_WORKAROUND=y` together with tickless idle (`esp_hw_support/Kconfig:146`). At boot every
 GPIO gets "disabled, no pull" as its sleep configuration (`sleep_gpio.c` `esp_sleep_config_gpio_isolate`). A pin
-keeps its level in sleep only after `gpio_sleep_sel_dis(pin)`. As the firmware is today:
+keeps its level in sleep only after `gpio_sleep_sel_dis(pin)`. As the firmware was before 2026-12-12 (every row
+is handled now, "Pins in sleep" below):
 
 | Pin | In light sleep | Needed |
 |---|---|---|
@@ -313,7 +324,9 @@ measured value after the first sleep that succeeds (`sleep_modes.c:180`, `:1690`
 port drops. `CONFIG_USJ_NO_AUTO_LS_ON_CONNECTION=y` (available here, off today) holds a no-light-sleep lock while
 the host sends SOF packets; it works with Arduino's HWCDC, and a power bank does not count as a host.
 `usb_serial_jtag_is_connected()` tells the firmware. *To test:* whether a cable plugged in while the device is
-already sleeping is noticed (the check runs only in the awake windows).
+already sleeping is noticed (the check runs only in the awake windows). The firmware does not use that option: its
+own `usb` hold also covers USB power without a host (the charger's VBUS status, read every 10 s), which is what
+notices a cable plugged into a sleeping device, and a bench run can drop it.
 
 **UART.** The driver holds a PM lock only while transmitting. Bytes received while the chip sleeps are lost. UART
 wake exists for UART1 but always loses the first characters, and UART2 (GNSS) has none on the S3. So: a
@@ -323,8 +336,10 @@ XTAL, so frequency scaling does not disturb the baud rate.
 
 **Front light and keyboard backlight.** Arduino's `ledcAttach` uses the XTAL clock and cannot ask for output in
 sleep. The IDF driver can: `ledc_channel_config_t.sleep_mode = LEDC_SLEEP_MODE_KEEP_ALIVE` keeps the clock powered
-and the pin driven. The two lights move to the IDF LEDC driver; the extra sleep current of a light that is on is *to
-measure* (the IDF calls it "the high-power-consumption mode").
+and the pin driven; the IDF calls it "the high-power-consumption mode" (it keeps the oscillator and the digital
+supply up in sleep, `rtc_sleep.c:121`). **Not done:** the lights still use Arduino's `ledcAttach`, and the `light`
+hold keeps the chip awake while either is on. Moving them to the IDF driver is the next step for the hours with the
+front light on; what a light costs in sleep is *to measure*.
 
 **Buses.** I2C (Arduino Wire on the IDF `i2c_master` driver) holds a no-light-sleep lock for each transaction
 (`i2c_master.c:690`, `i2c_common.c:296`): safe. Arduino's SPI takes no lock but busy-waits, so a transfer cannot be
@@ -396,8 +411,8 @@ pin is isolated by ESP-IDF, MISO included (with all chip selects high nothing dr
 holds it awake for 3 s. `AT+CURCD=100,1` (AT manual 10.2.11, NO_SAVE, sent after every modem boot) asks the modem
 to hold each URC back for 100 ms; the A7682E accepted it (2026-12-12). The task logs `[modem] RI: first byte after
 N ms` for the first 20 RI pulses of a boot: with the modem awake and before the delay was set, bytes were seen
-4 to 13 ms after RI. *To verify on the device:* that line with "(modem may sleep)" after a URC received in light
-sleep, and `CMUX frames ... bad` staying at 0 (a URC cut at its start fails the frame check). The SMS sweep every
+4 to 13 ms after RI. *To verify on the device (`09` Q31):* that line with "(modem may sleep)" after a URC received
+in light sleep, and `CMUX frames ... bad` staying at 0 (a URC cut at its start fails the frame check). The SMS sweep every
 10 minutes stays as the safety net for a lost `+CMTI`; a cell broadcast (D19) has none.
 
 **Switching it off.** `power sleep off` (saved in NVS `bothy_pwr`) keeps clock scaling and disables light sleep;
@@ -405,10 +420,11 @@ sleep, and `CMUX frames ... bad` staying at 0 (a URC cut at its start fails the 
 whether light sleep is involved.
 
 **Internal RAM.** `esp_pm_configure` with light sleep takes 13 028 to 13 896 bytes of internal RAM (measured 2026-12-12: the
-CPU and cache-tag save areas). *To verify:* a voice note with Wi-Fi and the hub up (`04`).
+CPU and cache-tag save areas). *To verify:* a voice note with Wi-Fi and the hub up (`04`, `09` Q33).
 
 **Clock.** In light sleep time is kept by the internal 136 kHz RC oscillator, calibrated before every sleep over 10
-of its cycles (`sleep_modes.c:167`). *To measure:* the drift over a day against GNSS (the daily refresh corrects it).
+of its cycles (`sleep_modes.c:167`). *To measure (`09` Q32):* the drift over a day against GNSS (the daily refresh
+corrects it).
 
 ## Measuring on the bench (2026-12-12)
 
