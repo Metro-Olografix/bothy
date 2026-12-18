@@ -25,7 +25,7 @@ INK='#1C1C1E'
 PAPER='#E8E5DC'
 STONE='#8A867C'
 
-TAGLINE='Reticulum on the T-Deck Max'
+TAGLINE='Reticulum on the T-Deck Pro'
 SUBLINE='LoRa mesh · LTE data link · e-paper · LXMF messages and voice notes'
 CREDIT='Born in Abruzzo Off-Grid · Metro Olografix'
 

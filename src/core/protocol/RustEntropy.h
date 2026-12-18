@@ -5,7 +5,7 @@
 #include <string.h>
 #include <esp_system.h>
 
-#if defined(BOTHY_TDECKMAX)
+#if defined(BOTHY_TDECKPRO)
 
 // Bothy: Wi-Fi and BT are never on, so esp_random() would be pseudo-random (ESP-IDF esp_random.h). All key material
 // comes from the health-tested, hardware-seeded HMAC_DRBG in src/entropy (docs/13-security.md section 7, roadmap
@@ -39,4 +39,4 @@ inline void fill(uint8_t* buf, size_t len) {
 
 }  // namespace RustEntropy
 
-#endif  // BOTHY_TDECKMAX
+#endif  // BOTHY_TDECKPRO

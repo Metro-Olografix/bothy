@@ -1,6 +1,6 @@
 # 05 — Reticulum on the ESP32-S3: stacks compared and porting plan
 
-No firmware runs Reticulum on the T-Deck Max as of 2026-11-25. Below: every MCU-side option found, then the
+No firmware runs Reticulum on the T-Deck Pro as of 2026-11-25. Below: every MCU-side option found, then the
 recommended porting path.
 
 ## Candidates
@@ -17,7 +17,7 @@ recommended porting path.
   `protocol/prebuilt/xtensa-esp32s3/{small,micro}/libratspeak_protocol.a` linked via `-lratspeak_protocol`;
   rebuilt with `protocol/build-xtensa.sh` (offline, pinned toolchain, target `xtensa-esp32s3-none-elf`, profile `xtensa`).
   Profiles: SMALL (node state in PSRAM) for tdeck/tpager; MICRO (≤32 KB, internal heap) for cardputer.
-  Use **SMALL** for the Max. Includes ratchets (`RustRatchetStore`, `ratchet_tests.rs`), LXMF (`lxmf.rs`), relay.
+  Use **SMALL** for the reference board. Includes ratchets (`RustRatchetStore`, `ratchet_tests.rs`), LXMF (`lxmf.rs`), relay.
 - Features: LXMF messaging over LoRa/WiFi, contacts, peer discovery, delivery status, **propagation node support**
   (AUTO/MANUAL node selection, delivery AUTO/ALWAYS, sync every ~30 min on LoRa), **voice messages ≤15 s**
   (T-Deck/T-Pager/Cardputer), SD message store, identity backup, RNode mode (`vendor/rnode_firmware`) over USB/BLE,
@@ -104,14 +104,14 @@ rns-embedded-core/runtime, reticulum-rs-*), "awesome-reticulum" list for more.
   1.6.1, but not exposed in the C ABI nor wired in the firmware: `tools/interop` rows IFAC-0..7, 2026-11-25).
 - Test early against a real Python `rnsd` + Sideband/NomadNet on the same radio parameters.
 
-## Porting plan: ratspeak-handheld → `src/boards/tdeckmax`
+## Porting plan: ratspeak-handheld → `src/boards/tdeckpro`
 
 **Update 2026-11-25 (D23):** Bothy is no longer a fork. It keeps `protocol/` and `src/core/` from ratspeak-handheld
 2e91b8ed and drops the rest; the steps below remain the plan for the parts Bothy uses.
 
-1. New PlatformIO env `tdeckmax` extending `lvgl16_base`, **`board_build.arduino.memory_type = qio_qspi`**,
-   flash QIO 80 MHz, `-DBOTHY_TDECKMAX=1`, `DISPLAY_WIDTH=240`, `DISPLAY_HEIGHT=320` (portrait) — decide orientation,
-   `build_src_filter = +<core/> +<ui/lvgl/> +<boards/tdeckmax/>`, `${protocol_small.build_flags}`, `DEVICE_SERVICE_TASK=1`.
+1. New PlatformIO env `tdeckpro` extending `lvgl16_base`, **`board_build.arduino.memory_type = qio_qspi`**,
+   flash QIO 80 MHz, `-DBOTHY_TDECKPRO=1`, `DISPLAY_WIDTH=240`, `DISPLAY_HEIGHT=320` (portrait) — decide orientation,
+   `build_src_filter = +<core/> +<ui/lvgl/> +<boards/tdeckpro/>`, `${protocol_small.build_flags}`, `DEVICE_SERVICE_TASK=1`.
    Add `GxEPD2` (version shipped in LilyGO repo or upstream), XL9555 driver (LilyGO uses `ExtensionIOXL9555` from
    SensorLib), Adafruit TCA8418, Adafruit DRV2605, BQ27220 and XPowersLib/SY6970 driver, HynTouch.
 2. `config/BoardConfig.h`: Bothy identity + **new NVS/SD namespaces** (e.g. `bothy_id`, `/bothy/...`);

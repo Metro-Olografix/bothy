@@ -46,8 +46,8 @@ Use the GxEPD2 busy callback to yield to other tasks.
 
 ## Touch: CST66xx / CST3530 on the unit (I2C 0x1A, INT GPIO12, RST XL9555 P07)
 
-Identified 2026-12-08 (`09` Q1): CST66xx family, 3 touch keys, 240 x 320; driver `src/boards/tdeckmax/hal/Touch`
-(protocol of LilyGO's `hyn_cst66xx.c`). Earlier research: see `01`, the chip could be either; LilyGO `HynTouch` library and `touch_hyn_core` example. Meck describes the Max as
+Identified 2026-12-08 (`09` Q1): CST66xx family, 3 touch keys, 240 x 320; driver `src/boards/tdeckpro/hal/Touch`
+(protocol of LilyGO's `hyn_cst66xx.c`). Earlier research: see `01`, the chip could be either; LilyGO `HynTouch` library and `touch_hyn_core` example. Meck describes the reference board as
 "CST328 capacitive touch + 3 capacitive buttons" (the three touch keys under the screen: heart / circle / send icons in
 LilyGO renders).
 

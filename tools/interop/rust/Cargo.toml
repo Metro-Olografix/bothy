@@ -17,7 +17,7 @@ path = "src/main.rs"
 
 [dependencies]
 # Default features = ["std", "profile-small"]: the host build of the same core the firmware links
-# (profile-small is the T-Deck Max table profile). `lxst` stays off (D3).
+# (profile-small is the T-Deck Pro table profile). `lxst` stays off (D3).
 ratspeak-handheld-protocol = { path = "../../../protocol" }
 rns-lite-core = { path = "../../../third_party/rsReticulumLite" }
 lxmf-lite-core = { path = "../../../third_party/rsLXMFLite" }

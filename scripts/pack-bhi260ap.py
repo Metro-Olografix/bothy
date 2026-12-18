@@ -2,7 +2,7 @@
 """Losslessly pack the pinned Bosch image, without modifying its code."""
 import pathlib,re,zlib,hashlib
 root=pathlib.Path(__file__).resolve().parents[1]
-src=root/'src/boards/tdeckmax/hal/bosch/BHI260AP.fw.h'
+src=root/'src/boards/tdeckpro/hal/bosch/BHI260AP.fw.h'
 dst=src.with_name('BHI260AP.packed.h')
 original=src.read_bytes()
 assert hashlib.sha256(original).hexdigest()=='d72c44cef2fade4050a5b12a8649f6e38ab9008253ed5ad90f25066b099cee29','Unexpected Bosch dependency'

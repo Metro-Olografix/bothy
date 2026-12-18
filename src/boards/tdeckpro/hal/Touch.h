@@ -1,4 +1,4 @@
-// Touch controller of the T-Deck Max: Hynitron CST66xx family (CST3530), I2C 0x1A, INT GPIO12, reset XL9555 P07.
+// Touch controller of the T-Deck Pro: Hynitron CST66xx family (CST3530), I2C 0x1A, INT GPIO12, reset XL9555 P07.
 //
 // Identified on the owner's unit 2026-12-08 (test_touch): cst66xx info block valid (0xCA 0xCA marker), chip type
 // 0xCACA220E, firmware 0x01010001, 10 x 8 sensor, 3 touch keys, 240 x 320 (docs/09 Q1). The protocol follows

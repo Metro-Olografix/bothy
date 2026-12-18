@@ -1,4 +1,4 @@
-// FirmwareBackend — the firmware side of src/ui/Backend.h on the T-Deck Max.
+// FirmwareBackend — the firmware side of src/ui/Backend.h on the T-Deck Pro.
 //
 // M3: modem state, network time and (BOTHY_CELLULAR, off by D24) SMS and calls come from the modem task
 // (app/Telephony); 112 always works.

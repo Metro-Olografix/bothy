@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
-dest=src/boards/tdeckmax/hal/bosch/BHI260AP.fw.h
+dest=src/boards/tdeckpro/hal/bosch/BHI260AP.fw.h
 tmp="$(mktemp)"
 trap 'rm -f "$tmp"' EXIT
 curl -fL --retry 2 'https://raw.githubusercontent.com/boschsensortec/BHI2xy_SensorAPI/177681d120ac42760c9f19505697ccd5c7103e87/firmware/bhi260ap/BHI260AP.fw.h' -o "$tmp"

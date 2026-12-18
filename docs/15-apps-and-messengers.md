@@ -16,7 +16,7 @@ general fit into the firmware.
 
 ## 2. What "app" can mean on this hardware
 
-The T-Deck Max is an ESP32-S3 with 16 MB flash, 8 MB QSPI PSRAM, a 240×320 1-bit e-paper and no MMU-based process
+The T-Deck Pro is an ESP32-S3 with 16 MB flash, 8 MB QSPI PSRAM, a 240×320 1-bit e-paper and no MMU-based process
 isolation (`01`). It is not Android: the official Signal/Telegram/WhatsApp clients cannot be installed, and there
 is no Linux to run their desktop versions. An "app" on Bothy is code that runs inside the firmware image, or code
 loaded and sandboxed by it.

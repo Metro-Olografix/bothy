@@ -8,7 +8,7 @@
 #include "PasscodePolicy.h"
 #include "assets/assets.h"
 #include <fstream>
-#include "boards/tdeckmax/hal/KeyboardMap.h"
+#include "boards/tdeckpro/hal/KeyboardMap.h"
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>

@@ -17,4 +17,4 @@ src/ui/assets/bitmap-fonts/*.bdf whitespace=-blank-at-eol linguist-vendored
 src/ui/assets/font_ink.c linguist-generated
 src/ui/assets/ink-strikes/*.bdf linguist-generated
 src/ui/i18n/Catalog*.inc linguist-generated
-src/boards/tdeckmax/hal/bosch/bhy2* linguist-vendored
+src/boards/tdeckpro/hal/bosch/bhy2* linguist-vendored

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Reset the T-Deck Max through USB-Serial/JTAG and capture its serial log (bring-up helper).
+"""Reset the T-Deck Pro through USB-Serial/JTAG and capture its serial log (bring-up helper).
 
     scripts/capture-serial.py [--port /dev/ttyACM0] [--seconds 20] [--until "[test] "] [--no-reset] [--send TEXT@SEC ...]
 

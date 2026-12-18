@@ -1,4 +1,4 @@
-// Keyboard — TCA8418 QWERTY matrix on the T-Deck Max (I2C 0x34, INT GPIO15, reset XL9555 P11; docs/04).
+// Keyboard — TCA8418 QWERTY matrix on the T-Deck Pro (I2C 0x34, INT GPIO15, reset XL9555 P11; docs/04).
 //
 // Matrix 4 x 10, event decoding and the three layers mirror LilyGO examples/keypad/keypad.ino (lines 9-10, 43-62,
 // 97-109, 372-380). Layer use (first mapping, to be tuned on the device in M2): the up-arrow key held = symbols,

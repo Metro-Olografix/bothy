@@ -1,4 +1,4 @@
-// Mesh — Reticulum/LXMF over LoRa on the T-Deck Max (roadmap M1).
+// Mesh — Reticulum/LXMF over LoRa on the T-Deck Pro (roadmap M1).
 //
 // Owns the vendored ratspeak runtime (src/core, Reticulum License): SX1262, flash and SD stores, identity, the Rust
 // protocol runtime with its LoRa interface, discovery and the device-service task that polls them. The wiring

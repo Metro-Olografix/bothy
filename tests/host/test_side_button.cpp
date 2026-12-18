@@ -1,4 +1,4 @@
-#include "boards/tdeckmax/hal/SideButton.h"
+#include "boards/tdeckpro/hal/SideButton.h"
 #include <cstdio>
 #include <cstdlib>
 using bothy::hal::SideButton;

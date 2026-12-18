@@ -188,7 +188,7 @@
     {"Bothy","Bothy","Bothy"},
     {"Bothy is off","Bothy è spento","Bothy apagado"},
     {"Bothy original","Bothy originale","Bothy original"},
-    {"Bothy: firmware for the LilyGO T-Deck Max. Reticulum and LXMF code is used under the Reticulum License.","Bothy: firmware per LilyGO T-Deck Max. Il codice Reticulum e LXMF è usato secondo la Reticulum License.","Bothy: firmware para LilyGO T-Deck Max. El código Reticulum y LXMF se usa según la Reticulum License."},
+    {"Bothy: firmware for the LilyGO T-Deck Pro. Reticulum and LXMF code is used under the Reticulum License.","Bothy: firmware per LilyGO T-Deck Pro. Il codice Reticulum e LXMF è usato secondo la Reticulum License.","Bothy: firmware para LilyGO T-Deck Pro. El código Reticulum y LXMF se usa según la Reticulum License."},
     {"Busy: some hub messages were not saved","Occupato: alcuni messaggi hub non sono stati salvati","Ocupado: algunos mensajes del hub no se guardaron"},
     {"Busy; try again","Occupato; riprova","Ocupado; reintenta"},
     {"Calculator","Calcolatrice","Calculadora"},

@@ -1,4 +1,4 @@
-// test_lora (docs/09 bring-up step 8): SX1262 with the T-Deck Max settings, continuous RX on the network's
+// test_lora (docs/09 bring-up step 8): SX1262 with the T-Deck Pro settings, continuous RX on the network's
 // parameters (D9/D16), and an optional low-power test transmission.
 //
 // Radio settings: TCXO 2.4 V on DIO3, DIO2 as RF switch, OCP 140 mA, DC-DC regulator (BoardConfig.h, with sources).

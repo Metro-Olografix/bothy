@@ -22,13 +22,13 @@ images/LILYGO-*
 # ESP-IDF builds (pioarduino): downloaded components and the generated per-env sdkconfig.
 # The sources of truth are config/sdkconfig.defaults* and dependencies.lock (committed).
 managed_components/
-sdkconfig.tdeckmax*
+sdkconfig.tdeckpro*
 # Rust core sources (scripts/fetch-core-sources.sh)
 third_party/
 tests/*/build*/
 sdkconfig.test_*
 
 # Bosch sensor firmware (RAM image fetched separately)
-/src/boards/tdeckmax/hal/bosch/BHI260AP.fw.h
+/src/boards/tdeckpro/hal/bosch/BHI260AP.fw.h
 
-/src/boards/tdeckmax/hal/bosch/BHI260AP.packed.h
+/src/boards/tdeckpro/hal/bosch/BHI260AP.packed.h

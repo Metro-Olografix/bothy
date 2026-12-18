@@ -167,7 +167,7 @@ add_test(NAME fuzz_replay_at COMMAND replay_at ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/
 add_test(NAME fuzz_replay_cbm COMMAND replay_cbm ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus/cbm --random 20000)
 add_test(NAME fuzz_replay_modem COMMAND replay_modem ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus/modem --random 300)
 
-# TCA8418 matrix decoding including Shift+Mic=0 (H807 user report).
+# TCA8418 matrix decoding including Shift+Mic=0 (device user report).
 add_executable(test_keyboard_map test_keyboard_map.cpp)
 target_include_directories(test_keyboard_map PRIVATE ${BOTHY_ROOT}/src)
 target_compile_options(test_keyboard_map PRIVATE ${WARN} $<$<BOOL:${BOTHY_SANITIZE}>:${SAN}>)

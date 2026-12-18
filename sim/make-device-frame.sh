@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build the device frame for `bothy_sim --device`: the front of the T-Deck Max from LilyGO's product photo, cropped
+# Build the device frame for `bothy_sim --device`: the front of the T-Deck Pro from LilyGO's product photo, cropped
 # and scaled so that its screen is exactly 240x320, plus a sidecar text file with the screen and touch-key positions.
 #
 # The photo (images/LILYGO-T-DECK-MA_7.webp, 600x600) is LilyGO's and stays git-ignored; this only converts a local

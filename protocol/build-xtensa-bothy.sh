@@ -2,7 +2,7 @@
 # Build Bothy's Rust protocol core for the ESP32-S3 (roadmap step A3, owner decision D3).
 #
 # Output: prebuilt/bothy-xtensa-esp32s3/small/libratspeak_protocol.a + PROVENANCE.txt next to it.
-# Only the SMALL profile (node state in PSRAM) is built: it is the one the T-Deck Max uses (docs/05).
+# Only the SMALL profile (node state in PSRAM) is built: it is the one the T-Deck Pro uses (docs/05).
 # rsLXST is not a dependency (Cargo.toml), so the archive holds no LXST/Codec2 code; the script checks it.
 #
 # Derived from ratspeak's build-xtensa.sh: same compiler, profile, -Zbuild-std and path remapping, so the

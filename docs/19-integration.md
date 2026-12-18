@@ -1,4 +1,11 @@
-# Integration review for Bothy on H807
+# Integration review for Bothy on T-Deck Pro
+
+> [!NOTE]
+> **T-Deck Pro · A7682E.** The tester installed Bothy 4.10 on this model and
+> reports that everything tried worked except **BT Chat**. A fix is pending.
+> This field report predates the build target rename. Check the exact PCB revision
+> against the [hardware notes](01-hardware-tdeck-pro.md) before flashing.
+
 
 [Feature tour](18-feature-tour.md) · [Decision log](16-decision-log.md) · [Hardware plan](09-bringup-and-test-plan.md)
 
@@ -22,7 +29,7 @@ linked calendar tasks or journals unreadable. Keep matching data backups.
 
 ## Read the diff by subsystem
 
-1. Start with `src/boards/tdeckmax/app/FirmwareBackend.cpp`, the board workers and
+1. Start with `src/boards/tdeckpro/app/FirmwareBackend.cpp`, the board workers and
    `src/ui/Backend.h`. Check feature defaults, resource ownership and cancellation on lock.
 2. Follow `src/ui/Shell.cpp`, `Widgets.cpp` and `apps/` for navigation, alerts and application flows.
    Review the editable catalog in `src/ui/i18n/catalog.json`. Run

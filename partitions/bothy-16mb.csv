@@ -1,4 +1,4 @@
-# Bothy, T-Deck Max 16 MB flash (docs/10-roadmap.md A2).
+# Bothy, T-Deck Pro 16 MB flash (docs/10-roadmap.md A2).
 # Derived from ratspeak's standalone-16mb.csv without the coredump partition: a coredump can hold keys
 # from RAM (docs/13-security.md section 6). Two OTA slots for signed updates from SD (M5).
 # Name,     Type, SubType, Offset,    Size,      Flags

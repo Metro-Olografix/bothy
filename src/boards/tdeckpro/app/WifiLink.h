@@ -1,4 +1,4 @@
-// WifiLink — the Wi-Fi station on the T-Deck Max (D29). Firmware only (Arduino WiFi on ESP-IDF esp_netif).
+// WifiLink — the Wi-Fi station on the T-Deck Pro (D29). Firmware only (Arduino WiFi on ESP-IDF esp_netif).
 //
 // Bothy's saved networks (Settings > Interfaces > Wi-Fi, NVS "bothy_wifi") are tried in order; the driver's own
 // credential store is not used (WiFi.persistent(false)). The UI task drives everything: setAllowed() from the uplink

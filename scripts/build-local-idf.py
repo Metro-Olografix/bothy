@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build a reversible T-Deck Max test image using already-extracted pinned sources.
+"""Build a reversible T-Deck Pro test image using already-extracted pinned sources.
 No network, no device access, no eFuse provisioning. Linux/WSL.
 See --help and docs/19-integration.md.
 """
@@ -64,7 +64,7 @@ def main():
     s=p.read_text().replace("PRIV_REQUIRES framework-arduinoespressif32 ","PRIV_REQUIRES framework-arduinoespressif32 bothy_deps littlefs ")
     s+='''
 target_include_directories(${COMPONENT_LIB} PRIVATE "$ENV{IDF_PATH}/components/esp_netif/include" "$ENV{IDF_PATH}/components/esp_netif/private_include" "$ENV{IDF_PATH}/components/lwip/include/apps" "$ENV{IDF_PATH}/components/lwip/include")
-target_compile_definitions(${COMPONENT_LIB} PRIVATE ARDUINO_USB_CDC_ON_BOOT=1 ARDUINO_USB_MODE=1 BOARD_HAS_PSRAM BOTHY_TDECKMAX=1 BOTHY_AUDIO_DEVICE=1 STORAGE_DEFERRED_IO=1 DEVICE_SERVICE_TASK=1 RS_HANDHELD_FFI_LINKED=1 HANDHELD_RRC_UI_ENABLED=1 DISPLAY_WIDTH=240 DISPLAY_HEIGHT=320 LV_CONF_INCLUDE_SIMPLE=1)
+target_compile_definitions(${COMPONENT_LIB} PRIVATE ARDUINO_USB_CDC_ON_BOOT=1 ARDUINO_USB_MODE=1 BOARD_HAS_PSRAM BOTHY_TDECKPRO=1 BOTHY_AUDIO_DEVICE=1 STORAGE_DEFERRED_IO=1 DEVICE_SERVICE_TASK=1 RS_HANDHELD_FFI_LINKED=1 HANDHELD_RRC_UI_ENABLED=1 DISPLAY_WIDTH=240 DISPLAY_HEIGHT=320 LV_CONF_INCLUDE_SIMPLE=1)
 '''
     p.write_text(s)
     libs=components/"bothy_deps";libs.mkdir()
@@ -109,7 +109,7 @@ CONFIG_ARDUINO_SELECTIVE_LittleFS=y
     env["IDF_COMPONENT_MANAGER"]="0"
     build=out/"build"
     cmd=[str(cmake),"-S",str(out),"-B",str(build),"-G","Ninja",
-         "-DIDF_TARGET=esp32s3","-DBOTHY_TARGET=tdeckmax",f"-DEXTRA_COMPONENT_DIRS={out/'src'}",
+         "-DIDF_TARGET=esp32s3","-DBOTHY_TARGET=tdeckpro",f"-DEXTRA_COMPONENT_DIRS={out/'src'}",
          f"-DCMAKE_MAKE_PROGRAM={ninja}",f"-DPYTHON={args.python}","-DPYTHON_DEPS_CHECKED=1",
          "-DSDKCONFIG_DEFAULTS=config/sdkconfig.defaults;config/sdkconfig.defaults.release;config/local.defaults"]
     if args.ssh_archive:

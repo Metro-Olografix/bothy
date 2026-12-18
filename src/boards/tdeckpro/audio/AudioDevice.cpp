@@ -1,9 +1,9 @@
-// AudioDevice for the T-Deck Max: ES8311 codec over I2S (voice notes, D21/D24).
+// AudioDevice for the T-Deck Pro: ES8311 codec over I2S (voice notes, D21/D24).
 //
 // Same contract as ratspeak's src/core/voice/AudioDevice.cpp (Reticulum License): 16 kHz board PCM, PcmRate to and from
 // Codec2's 8 kHz, 20 ms chunks, one direction at a time ("no duplex assumption"). The ES8311 register contract is
 // ratspeak's T-Pager one (RATPAGER branch of that file: 16 kHz, MCLK = 256 x fs; only the active direction is
-// powered and unmuted), since the T-Pager uses the same codec. Differences on the Max:
+// powered and unmuted), since the T-Pager uses the same codec. Differences on the reference board:
 //   - I2S with ESP-IDF 5.5's channel driver (driver/i2s_std.h) instead of the legacy driver/i2s.h;
 //   - pins from BoardConfig.h (TDeckMaxBoard.h:86-90, data direction per LilyGO's examples, docs/09 Q7);
 //   - the speaker needs XL9555 P12 LOW (ES8311 route, the default) and P06 HIGH (amplifier): bothyAudioSpeaker().
@@ -97,7 +97,7 @@ void closeChannel() {
 bool openChannel(bool rx) {
     closeChannel();
     i2s_chan_config_t cc = I2S_CHANNEL_DEFAULT_CONFIG(I2S_NUM_0, I2S_ROLE_MASTER);
-    // RX: 16 x 240 frames = 240 ms of capture buffering. ratspeak's 8 x 160 (80 ms) overflowed on the Max
+    // RX: 16 x 240 frames = 240 ms of capture buffering. ratspeak's 8 x 160 (80 ms) overflowed on the reference board
     // (2026-12-08, "Recording buffer full"): the voice task shares core 0 with the mesh service and the modem task,
     // and LittleFS writes stall both caches for 44-86 ms. TX keeps ratspeak's ring (drain() depends on its size).
     cc.dma_desc_num = rx ? 16 : TxDescriptors;

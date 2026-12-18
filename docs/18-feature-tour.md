@@ -1,4 +1,11 @@
-# Bothy on the T-Deck Max
+# Bothy on the T-Deck Pro
+
+> [!NOTE]
+> **T-Deck Pro · A7682E.** The tester installed Bothy 4.10 on this model and
+> reports that everything tried worked except **BT Chat**. A fix is pending.
+> This field report predates the build target rename. Check the exact PCB revision
+> against the [hardware notes](01-hardware-tdeck-pro.md) before flashing.
+
 
 [Home](../README.md) · [Integration and test plan](19-integration.md) · [Abruzzo Off-Grid](https://olografix.org/progetti/abruzzo-off-grid/)
 
@@ -7,7 +14,7 @@ You can still exchange LXMF messages over LoRa without a SIM. This proposal puts
 conversations alongside nearby chat, cellular services and a set of offline tools.
 
 <p align="center">
-  <img src="../images/screens/bothy-tour.gif" width="396" alt="Bothy on T-Deck Max — animated tour of apps, settings and controls in Italian">
+  <img src="../images/screens/bothy-tour.gif" width="396" alt="Bothy on T-Deck Pro — animated tour of apps, settings and controls in Italian">
 </p>
 
 ![Simulator views of the launcher, app groups, controls, alarm and SSH](../images/screens/overview.png)
@@ -44,7 +51,7 @@ or brings up PIN entry. RST remains a hardware reset.
 | Messaging → LoRa → LXMF Direct | Send private messages, check delivery and use voice notes | A reachable Reticulum peer over radio or an IP link |
 | Messaging → LoRa → RRC Chat | Discover, enter or bookmark a hub and join rooms | A reachable RRC destination. Room membership affects privacy |
 | Messaging → LoRa → LXMF node | Announce your identity, inspect paths and propagation options | A configured node |
-| Messaging → BT Chat | Compare pairing codes, chat and exchange files up to 4 KiB from /bothy/bt-outbox | Two compatible Bothy devices with BLE |
+| Messaging → BT Chat | Known issue on the tested Pro. Chat and file exchange need a fix | Two compatible Bothy devices with BLE |
 | Messaging → ESP-NOW | Exchange short messages without Internet | Wi-Fi on the same channel and a shared random [room key](espnow-chat-v1.md) |
 
 The Reticulum over IP setting selects a TCP transport and uplink preference independently

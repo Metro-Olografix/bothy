@@ -1,4 +1,4 @@
-# Release builds (env tdeckmax_release). Reduced release hygiene without eFuses (D7, roadmap S5).
+# Release builds (env tdeckpro_release). Reduced release hygiene without eFuses (D7, roadmap S5).
 CONFIG_HEAP_POISONING_LIGHT=y
 CONFIG_FREERTOS_CHECK_STACKOVERFLOW_CANARY=y
 CONFIG_ESP_INT_WDT=y

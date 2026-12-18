@@ -1474,7 +1474,7 @@ private:
                                                                      (m.status.charging ? TR(" charging") : ""));
         info(body_, TR("Storage"), m.status.storage_ok ? TR("SD card") : TR("no SD card"));
         note(body_,
-             TR("Bothy: firmware for the LilyGO T-Deck Max. Reticulum and LXMF code is used under the Reticulum License."));
+             TR("Bothy: firmware for the LilyGO T-Deck Pro. Reticulum and LXMF code is used under the Reticulum License."));
     }
 
     lv_obj_t* fields_[5] = {};

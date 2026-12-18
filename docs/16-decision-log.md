@@ -77,7 +77,7 @@ These rows supersede parts of D5, D6, D9 and D11 above; the old rows are kept as
   License); ratspeak's 298 commits, release tags and the `upstream` remote were removed (owner's choice). The
   ratspeak-handheld repository stays readable in `references/` through `scripts/fetch-references.sh`.
 - 2026-12-08, D23: the M1 spike chose `src/core`'s runtime. Every mesh class was already vendored; only ratspeak's
-  `LvglApplication.cpp` glue was missing, rewritten as `src/boards/tdeckmax/app/Mesh.*` (~300 lines).
+  `LvglApplication.cpp` glue was missing, rewritten as `src/boards/tdeckpro/app/Mesh.*` (~300 lines).
 - 2026-12-08, D8: every packet received from the owner's network had the IFAC bit clear; IFAC stays off until the
   owner decides.
 - 2026-12-08: the owner, away from the PC, asked for unsigned commits (`git -c commit.gpgsign=false`) from `d6ad563`

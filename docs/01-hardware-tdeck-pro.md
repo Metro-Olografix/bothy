@@ -1,4 +1,10 @@
-# 01 — Hardware reference: LilyGO T-Deck Max (H807)
+# 01 — T-Deck Pro hardware review
+
+> The target is the [LILYGO T-Deck Pro with A7682E](https://wiki.lilygo.cc/products/t-deck-series/t-deck-pro/).
+> The original H807 reference below describes a distinct board. It is retained for comparison.
+> Verify the schematic for the exact PCB before using any pin assignments or applying power to peripherals.
+
+## Original engineering reference
 
 Primary sources: LilyGO repo `Xinyuan-LilyGO/T-Deck-MAX` @ `64a94511` (2026-11-19): `docs/pinmap.md`,
 `lib/TDeckMaxBoard/src/TDeckMaxBoard.h`, schematic `hardware/T-Deck Pro Max V0.1 25-09-11/*.pdf` (8 pages),
@@ -115,7 +121,7 @@ Meck's documented safe default for P07..P00: `TOUCH_RST=1, AMP=0, MOTOR_EN=0, LO
 Note: LilyGO replaced the discontinued CST328 with **CST3530** on T-Deck Pro v1.1 (repo issue #37, different init:
 CST328 uses `cst3xx_fuc`). The Max wiki says CST3530; pinmap/Meck say CST328. **Resolved 2026-12-08:** the owner's
 unit answers the cst66xx info read (chip type 0xCACA220E, 3 keys, 240 x 320) and not the cst3xx one; Bothy's driver
-is `src/boards/tdeckmax/hal/Touch` (cst66xx protocol only).
+is `src/boards/tdeckpro/hal/Touch` (cst66xx protocol only).
 LilyGO ships a `HynTouch` library and examples `touch_hyn_core`, `Elink_paper/touch`.
 
 ### Keyboard (TCA8418 matrix controller), I2C 0x34

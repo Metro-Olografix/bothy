@@ -21,7 +21,7 @@ LilyGO factory firmware `examples/factory/factory.ino`, Meck `examples/companion
   (`AT+CGMR` A011B15A7682M7, build B15V01_241119), read 2026-12-08.
 - Module VDD_EXT = 1.8 V, max 50 mA; it powers the RS0104 level shifter's modem side.
 
-## Hardware hookup on the T-Deck Max (summary; see `01`)
+## Hardware hookup on the T-Deck Pro (summary; see `01`)
 
 UART1: MCU TX GPIO10 → modem RXD, modem TXD → MCU RX GPIO11, 115200 8N1. RI → GPIO7, DTR ← GPIO8.
 **RI with the modem off (device, 2026-12-08):** after `AT+CPOF` and P00 LOW the RS0104 is unpowered on the modem

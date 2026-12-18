@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Convert a black-on-white image into an LVGL 8 1-bit image (LV_IMG_CF_INDEXED_1BIT) C source.
 
-Built for line art on the T-Deck Max e-paper (1-bit, see docs/04-display-input-audio.md):
+Built for line art on the T-Deck Pro e-paper (1-bit, see docs/04-display-input-audio.md):
 crop to the ink bounding box (or an explicit region), resize with Lanczos, then threshold.
 Plain thresholding keeps pen strokes crisp; dithering muddies line art at this size.
 

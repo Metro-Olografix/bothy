@@ -22,7 +22,7 @@ plan.** Read it with these corrections:
 - **D14, D15, D17:** no SIM PIN, automatic network mode and network time for the clock during testing; the
   matching rows in §9 come back with phase C.
 
-The owner's goal is "the highest security level achievable" on the T-Deck Max. This document says what that level
+The owner's goal is "the highest security level achievable" on the T-Deck Pro. This document says what that level
 actually is, what stands in the way in the planned code base, and in which order to build it.
 
 ## 1. The honest ceiling
@@ -144,7 +144,7 @@ platform 8.0.0 (Arduino 3.3.12 / IDF 5.5.5).
 
 **Recommendation:** build Bothy on `pioarduino` 55.03.x (Arduino 3.3.x on IDF 5.5) with
 `framework = arduino, espidf`, so the bootloader and sdkconfig are compiled from source, with separate
-`sdkconfig.defaults` per env (`tdeckmax` dev, `tdeckmax_release`). Arduino 4.0 is too fresh (days old, Bluetooth
+`sdkconfig.defaults` per env (`tdeckpro` dev, `tdeckpro_release`). Arduino 4.0 is too fresh (days old, Bluetooth
 refactor). *Unverified:* that pioarduino hybrid builds produce a working SB+FE bootloader for the S3, and that the
 ratspeak Arduino-2.x code and prebuilt Rust core port cleanly to Arduino 3.3 / IDF 5.5. **This is the first thing
 to prove (milestone S0, §12)**, because switching frameworks after M1–M3 costs far more than switching now.
@@ -245,7 +245,7 @@ microReticulum has the same caveat (ChaCha pool stirred from `esp_random()`, see
 | Ratchets | Always on, **never enforced**; ring of 64 keys rotating every 12 h (upstream: 512 every 30 min) → ~32-day exposure window | Enforce on Bothy's own LXMF destination after interop tests; shorter rotation |
 | Announces | Always include a display name (device-derived fallback); `stamp_cost` nil; periodic every 30 min | No-name option, manual announce, set an inbound stamp cost |
 | USB console | Always compiled, unauthenticated: set frequency/TX power, send LXMF as the device identity, remote UI that dumps visible labels as JSON (`src/core/diagnostics/DeviceDiagnostics.cpp:385-470`) | **Compile out of release builds** |
-| Wi-Fi/TCP/Auto | Always built, off only at runtime; GitHub release check contacts api.github.com | Remove at compile time for Bothy phase 1 (LoRa only). **Done 2026-11-25:** `HAS_WIFI false` on the T-Deck Max; the interface pump guards its TCP/Auto/Wi-Fi calls, and those drivers, `WiFiConnection`, `NetworkCoordinator` and the release check are not in the build (`src/CMakeLists.txt`). **2026-12-08 (D24):** the TCP client is back for the LTE hub (`HAS_TCP_CLIENT`); Wi-Fi and AutoInterface stay out (Wi-Fi remains an owner decision, §13 item 7); the GitHub release check stays out |
+| Wi-Fi/TCP/Auto | Always built, off only at runtime; GitHub release check contacts api.github.com | Remove at compile time for Bothy phase 1 (LoRa only). **Done 2026-11-25:** `HAS_WIFI false` on the T-Deck Pro; the interface pump guards its TCP/Auto/Wi-Fi calls, and those drivers, `WiFiConnection`, `NetworkCoordinator` and the release check are not in the build (`src/CMakeLists.txt`). **2026-12-08 (D24):** the TCP client is back for the LTE hub (`HAS_TCP_CLIENT`); Wi-Fi and AutoInterface stay out (Wi-Fi remains an owner decision, §13 item 7); the GitHub release check stays out |
 | Lock screen | None | Required (§10) |
 | Rust core | `#![forbid(unsafe_code)]`, no heap, fixed tables, announce airtime cap 2 %; FFI crate uses `unsafe` | Keep the bounded design; fuzz parsers on host (cargo-fuzz) |
 | Prebuilt `.a` | sha256 matches `PROVENANCE.txt` (self-consistency only); no signature; single author; nightly esp Rust | Rebuild from the pinned sources ourselves, record our hashes |
@@ -335,7 +335,7 @@ who/when) — idea for "Later", not a commitment.
 - **Signed updates only:** Secure Boot v2 release key kept offline (not on the development laptop); app-side
   signature check before `esp_ota_set_boot_partition()`; anti-rollback only for security fixes (16 bumps max).
 - **Dev vs release units:** development boards never get release eFuses (at most Secure Boot with a separate dev
-  key). Release keys on release units only. Rehearse the full burn sequence on a **spare T-Deck Max** first.
+  key). Release keys on release units only. Rehearse the full burn sequence on a **spare T-Deck Pro** first.
 - **Rebuild the Rust core** from the pinned rsReticulumLite/rsLXMFLite commits without LXST, compare with ratspeak's
   `PROVENANCE.txt`, publish Bothy's own hashes. Aim for reproducible firmware builds (pinned toolchain, pinned
   libraries, `SOURCE_DATE_EPOCH`).
@@ -353,7 +353,7 @@ release hygiene by D7; S7 deferred with LTE data and apps by D1, LTE data back i
 
 | Step | When | Scope |
 |---|---|---|
-| **S0 Toolchain decision** | **Before M0 code** | Prove `pioarduino` 55.03.x with `framework = arduino, espidf` builds a blink + SB/FE-capable bootloader for the Max; check that ratspeak code and the Rust core link on Arduino 3.3/IDF 5.5. Owner decides (§13). |
+| **S0 Toolchain decision** | **Before M0 code** | Prove `pioarduino` 55.03.x with `framework = arduino, espidf` builds a blink + SB/FE-capable bootloader for the reference board; check that ratspeak code and the Rust core link on Arduino 3.3/IDF 5.5. Owner decides (§13). |
 | S1 Entropy + no plaintext keys | M1 | `bootloader_random_enable` window for all key generation; identity never written in plaintext; own NVS namespaces; coredump off. |
 | S2 Storage encryption + lock | M2 | KEK hierarchy (§6), encrypted SD/LittleFS stores, lock screen, e-paper hygiene, duress PIN. |
 | S3 Hardened telephony | M3 | PDU-mode parser with fuzz tests, SIM PIN, SIM-change alarm, least-functionality modem config, modem kill switch. |
@@ -416,7 +416,7 @@ The scope in `14` and `15` adds an IP link and a gateway. Security rules that fo
 ## Unverified (add to `09` open questions where testable)
 
 - P6 reachability from outside the case and whether it is the QWIIC slot; the call-mic power path on the real board.
-- ~~T-Deck Max ESP32-S3 chip revision and date code, and whether any eFuse is pre-burned by LilyGO.~~ Verified
+- ~~T-Deck Pro ESP32-S3 chip revision and date code, and whether any eFuse is pre-burned by LilyGO.~~ Verified
   2026-12-08: rev v0.2, no security eFuse burned, no key purpose set (`09` Q12).
 - pioarduino hybrid build producing a working SB+FE bootloader (moot with D7). ~~ratspeak + Rust core on Arduino 3.3 /
   IDF 5.5~~: verified on the device 2026-12-08 (M1).

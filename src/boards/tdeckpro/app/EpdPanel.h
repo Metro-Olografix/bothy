@@ -1,4 +1,4 @@
-// EpdPanel — the e-paper side of the LVGL flush on the T-Deck Max.
+// EpdPanel — the e-paper side of the LVGL flush on the T-Deck Pro.
 //
 // The refresh policy (src/epd) decides; GxEPD2 1.5.5 (GxEPD2_310_GDEQ031T10, as in LilyGO's examples) draws. Full
 // refresh = display(false), partial = displayWindow() on the policy's area; each refresh logs its measured time with

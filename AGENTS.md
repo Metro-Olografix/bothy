@@ -1,11 +1,18 @@
 # AGENTS.md — Bothy firmware
 
+> [!NOTE]
+> **T-Deck Pro · A7682E.** The tester installed Bothy 4.10 on this model and
+> reports that everything tried worked except **BT Chat**. A fix is pending.
+> This field report predates the build target rename. Check the exact PCB revision
+> against the [hardware notes](docs/01-hardware-tdeck-pro.md) before flashing.
+
+
 > Pending maintainers’ decision: the UX/service proposal in `docs/19-integration.md` deliberately
 > changes D24/D39 cellular/emergency feature flags, the fresh-install power policy, ratchet
 > default and lock policy. Historical decisions below describe the upstream baseline; the proposal is
 > not yet accepted. RF defaults, source-only distribution and hardware safeguards remain in force.
 
-You are working on **Bothy**, a custom firmware for the **LilyGO T-Deck Max (H807)**: ESP32-S3 handheld with 3.1"
+You are working on **Bothy**, a custom firmware for the **LilyGO T-Deck Pro**: ESP32-S3 handheld with 3.1"
 e-paper touch display, QWERTY keyboard, SX1262 LoRa, SIMCom A7682E LTE Cat-1 modem, GNSS, ES8311 audio, haptics.
 It was born in Metro Olografix's **Abruzzo Off-Grid** project (Reticulum and LoRa experiments, `docs/00`); keep that
 credit visible in the README and the brand assets.
@@ -29,7 +36,7 @@ for the area you are touching. Upstream code and datasheets are fetched with `sc
 
 ## Ground rules
 
-- **Never type a pin, I2C address, TCXO voltage or AT command from memory.** Take it from `docs/01-hardware-tdeck-max.md`
+- **Never type a pin, I2C address, TCXO voltage or AT command from memory.** Take it from `docs/01-hardware-tdeck-pro.md`
   / `docs/02-modem-a7682e.md`, and when in doubt from `references/T-Deck-MAX/lib/TDeckMaxBoard/src/TDeckMaxBoard.h`,
   the schematic PDF, or the SIMCom AT manual text in `references/_txt/`. Cite the source in a code comment.
 - Facts marked *inferred*, *estimate* or listed in `docs/09-bringup-and-test-plan.md` → "Open questions" are **not**
@@ -106,7 +113,7 @@ for the area you are touching. Upstream code and datasheets are fetched with `sc
   the Reticulum License with ratspeak's `NOTICE`. ratspeak's UI, other boards, launcher and vendor tree are gone;
   ratspeak-handheld is readable in `references/`. The Rust core is **rebuilt from source without rsLXST** (D3). Voice
   notes are back with upstream Codec2 (LGPL, D21) and run on the device; LXST calls are on hold (D22). The M1 spike
-  (2026-12-08) chose `src/core`'s runtime: `src/boards/tdeckmax/app/Mesh.*` is the glue ratspeak kept in
+  (2026-12-08) chose `src/core`'s runtime: `src/boards/tdeckpro/app/Mesh.*` is the glue ratspeak kept in
   `LvglApplication.cpp`.
 - Toolchain (D2): **pioarduino 55.03.x, `framework = arduino, espidf`** (Arduino 3.3 / ESP-IDF 5.5), not ratspeak's
   espressif32@6.7.0. Proven by roadmap step A2 before other firmware code.
@@ -135,13 +142,13 @@ for the area you are touching. Upstream code and datasheets are fetched with `sc
 
 ## Build and flash
 
-- PlatformIO. Envs `tdeckmax` (dev, default) and `tdeckmax_release` in `[tdeckmax_base]` of `platformio.ini`, plus the
+- PlatformIO. Envs `tdeckpro` (dev, default) and `tdeckpro_release` in `[tdeckpro_base]` of `platformio.ini`, plus the
   bring-up envs. Nothing else is built.
 - The Bothy envs are `framework = arduino, espidf`, so **`build_src_filter` is ignored**: `src/CMakeLists.txt` picks the
   sources from `BOTHY_TARGET` (passed in `board_build.cmake_extra_args`). sdkconfig changes go in
   `config/sdkconfig.defaults` (+ `.dev` / `.release`); `sdkconfig.<env>` is generated and git-ignored. Arduino's managed
   components are trimmed with `custom_component_remove`; `dependencies.lock` is committed.
-- Env name `tdeckmax`. Typical: `pio run -e tdeckmax`, `pio run -e tdeckmax -t upload`, `pio device monitor -b 115200`.
+- Env name `tdeckpro`. Typical: `pio run -e tdeckpro`, `pio run -e tdeckpro -t upload`, `pio device monitor -b 115200`.
 - If upload fails: download mode = hold BOOT, tap RST (back of the device), release BOOT.
 - Capture a bring-up run: `~/.platformio/penv/bin/python scripts/capture-serial.py [--seconds N] [--send TEXT@SEC]`
   (resets, follows the USB port across resets, opens with DTR high: without DTR the S3 ignores host input).
@@ -153,14 +160,14 @@ for the area you are touching. Upstream code and datasheets are fetched with `sc
   `system`; the crate's `rust-toolchain.toml` asks for 1.87.0, which is not installed).
 - Bring-up test envs (A5): `test_boot`, `test_i2c_scan`, `test_xl9555`, `test_kbd`, `test_epd`, `test_touch`, `test_sd`,
   `test_lora`, `test_modem`, sources in `src/bringup/<env>/`; expected output per env in `docs/09` "Bring-up envs".
-  The XL9555 driver is shared with the firmware (`src/boards/tdeckmax/hal/Xl9555.*`).
+  The XL9555 driver is shared with the firmware (`src/boards/tdeckpro/hal/Xl9555.*`).
 - Host checks without hardware: `scripts/check-all.sh` (`--quick` skips interop and the bring-up builds). It runs the
   protocol tests (`cargo +system test`), `tests/entropy`, `tests/host` (telephony core, ASan/UBSan with clang), the
   simulator, the firmware envs, `tools/interop/run.sh` (Python RNS/LXMF) and the bring-up envs. Fuzzers:
   `cmake -S tests/host -B tests/host/build-fuzz -DCMAKE_CXX_COMPILER=clang++ -DBOTHY_FUZZ=ON` then
   `tests/host/build-fuzz/fuzz_<pdu|at|cbm|modem> -max_total_time=1800 <corpus copy>` (never fuzz the committed corpus
   directory in place).
-- Firmware app modules (`src/boards/tdeckmax/app/`): `Mesh` (src/core runtime: LoRa, identity, LXMF, service task;
+- Firmware app modules (`src/boards/tdeckpro/app/`): `Mesh` (src/core runtime: LoRa, identity, LXMF, service task;
   TCP hub over the active uplink), `Telephony` (modem task: UART1/RI/DTR, CMUX, data DLCI dial), `DataLink` (PPP into
   lwIP), `WifiLink` (Wi-Fi station, D29: saved networks, scan; uplink chosen by `src/net/LinkPolicy.h`),
   `RrcBridge` (D31: the core's RRC session onto `model::Rrc`, shown by the Rooms app `src/ui/apps/Rrc.cpp`; owns the history window while a room is open; never connects at boot (D32), room lines notify while a session is open; hubs heard from announces are kept in flash across reboots, D40; 100 stored lines a room and "Clear history" in the room's menu, D41: each line is a file in flash, `src/core/storage/RrcTransactions.inc`),
@@ -180,10 +187,10 @@ for the area you are touching. Upstream code and datasheets are fetched with `sc
   Display, About. Hub, IFAC and policy live in `app/Mesh` `NetSettings` (NVS `bothy_lte`, `bothy_net`); IFAC runs
   in the LoRa/TCP drivers through `src/core/transport/Ifac.h`.
 - Module map: `src/modem/` telephony core (portable C++, A6; `ModemCmux` 27.010 decoder for D24), `src/entropy/` key material (A7), `src/net/` LTE data policy (D25) and Wi-Fi/LTE uplink policy (D29), header-only, host-tested, `src/ui/` + `src/epd/`
-  UI and refresh policy, `src/boards/tdeckmax/` board config, HAL, firmware backend and `compat/NoVoice.cpp` (inert
+  UI and refresh policy, `src/boards/tdeckpro/` board config, HAL, firmware backend and `compat/NoVoice.cpp` (inert
   live-call stubs, D22), `src/audio/` Codec2 700C adapter for voice notes (library built from `third_party/codec2`
   via `src/audio/codec2.cmake`, D21), `src/core/` ratspeak's runtime (Wi-Fi/TCP and its UI glue removed, D23;
-  `voice/` builds the voice-note pipeline, with the Max's own `boards/tdeckmax/audio/AudioDevice.cpp`: the ES8311
+  `voice/` builds the voice-note pipeline, with the reference board's own `boards/tdeckpro/audio/AudioDevice.cpp`: the ES8311
   driver, `BOTHY_AUDIO_DEVICE=1`).
 - **UI without hardware**: desktop simulator in `sim/` (SDL2 + LVGL 8.3.11, emulated 1-bit e-paper with refresh
   timing). `cmake -S sim -B sim/build && cmake --build sim/build -j && ./sim/build/bothy_sim`. UI code in `src/ui/` and the

@@ -19,7 +19,7 @@
 
 /*-------- Memory --------*/
 #if defined(ARDUINO)
-/* T-Deck Max: LVGL heap in PSRAM (8 MB QSPI), keeping internal RAM for task stacks and the protocol core.
+/* T-Deck Pro: LVGL heap in PSRAM (8 MB QSPI), keeping internal RAM for task stacks and the protocol core.
  * ratspeak's LvMemory.cpp adds a budget on top; TODO(M2): add one once real screen loads are measured. */
 #define LV_MEM_CUSTOM 1
 #define LV_MEM_CUSTOM_INCLUDE <esp_heap_caps.h>

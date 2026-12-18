@@ -1,4 +1,4 @@
-// Telephony — the modem task on the T-Deck Max (roadmap M3, AGENTS.md "telephony module").
+// Telephony — the modem task on the T-Deck Pro (roadmap M3, AGENTS.md "telephony module").
 //
 // One FreeRTOS task owns UART1 (Serial1, GPIO10/11), RI (GPIO7) and DTR (GPIO8) and drives the portable core
 // bothy::modem::Modem (src/modem, A6). The UI talks to it only through the calls below (from the UI task): requests

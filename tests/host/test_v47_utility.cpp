@@ -3,7 +3,7 @@
 #include "ui/IcyReader.h"
 #include "ui/CalendarTasks.h"
 #include "ui/DataUsage.h"
-#include "boards/tdeckmax/app/BluetoothStartup.h"
+#include "boards/tdeckpro/app/BluetoothStartup.h"
 #include <cstdlib>
 #include <cstdio>
 #include <cstring>

@@ -26,10 +26,10 @@ void beginI2c();
 // Returns the number of devices found.
 int i2cScan(const char* label);
 
-// Name of the T-Deck Max device expected at an I2C address, or nullptr.
+// Name of the T-Deck Pro device expected at an I2C address, or nullptr.
 const char* i2cName(uint8_t addr);
 
-// The XL9555 driver is the firmware's own (src/boards/tdeckmax/hal/Xl9555.*), so bring-up tests exercise the same code.
+// The XL9555 driver is the firmware's own (src/boards/tdeckpro/hal/Xl9555.*), so bring-up tests exercise the same code.
 using bothy::hal::Xl9555;
 using bothy::hal::expanderSafeDefaults;
 

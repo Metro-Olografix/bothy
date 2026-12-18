@@ -1,7 +1,7 @@
 #include "ui/assets/assets.h"
 #include "ui/I18n.h"
 #include <Preferences.h>
-// Bothy on the T-Deck Max.
+// Bothy on the T-Deck Pro.
 //
 // Boot order (AGENTS.md: the XL9555 comes before LoRa, touch, keyboard and modem):
 //   1. entropy seeded inside a bootloader_random_enable() window (docs/13 §7)

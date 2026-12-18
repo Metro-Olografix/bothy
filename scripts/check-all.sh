@@ -22,8 +22,8 @@ if [ -f tests/host/CMakeLists.txt ]; then
 step modem-tests     bash -c 'cmake -S tests/host -B tests/host/build >/dev/null && cmake --build tests/host/build -j && ctest --test-dir tests/host/build --output-on-failure'
 fi
 step simulator       bash -c 'cmake -S sim -B sim/build >/dev/null && cmake --build sim/build -j && ctest --test-dir sim/build --output-on-failure && ./sim/build/bothy_sim --headless --instant --run-ms 8000 --snap-dir .pio/check-snaps'
-step firmware        pio run -e tdeckmax
-step firmware-release pio run -e tdeckmax_release
+step firmware        pio run -e tdeckpro
+step firmware-release pio run -e tdeckpro_release
 if [ $quick = 0 ]; then
     step interop     tools/interop/run.sh
     for e in test_boot test_i2c_scan test_xl9555 test_kbd test_epd test_touch test_sd test_lora test_modem; do

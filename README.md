@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="images/brand/banner.png" alt="bothyOS: Reticulum on the T-Deck Max" width="800">
+  <img src="images/brand/banner.png" alt="bothyOS: Reticulum on the T-Deck Pro" width="800">
 </p>
 
 <p align="center">
@@ -7,7 +7,14 @@
   communications project of <a href="https://olografix.org/">Metro Olografix</a>.
 </p>
 
-Bothy is a firmware for the [LilyGO T-Deck Max](https://lilygo.cc/) (H807), an ESP32-S3 handheld with a 3.1"
+
+> [!NOTE]
+> **T-Deck Pro · A7682E.** The tester installed Bothy 4.10 on this model and
+> reports that everything tried worked except **BT Chat**. A fix is pending.
+> This field report predates the build target rename. Check the exact PCB revision
+> against the [hardware notes](docs/01-hardware-tdeck-pro.md) before flashing.
+
+Bothy is a firmware for the [LilyGO T-Deck Pro](https://wiki.lilygo.cc/products/t-deck-series/t-deck-pro/), an ESP32-S3 handheld with a 3.1"
 e-paper touch screen, a QWERTY keyboard, an SX1262 LoRa radio, a SIMCom A7682E LTE modem and GNSS. It turns the
 device into a [Reticulum](https://reticulum.network/) node that you can carry around and use instead of a phone.
 Messages travel as LXMF over the LoRa mesh, and over the internet through LTE or Wi-Fi when a hub is in reach. Voice
@@ -21,13 +28,13 @@ Open Messaging for LXMF and RRC, record a local note, read a document from micro
 or set a daily alarm. This proposal also brings cellular calls and SMS back to the launcher.
 
 <p align="center">
-  <img src="images/screens/bothy-tour.gif" width="396" alt="Bothy on T-Deck Max — animated tour of apps, settings and controls in Italian">
+  <img src="images/screens/bothy-tour.gif" width="396" alt="Bothy on T-Deck Pro — animated tour of apps, settings and controls in Italian">
 </p>
 
 [![Bothy simulator showing Home, Utilities, Media, Tools, quick controls, inversion, alarms and SSH](images/screens/overview.png)](docs/18-feature-tour.md)
 
 > [!WARNING]
-> This is a source proposal for the T-Deck Max. The screenshots are from the simulator.
+> This is a source proposal for the T-Deck Pro. The screenshots are from the simulator.
 > Hardware acceptance is pending. Keep a working phone available for emergencies.
 
 ## Contents
@@ -57,7 +64,7 @@ same network through a TCP hub. To join the network or help with a node, see the
 
 These photos show the upstream interface before this proposal.
 
-Photos from development on the T-Deck Max, December 2026. The screens above come from the simulator; these are
+Photos from development on the original reference board, December 2026. The screens above come from the simulator; these are
 the panel itself.
 
 <table>
@@ -148,8 +155,8 @@ You need [PlatformIO](https://platformio.org/). The firmware builds on pioarduin
 scripts/fetch-codec2.sh                # Codec2 sources, pinned, into third_party/ (voice notes)
 scripts/fetch-ssh2.sh                  # libssh2 1.11.1 sources, pinned, into third_party/
 scripts/fetch-bhi260ap.sh              # pinned Bosch RAM image for motion features
-pio run -e tdeckmax                    # build
-pio run -e tdeckmax -t upload          # flash over USB
+pio run -e tdeckpro                    # build
+# Only after hardware verification: pio run -e tdeckpro -t upload
 pio device monitor -b 115200           # serial console: diagnostic commands depend on build flags
 ```
 
@@ -172,7 +179,7 @@ under ASan/UBSan, the simulator, the firmware builds and an interop run against 
 | Path | What is there |
 |---|---|
 | `src/ui/`, `src/epd/` | The UI and the e-paper refresh policy. Plain LVGL and standard C++, shared by the firmware and the simulator |
-| `src/boards/tdeckmax/` | Board configuration, HAL, and the app modules: mesh, modem, PPP data link, Wi-Fi, RRC bridge |
+| `src/boards/tdeckpro/` | Board configuration, HAL, and the app modules: mesh, modem, PPP data link, Wi-Fi, RRC bridge |
 | `src/modem/` | The modem core: AT parsing, SMS PDUs, cell broadcast, a 27.010 CMUX decoder. Portable C++, host-tested and fuzzed |
 | `src/net/` | LTE on-demand and uplink policies. Header-only, host-tested |
 | `src/core/`, `protocol/` | The Reticulum runtime and the C ABI around the Rust core, from ratspeak-handheld |
@@ -184,7 +191,7 @@ under ASan/UBSan, the simulator, the firmware builds and an interop run against 
 ## Documentation
 
 Start with [`docs/00-project-brief.md`](docs/00-project-brief.md). Every design decision is recorded with its reasons in [`docs/16-decision-log.md`](docs/16-decision-log.md). Each hardware
-subsystem has its own document: [the board](docs/01-hardware-tdeck-max.md), [the modem](docs/02-modem-a7682e.md),
+subsystem has its own document: [the board](docs/01-hardware-tdeck-pro.md), [the modem](docs/02-modem-a7682e.md),
 [power](docs/03-power-and-sleep.md), [display and audio](docs/04-display-input-audio.md) and
 [LTE data](docs/14-lte-data.md). The threat model and the planned encryption are in
 [`docs/13-security.md`](docs/13-security.md). Logo, palette and the rules for using them are in

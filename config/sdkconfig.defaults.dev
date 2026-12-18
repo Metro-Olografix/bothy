@@ -1,4 +1,4 @@
-# Development builds (env tdeckmax).
+# Development builds (env tdeckpro).
 CONFIG_HEAP_POISONING_LIGHT=y
 CONFIG_LOG_DEFAULT_LEVEL_INFO=y
 

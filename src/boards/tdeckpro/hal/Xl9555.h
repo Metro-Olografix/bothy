@@ -1,4 +1,4 @@
-// XL9555 IO expander on the T-Deck Max (I2C 0x20). It gates the modem rail, LoRa, GPS, IMU, haptics, the speaker
+// XL9555 IO expander on the T-Deck Pro (I2C 0x20). It gates the modem rail, LoRa, GPS, IMU, haptics, the speaker
 // amplifier, touch/keyboard resets and the audio route (docs/01). Initialise it before any of those (AGENTS.md).
 //
 // Raw registers per the datasheet (references/_txt/XL9535_C561273.txt §9.2): 0x00/0x01 input, 0x02/0x03 output,

@@ -10,10 +10,10 @@ void setup() {
     banner("test_i2c_scan");
     beginI2c();
     const int n = i2cScan("power-up state, no writes");
-    // Q1: a Max shows 0x20 (XL9555) and 0x5A (DRV2605) when its rail is up; the charger is 0x6A or 0x6B.
+    // Q1: the reference board shows 0x20 (XL9555) and 0x5A (DRV2605) when its rail is up; the charger is 0x6A or 0x6B.
     Wire.beginTransmission(XL9555_ADDR);
     const bool xl = Wire.endTransmission() == 0;
-    Serial.printf("[i2c] XL9555 present: %s -> %s\n", xl ? "yes" : "no", xl ? "T-Deck Max (or Pro Max)" : "not a Max?");
+    Serial.printf("[i2c] XL9555 present: %s -> %s\n", xl ? "yes" : "no", xl ? "XL9555 detected, verify board revision" : "verify expander and board revision");
     Serial.printf("[test] test_i2c_scan: done, %d device(s)\n", n);
 }
 

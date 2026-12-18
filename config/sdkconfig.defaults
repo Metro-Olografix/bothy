@@ -1,10 +1,10 @@
-# Bothy ESP-IDF defaults shared by every T-Deck Max env (platformio.ini [tdeckmax_base]).
+# Bothy ESP-IDF defaults shared by every T-Deck Pro env (platformio.ini [tdeckpro_base]).
 # Layered with sdkconfig.defaults.dev or sdkconfig.defaults.release (ESP-IDF SDKCONFIG_DEFAULTS list).
 #
 # Never enable CONFIG_SECURE_BOOT*, CONFIG_SECURE_FLASH_ENC* or anything that burns eFuses
 # (owner decision D7, docs/16-decision-log.md).
 
-# Flash and PSRAM: 16 MB QIO 80 MHz flash, 8 MB QSPI PSRAM (docs/01-hardware-tdeck-max.md "SoC";
+# Flash and PSRAM: 16 MB QIO 80 MHz flash, 8 MB QSPI PSRAM (docs/01-hardware-tdeck-pro.md "SoC";
 # LilyGO boards/T-Deck-Pro.json memory_type qio_qspi). OPI is impossible: GPIO33-37 are used by peripherals.
 CONFIG_ESPTOOLPY_FLASHMODE_QIO=y
 CONFIG_ESPTOOLPY_FLASHFREQ_80M=y
@@ -71,7 +71,7 @@ CONFIG_BT_CTRL_BLE_MAX_ACT=3
 CONFIG_SPIRAM_ALLOW_BSS_SEG_EXTERNAL_MEMORY=y
 
 # D24 LTE data: PPP over the CMUX data channel into lwIP (app/DataLink). These were only in the generated
-# sdkconfig.tdeckmax until 2026-12-09; a fresh one did not build DataLink.cpp without them.
+# sdkconfig.tdeckpro until 2026-12-09; a fresh one did not build DataLink.cpp without them.
 CONFIG_LWIP_PPP_SUPPORT=y
 CONFIG_LWIP_PPP_ENABLE_IPV4=y
 CONFIG_LWIP_PPP_ENABLE_IPV6=y

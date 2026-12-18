@@ -2,7 +2,7 @@
 //
 // The core is plain C++17: no Arduino, no ESP-IDF, no LVGL. The firmware implements these interfaces on top of
 // UART1 (GPIO10/11), DTR (GPIO8), RI (GPIO7) and the XL9555 expander; the host tests implement them with fakes.
-// Pins and expander bits live in the firmware (docs/01-hardware-tdeck-max.md), never here.
+// Pins and expander bits live in the firmware (docs/01-hardware-tdeck-pro.md), never here.
 //
 // Threading: every call into Modem (onBytes, onRingIndicator, tick, the UI requests) must come from ONE task, the
 // modem task that owns UART1, RI and DTR (AGENTS.md "telephony module"). The interfaces below are called back
@@ -37,13 +37,13 @@ public:
     virtual uint32_t nowMs() = 0;
 };
 
-// Board power and audio routing (XL9555 on the T-Deck Max, docs/01 and docs/02).
+// Board power and audio routing (XL9555 on the T-Deck Pro, docs/01 and docs/02).
 class ModemBoard {
 public:
     virtual ~ModemBoard() = default;
-    virtual void setPowerRail(bool on) = 0;     // modem rail (XL9555 P00 on the Max)
-    virtual void setPowerKey(bool pressed) = 0; // PWRKEY transistor (XL9555 P10 on the Max), pressed = HIGH
-    // Call audio path on/off: on the Max P12 HIGH (speaker switch to modem) + P06 HIGH (amplifier); off restores
+    virtual void setPowerRail(bool on) = 0;     // modem rail (XL9555 P00 on the reference board)
+    virtual void setPowerKey(bool pressed) = 0; // PWRKEY transistor (XL9555 P10 on the reference board), pressed = HIGH
+    // Call audio path on/off: on the reference board P12 HIGH (speaker switch to modem) + P06 HIGH (amplifier); off restores
     // what was there before. The core only says when.
     virtual void setCallAudio(bool on) = 0;
 };

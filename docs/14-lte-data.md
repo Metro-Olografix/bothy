@@ -19,7 +19,7 @@ Items marked *inferred*, *estimate* or *unverified* are not facts yet (see AGENT
   copied to every AT port). Bothy's own decoder `src/modem/ModemCmux.*` (host tests, fuzz target `fuzz_cmux`),
   not `esp_modem`: the modem task already owns the UART and the AT state machine.
 - **PPP runs on the device** (2026-12-08 evening, owner's TIM SIM): `ATD*99#` on DLCI 2 → `CONNECT` → `esp_netif`
-  PPP (`src/boards/tdeckmax/app/DataLink.*`) → IPv4 assigned; `lte down` ends it cleanly. At first no APN was
+  PPP (`src/boards/tdeckpro/app/DataLink.*`) → IPv4 assigned; `lte down` ends it cleanly. At first no APN was
   written: the LTE attach's default bearer is context 1 with the APN the network gave
   (`AT+CGDCONT?` → `1,"IP","lte.tim.it.mnc001.mcc222.gprs",...`). **Later the same day that bearer turned out to
   carry no DNS, no gateway and no IP traffic**, so context 1 was set to `ibox.tim.it` (D28, below). `AT+CGDCONT` is

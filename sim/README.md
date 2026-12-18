@@ -1,7 +1,7 @@
 # Bothy desktop simulator
 
 Runs the real Bothy UI code (`src/ui/`) on LVGL 8.3.11 inside an SDL2 window, with an emulated
-240×320 1-bit e-paper panel. Use it to design screens before (or without) the T-Deck Max on the desk.
+240×320 1-bit e-paper panel. Use it to design screens before (or without) the T-Deck Pro on the desk.
 
 ![Simulator tour](../images/bothy-sim-demo.gif)
 
@@ -53,7 +53,7 @@ Offline: after `scripts/fetch-references.sh`, add
 | Option | Effect |
 |---|---|
 | `--scale N` | window scale (default 2) |
-| `--device [BMP]` | draw the panel inside the T-Deck Max product photo and make its three touch keys clickable (default scale 1). Build the frame once with `sim/make-device-frame.sh` (needs ImageMagick; the photo stays a local, git-ignored file) |
+| `--device [BMP]` | draw the panel inside the T-Deck Pro product photo and make its three touch keys clickable (default scale 1). Build the frame once with `sim/make-device-frame.sh` (needs ImageMagick; the photo stays a local, git-ignored file) |
 | `--shot MS:FILE` | save the whole window, frame included, as BMP at MS ms; repeatable. Without a display: `SDL_VIDEODRIVER=offscreen` |
 | `--instant` | refreshes take 0 ms: handy for pure layout work |
 | `--fail STAGE[=text]` | make a boot stage fail (`io`, `storage`, `input`, `lora`, `reticulum`, `modem`); the shell then starts with that part missing |

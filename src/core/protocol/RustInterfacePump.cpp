@@ -3,7 +3,7 @@
 #include "protocol/RustInterfacePump.h"
 #include "transport/LoRaInterface.h"
 #include "config/BoardConfig.h"
-// Bothy: a board with HAS_WIFI false (T-Deck Max, docs/13-security.md section 8) builds no Auto/Wi-Fi interface.
+// Bothy: a board with HAS_WIFI false (T-Deck Pro, docs/13-security.md section 8) builds no Auto/Wi-Fi interface.
 // HAS_TCP_CLIENT keeps the TCP client for the LTE data link (D24): it runs over lwIP sockets on the PPP netif.
 #ifndef HAS_WIFI
 #define HAS_WIFI true

@@ -1,15 +1,16 @@
+// Pro target under review. Values below are inherited from H807. Check the PCB before flashing.
 #pragma once
 
 // =============================================================================
-// Bothy — LilyGO T-Deck Max (H807) board configuration (roadmap step A4)
+// Bothy — LilyGO T-Deck Pro board configuration (roadmap step A4)
 //
 // Pins and addresses come from LilyGO `lib/TDeckMaxBoard/src/TDeckMaxBoard.h` @ 64a94511 (cited as
-// TDeckMaxBoard.h:<line>) and docs/01-hardware-tdeck-max.md. Never type a value from memory (AGENTS.md).
+// TDeckMaxBoard.h:<line>) and docs/01-hardware-tdeck-pro.md. Never type a value from memory (AGENTS.md).
 // This file follows ratspeak's BoardConfig.h contract: src/core reads the macros below.
 // =============================================================================
 
 // --- Board identity ---
-#define BOARD_COMPONENT_ID       "tdeckmax"
+#define BOARD_COMPONENT_ID       "tdeckpro"
 #define BOARD_BOOT_NAMESPACE     "bothy_boot"
 #define DEVICE_NAME              "Bothy"
 #define DEVICE_AP_PREFIX         "bothy"   // Wi-Fi is not built (D1); kept because src/core references it
@@ -25,7 +26,7 @@
 #define HAS_DISPLAY       true    // GDEQ031T10 e-paper
 #define HAS_KEYBOARD      true    // TCA8418
 #define HAS_TOUCH         true    // CST328 or CST3530, detected at runtime (docs/01)
-#define HAS_TRACKBALL     false   // the Max has no trackball (docs/04)
+#define HAS_TRACKBALL     false   // the reference board has no trackball (docs/04)
 #define HAS_SCROLLWHEEL   false
 #define HAS_LORA          true
 #define HAS_WIFI          false   // no Wi-Fi interfaces (docs/13-security.md section 8)

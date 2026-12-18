@@ -8,7 +8,7 @@ constexpr size_t RrcPath = 192;
 constexpr size_t RrcQuota = WriteQueue::CompactProfile ? 256 * 1024 : 1024 * 1024;
 // BOTHY (D41, 2026-12-10): 100 records a room on every profile (ratspeak keeps 300 on the large one). Each record
 // is a file in one LittleFS directory, where finding a name reads the directory from its start: with 300 files a
-// stored line cost about 20 s of the storage worker on the T-Deck Max and a room took over a minute to show.
+// stored line cost about 20 s of the storage worker on the T-Deck Pro and a room took over a minute to show.
 constexpr size_t RrcHistoryLimit = 100;
 static_assert(rrc::Maximum <= 512, "MessageTransactions::SmallFile holds one RRC record");
 

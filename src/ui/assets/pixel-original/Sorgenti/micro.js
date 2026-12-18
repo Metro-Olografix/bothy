@@ -1,5 +1,5 @@
 'use strict';
-// Pixel masters for the H807. Coordinates live in the glyph, never the screen.
+// Pixel masters for the T-Deck Pro. Coordinates live in the glyph, never the screen.
 // Bit 1 is ink. The 16px and 32px masks are independent optical sizes.
 const status = {}, quick = {}, bonus = {};
 const blank = (n=16) => Array.from({length:n}, () => Array(n).fill(0));

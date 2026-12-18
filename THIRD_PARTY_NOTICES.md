@@ -33,7 +33,7 @@ LXST are on hold (D22).
 | Adafruit TCA8418, GFX, BusIO | BSD / MIT | keyboard; GFX is a GxEPD2 dependency |
 | ArduinoJson 7.4.3 | MIT | |
 | joltwallet/littlefs | MIT | ESP-IDF component |
-| Bosch Sensortec BHI2xy SensorAPI | BSD-3-Clause | Pinned commit 177681d120ac42760c9f19505697ccd5c7103e87; license in src/boards/tdeckmax/hal/bosch/LICENSE. RAM firmware fetched separately using scripts/fetch-bhi260ap.sh. |
+| Bosch Sensortec BHI2xy SensorAPI | BSD-3-Clause | Pinned commit 177681d120ac42760c9f19505697ccd5c7103e87; license in src/boards/tdeckpro/hal/bosch/LICENSE. RAM firmware fetched separately using scripts/fetch-bhi260ap.sh. |
 | Codec2 (David Rowe) | LGPL-2.1 | voice notes (D21), fetched by `scripts/fetch-codec2.sh`; keep it relinkable if ever distributed |
 
 Bring-up envs only: RadioLib 6.4.2 (MIT). Test and host tools: Python RNS/LXMF (Reticulum License, interop harness

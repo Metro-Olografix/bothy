@@ -19,7 +19,7 @@
 
 namespace handheld::voice {
 namespace {
-#ifdef BOTHY_TDECKMAX
+#ifdef BOTHY_TDECKPRO
 // Bothy: upstream Codec2 700C decode needs ~18 KB of stack (tests/audio stack probe), so 24 KB minus the 6 KB reserve
 // would stop playback with RunningStack.
 constexpr uint32_t StackBytes=32768, DriverAllowance=8192, StackReserve=6144, PcmBytes=640;
@@ -32,7 +32,7 @@ constexpr size_t FreeFloor=ResourceBudget::CardInternalFree, LargestFloor=Resour
 #else
 constexpr size_t FreeFloor=ResourceBudget::LargeInternalFree, LargestFloor=ResourceBudget::LargeLargestBlock;
 #endif
-#ifdef BOTHY_TDECKMAX
+#ifdef BOTHY_TDECKPRO
 // The voice worker only handles codec/I2S and memory queues; the service
 // owner persists encoded memo data. Its large reserved stack can live in
 // PSRAM like the EPD and keyboard stacks. Keep the TCB, DMA, and Impl internal.
@@ -93,8 +93,8 @@ struct VoiceWorker::Impl {
         // actual active-direction driver without double-counting notifications.
 #ifdef RSCARDPUTER
         const uint32_t caps=MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT;
-#elif defined(BOTHY_TDECKMAX)
-        // Bothy: the Codec2 state (~33 KB) plus buffers would exceed the 64 KB internal-RAM cap below; the Max has
+#elif defined(BOTHY_TDECKPRO)
+        // Bothy: the Codec2 state (~33 KB) plus buffers would exceed the 64 KB internal-RAM cap below; the reference board has
         // 8 MB of PSRAM, so memos keep codec, PCM and memo buffers there, like calls.
         const uint32_t caps=MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT;
 #else
@@ -143,7 +143,7 @@ VoiceWorker::MemoryStatus VoiceWorker::memoryStatus() {
 }
 void VoiceWorker::keepInputAlive() { _inputHeartbeat=uint32_t(nowMs()); }
 uint8_t VoiceWorker::capabilities() const {
-#if defined(RSDECK) || defined(RATPAGER) || defined(RSCARDPUTER) || (defined(BOTHY_TDECKMAX) && BOTHY_AUDIO_DEVICE)
+#if defined(RSDECK) || defined(RATPAGER) || defined(RSCARDPUTER) || (defined(BOTHY_TDECKPRO) && BOTHY_AUDIO_DEVICE)
     return 3;
 #else
     return 0;
@@ -171,7 +171,7 @@ Code VoiceWorker::prepareUse(uint32_t generation,uint8_t profile,uint8_t volumeV
         _impl->use==use && _impl->frameLimit==frames && _impl->memoEpoch==epoch && _impl->resumeFrame==resumeFrame) return Code::Ok;
     if (_impl) { stop(); if(!drained()) return Code::Busy; }
     portENTER_CRITICAL(&memoryMux);memoryReport={};portEXIT_CRITICAL(&memoryMux);
-#ifdef BOTHY_TDECKMAX
+#ifdef BOTHY_TDECKPRO
     // Bothy: the task stack is reserved at boot (voiceStack below), so only the owner block and the floor are needed.
     if (heap_caps_get_free_size(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT)<sizeof(Impl)+FreeFloor)
         return memoryFailure(MemoryStage::Initial,sizeof(Impl)+FreeFloor,sizeof(Impl));
@@ -191,7 +191,7 @@ Code VoiceWorker::prepareUse(uint32_t generation,uint8_t profile,uint8_t volumeV
     _impl=i;
     // The owner must reclaim the suspended task on its affinity core. An
     // unpinned floating-point task can acquire a different affinity in IDF.
-#ifdef BOTHY_TDECKMAX
+#ifdef BOTHY_TDECKPRO
     // drained() deletes the previous task (suspended, so its stack is released at once) before a new take gets here.
     i->task=xTaskCreateStaticPinnedToCore(run,"voice-audio",StackBytes,i,2,voiceStack,&voiceTcb,xPortGetCoreID());
     if (!i->task) {
@@ -407,8 +407,8 @@ void VoiceWorker::runMemo(Impl& i) {
         // longer than one 40 ms frame is not proof of missing samples; actual
         // RX exhaustion/overflow is checked by the adapter on the next read.
         // Decode still has a frame-period budget; live-call policy is separate.
-#ifdef BOTHY_TDECKMAX
-        // Bothy: the Max buffers 240 ms of capture (boards/tdeckmax/audio/AudioDevice.cpp) and reports a real overrun
+#ifdef BOTHY_TDECKPRO
+        // Bothy: the reference board buffers 240 ms of capture (boards/tdeckpro/audio/AudioDevice.cpp) and reports a real overrun
         // as CaptureOverflow, so one frame may take up to 200 ms; at 80 ms a single stall (e.g. the flash cache paused
         // for a write elsewhere) ended the take with "Audio processing too slow" (81.8 ms, 2026-12-09).
         return elapsed<=(encoding?200000u:40000u);

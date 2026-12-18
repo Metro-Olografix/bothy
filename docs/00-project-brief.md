@@ -1,11 +1,18 @@
 # 00 — Project brief: Bothy
 
+> [!NOTE]
+> **T-Deck Pro · A7682E.** The tester installed Bothy 4.10 on this model and
+> reports that everything tried worked except **BT Chat**. A fix is pending.
+> This field report predates the build target rename. Check the exact PCB revision
+> against the [hardware notes](01-hardware-tdeck-pro.md) before flashing.
+
+
 Research snapshot date: 2026-11-25. Everything in `docs/` was collected on that date; facts marked
 *inferred*, *estimate* or *unverified* and the open questions in `09` are not verified. Re-check anything that may have moved (firmware versions, operator networks, upstream repos).
 
 ## What Bothy is
 
-Bothy is a custom firmware for the **LilyGO T-Deck Max (H807)**, an ESP32-S3 handheld with a 3.1" e-paper
+Bothy is a custom firmware for the **LilyGO T-Deck Pro**, an ESP32-S3 handheld with a 3.1" e-paper
 touch display, QWERTY keyboard, SX1262 LoRa, A7682E LTE Cat-1 modem, GNSS, ES8311 audio codec and haptics.
 
 Bothy was born as part of the Reticulum and LoRa experiments of Metro Olografix in its **Abruzzo Off-Grid** project
@@ -44,7 +51,7 @@ goal 3 back (the modem is a data link for Reticulum); goal 4 (apps, messenger ga
 | **Private use only** (D4; since D36 the source is public, no binaries), **no eFuse burning**, phone works before unlock / mesh after (owner, 2026-11-25, D4–D7) | See `16-decision-log.md`. |
 | **Strong encryption deferred until everything else is tested**; no SIM PIN; modem in automatic mode during testing; network time for the clock (owner, 2026-11-25, D13–D17) | Supersedes the unlock and lock parts of D5/D6 and the LTE-only step of D11 for the test phase. The entropy fix stays. See `16`. |
 | LoRa defaults **868.000 MHz, BW 125, SF 8, CR 4/5, +22 dBm**; operator **TIM**, aim for **LTE-only** (owner, 2026-11-25, D9–D11) | The network's parameters; +22 dBm exceeds the EU 868.0–868.6 MHz limit, accepted by the owner; the channel straddles the 868.0 MHz edge (D16). |
-| Earlier recommendation: **ratspeak-handheld** (fork and add a `tdeckmax` board) | Most complete MCU Reticulum+LXMF stack found: Rust core with ratchets, propagation nodes, voice messages, board abstraction, LVGL 8.3.11 (same as LilyGO repo). See `05-reticulum-stacks.md`. |
+| Earlier recommendation: **ratspeak-handheld** (fork and add a `tdeckpro` board) | Most complete MCU Reticulum+LXMF stack found: Rust core with ratchets, propagation nodes, voice messages, board abstraction, LVGL 8.3.11 (same as LilyGO repo). See `05-reticulum-stacks.md`. |
 | Alternative base: **microReticulum** (Apache-2.0) | Permissive license, interop-tested vs Python RNS 1.2.9, but **no Ratchets, no Channel/Buffer, no LXMF** — you would write LXMF yourself. |
 | Phone features: new module on top of A7682E AT interface | No Reticulum firmware has telephony. Meck (MeshCore-based, MIT) has a working modem manager on the same hardware family to use as reference. |
 | Region: EU868 | Owner is in Italy. Buy/flash the 868 MHz variant. |
@@ -81,7 +88,7 @@ Feasible. Hardware is not the bottleneck; the work is integration, an e-ink UI, 
 
 | File | Content |
 |---|---|
-| `01-hardware-tdeck-max.md` | Full hardware reference: SoC, pin map, buses, XL9555, power rails, variants |
+| `01-hardware-tdeck-pro.md` | Full hardware reference: SoC, pin map, buses, XL9555, power rails, variants |
 | `02-modem-a7682e.md` | Modem: bands, power-up, AT command set for calls/SMS, sleep/RI, VoLTE/IMS |
 | `03-power-and-sleep.md` | Power budget, wake sources, sleep strategy |
 | `04-display-input-audio.md` | E-paper, touch, keyboard, audio routing, haptics, GNSS |

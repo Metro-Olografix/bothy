@@ -94,7 +94,7 @@ internal.update({"RX ","  /  TX "," kb/s"," Hz"})
 # App identifiers, formula tokens, protocol abbreviations and user file paths
 internal.update({"alarm","library","calc","calendar","tasks","player","stream","notes","files","navigation","ssh","rss","stepgoal","BLE ","%.12g","DEG","RAD","AC","SCI","pi","ans","sin(","cos(","tan(","sqrt(","log(","ln(","exp(","abs(","%04d-%02d-%02d","/Voice","/Voice/voice-","/Voice/",".wav","SSH","RSS","https://","http://","/extracted-file",".copy",".pbm",".zip",".epub",".html",".xhtml",".txt",".md",".csv",".log",".bounds","%lf %lf %lf %lf","%.5f, %.5f"})
 files=list((root/'src/ui').glob('*.cpp'))+list((root/'src/ui/apps').glob('*.cpp'))
-extra=[root/'src/boards/tdeckmax/app/FirmwareBackend.cpp',root/'src/boards/tdeckmax/main.cpp',root/'src/boards/tdeckmax/app/RrcConsole.cpp',root/'src/motion/MotionPolicy.h']
+extra=[root/'src/boards/tdeckpro/app/FirmwareBackend.cpp',root/'src/boards/tdeckpro/main.cpp',root/'src/boards/tdeckpro/app/RrcConsole.cpp',root/'src/motion/MotionPolicy.h']
 unclassified=[];missing=[];count=0
 for p in files+extra:
  s=p.read_text();ms=list(token.finditer(s));i=0

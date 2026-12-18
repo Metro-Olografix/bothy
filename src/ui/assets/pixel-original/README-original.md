@@ -1,4 +1,4 @@
-# Bothy · Icone pixel art per T-Deck Max
+# Bothy · Icone pixel art per T-Deck Pro
 
 Set per Bothy v4.7, progetto Abruzzo Off-Grid di Metro Olografix. Il firmware disegna a 1 bit sullo schermo da 240 × 320 pixel. I bordi seguono la griglia. Le ombre più ampie usano un retino ordinato con matrice 4 × 4, fissato alle coordinate dell'icona. Ogni ridisegno restituisce gli stessi punti. Per i simboli più piccoli ho privilegiato sagome piene e spazi bianchi.
 
@@ -37,7 +37,7 @@ git apply --check Bothy-v4.7-icone.patch
 git apply Bothy-v4.7-icone.patch
 ```
 
-In alternativa puoi copiare il contenuto di `Firmware/overlay` nella radice della v4.7 mantenendo le sottocartelle. Le due procedure producono gli stessi otto file. Il sorgente C è già generato. Compila il progetto con il consueto profilo T-Deck Max. Il pacchetto contiene solo risorse e codice sorgente, senza un'immagine flash.
+In alternativa puoi copiare il contenuto di `Firmware/overlay` nella radice della v4.7 mantenendo le sottocartelle. Le due procedure producono gli stessi otto file. Il sorgente C è già generato. Compila il progetto con il consueto profilo T-Deck Pro. Il pacchetto contiene solo risorse e codice sorgente, senza un'immagine flash.
 
 Per scegliere le singole modifiche usa **al posto della patch completa** i file in `Firmware/Parti`.
 

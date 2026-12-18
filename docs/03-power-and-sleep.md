@@ -278,7 +278,7 @@ prints which conditions held the short wait.
 ## Light sleep on ESP-IDF 5.5.6: what the sources say (2026-12-10, plan step 4)
 
 Read from the installed sources (`~/.platformio/packages/framework-espidf` 5.5.6, Arduino core 3.3.13) and from the
-generated `sdkconfig.tdeckmax`, before the implementation; read again and corrected on 2026-12-12. What the firmware
+generated `sdkconfig.tdeckpro`, before the implementation; read again and corrected on 2026-12-12. What the firmware
 does with each point is in "Light sleep in the firmware"; what the device showed is in "Bench results". Items marked
 *to test* cannot be settled from the sources.
 

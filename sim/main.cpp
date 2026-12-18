@@ -1,6 +1,6 @@
 #include "assets/assets.h"
 // Bothy desktop simulator: runs the real UI code (src/ui) on LVGL 8.3.11 with an emulated 240x320 1-bit e-paper
-// panel, so screens can be designed before the T-Deck Max hardware is available. See sim/README.md.
+// panel, so screens can be designed before the T-Deck Pro hardware is available. See sim/README.md.
 #include <SDL.h>
 
 #include <algorithm>
@@ -81,7 +81,7 @@ void usage() {
     std::printf(
         "Usage: bothy_sim [options]\n"
         "  --scale N            window scale factor (default 2)\n"
-        "  --device [BMP]       draw the panel inside the T-Deck Max photo (default sim/build/device.bmp,\n"
+        "  --device [BMP]       draw the panel inside the T-Deck Pro photo (default sim/build/device.bmp,\n"
         "                       made by sim/make-device-frame.sh); click its touch keys\n"
         "  --shot MS:FILE       save the whole window (frame included) as BMP at MS ms; repeatable;\n"
         "                       works without a display with SDL_VIDEODRIVER=offscreen\n"
@@ -223,7 +223,7 @@ void keypadRead(lv_indev_drv_t*, lv_indev_data_t* data) {
 
 uint32_t sdlKeyToLv(SDL_Keycode k) {
     switch (k) {
-        // The T-Deck Max has no arrows or trackball; in the simulator Up/Down move the focus like Shift+Tab/Tab.
+        // The T-Deck Pro has no arrows or trackball; in the simulator Up/Down move the focus like Shift+Tab/Tab.
         case SDLK_UP: return LV_KEY_PREV;
         case SDLK_DOWN: return LV_KEY_NEXT;
         case SDLK_LEFT: return LV_KEY_LEFT;
@@ -253,7 +253,7 @@ struct Layout {
 Layout layout;
 
 void defaultLayout() {
-    // Three keys centred under the panel, like the capacitive keys of the T-Deck Max.
+    // Three keys centred under the panel, like the capacitive keys of the T-Deck Pro.
     const int w = 44, h = 22, gap = 30;
     const int total = 3 * w + 2 * gap;
     const int x0 = kBezel + (kW - total) / 2;
