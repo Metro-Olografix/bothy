@@ -1,6 +1,7 @@
 // Telephony — see Telephony.h. Init order and pins mirror test_modem (docs/09, run on the device 2026-12-08) and the
 // LilyGO factory firmware's power sequence (docs/02), which the core implements.
 #include "app/Telephony.h"
+#include "app/PhoneJournal.h"
 
 #include <Arduino.h>
 #include <ArduinoJson.h>
@@ -12,6 +13,7 @@
 #include <freertos/task.h>
 
 #include <atomic>
+#include <algorithm>
 #include <cstdio>
 #include <deque>
 #include <memory>
@@ -368,17 +370,12 @@ private:
     Uart& uart_;
 };
 
-// D14: each SMS is appended to SD_PATH_SMS "/inbox.jsonl" and flushed before the core deletes it from the SIM.
-// No card (the tray is shared with the SIM) = store() fails = the SMS stays on the SIM until the next sweep.
+// Save authenticated ciphertext before acknowledging the SIM copy.
 class SdSmsStore final : public SmsStore {
 public:
     bool store(const StoredSms& sms) override {
-        SharedSPILock lock;
-        if (!lock.locked() || SD.cardType() == CARD_NONE) return false;
-        if (!SD.exists(SD_PATH_SMS) && !SD.mkdir(SD_PATH_SMS)) return false;
         char key[17];
         std::snprintf(key, sizeof key, "%016llx", (unsigned long long)sms.dedup_key);
-        if (contains(key)) return true;  // already durable: the SIM copy may be deleted
         JsonDocument doc;
         doc["k"] = key;
         doc["from"] = sms.sender;
@@ -394,26 +391,7 @@ public:
         if (sms.flash) doc["flash"] = true;
         if (sms.binary) doc["binary"] = sms.data.size();  // payload not kept: Bothy has no use for data SMS
         if (sms.undecodable) doc["pdu"] = sms.raw_pdu_hex;
-        File f = SD.open(kInbox, FILE_APPEND);
-        if (!f) return false;
-        const size_t want = measureJson(doc);
-        const size_t wrote = serializeJson(doc, f);
-        const bool ok = wrote == want && f.print('\n') == 1;
-        f.flush();
-        f.close();
-        return ok;
-    }
-
-private:
-    static constexpr const char* kInbox = SD_PATH_SMS "/inbox.jsonl";
-    static bool contains(const char* key) {
-        File f = SD.open(kInbox, FILE_READ);
-        if (!f) return false;
-        char needle[24];
-        std::snprintf(needle, sizeof needle, "\"k\":\"%s\"", key);
-        bool found = f.find(needle);
-        f.close();
-        return found;
+        return phonejournal::append(phonejournal::Kind::Inbox,doc,key);
     }
 };
 
@@ -444,7 +422,7 @@ public:
 // ---------------------------------------------------------------- queues between the UI task and the modem task
 
 struct Request {
-    enum class Op : uint8_t { Dial, Answer, HangUp, Dtmf, Mute, Volume, Sms, Power, DataUp, DataDown, Pdp } op;
+    enum class Op : uint8_t { Dial, Answer, HangUp, Dtmf, Mute, Volume, Sms, SimService, Power, DataUp, DataDown, Pdp } op;
     std::string a, b;
     uint32_t id = 0;
     int value = 0;
@@ -459,7 +437,7 @@ std::deque<ModemEvent> events;
 TaskHandle_t task = nullptr;
 volatile uint32_t riEdges = 0;
 std::atomic<bool> modemOff{true};  // last state the core reported is Off (rail off)
-bool startAtBoot = true;           // NVS bothy_ui "modem": the kill switch survives a reboot
+bool startAtBoot = false;           // NVS bothy_ui "modem": the kill switch survives a reboot
 
 class Sink final : public ModemEventSink {
 public:
@@ -470,7 +448,25 @@ public:
         else if (e.type == ModemEvent::Type::Warning)
             Serial.printf("[modem] warning %d value %ld\n", int(e.warning), long(e.value));
         std::lock_guard<std::mutex> g(mtx);
-        if (events.size() >= kMaxEvents) events.pop_front();  // the UI fell behind; newest state wins
+        // Coalesce noisy status telemetry, not call/SMS delivery events.
+        auto telemetry = [](const ModemEvent& x) {
+            using T = ModemEvent::Type;
+            return x.type == T::Signal || x.type == T::Operator || x.type == T::Registration ||
+                   x.type == T::NetworkTime || x.type == T::ModemInfo || x.type == T::CellBroadcastConfig;
+        };
+        if (telemetry(e)) {
+            auto existing = std::find_if(events.begin(), events.end(), [&](const ModemEvent& x) { return x.type == e.type; });
+            if (existing != events.end()) events.erase(existing);
+        }
+        if (events.size() >= kMaxEvents) {
+            auto low = std::find_if(events.begin(), events.end(), telemetry);
+            if (low != events.end()) events.erase(low);
+            else if (telemetry(e)) return;
+            else {
+                Serial.println("[modem] event backlog overflow");
+                events.pop_front();  // bounded even under a hostile burst
+            }
+        }
         events.push_back(e);
     }
 };
@@ -494,7 +490,9 @@ bool push(Request r) {
     if (!task) return false;
     {
         std::lock_guard<std::mutex> g(mtx);
-        if (requests.size() >= kMaxRequests) return false;
+        const bool urgent = r.op == Request::Op::HangUp || r.op == Request::Op::Answer ||
+            r.op == Request::Op::Power || (r.op == Request::Op::Dial && r.a == "112");
+        if (requests.size() >= (urgent ? kMaxRequests : kMaxRequests - 3)) return false;
         requests.push_back(std::move(r));
     }
     xTaskNotifyGive(task);
@@ -529,7 +527,20 @@ void apply(Modem& m, const Request& r) {
         case Request::Op::Dtmf: m.sendDtmf(char(r.value)); break;
         case Request::Op::Mute: m.setMute(r.value != 0); break;
         case Request::Op::Volume: m.setVolume(uint8_t(r.value)); break;
-        case Request::Op::Sms: m.sendSms(r.a, r.b, r.id); break;
+        case Request::Op::Sms:
+            if (!m.sendSms(r.a, r.b, r.id) && theSink) {
+                ModemEvent e;
+                e.type = ModemEvent::Type::SmsSendFailed;
+                e.id = r.id;
+                e.value = -1;
+                theSink->onModemEvent(e);
+            }
+            break;
+        case Request::Op::SimService:
+            if(!m.simService(static_cast<modem::SimAction>(r.value),r.a,r.b)&&theSink){
+                ModemEvent e;e.type=ModemEvent::Type::SimService;e.id=r.value==int(modem::SimAction::Info)?0:r.value==int(modem::SimAction::Ussd)?3:r.value==int(modem::SimAction::Cancel)?5:2;e.value=-1;e.value2=-1;theSink->onModemEvent(e);
+            }
+            break;
         case Request::Op::Power:
             if (r.value) m.start();
             else m.powerOff();
@@ -565,7 +576,7 @@ void taskMain(void* arg) {
     theUart = &uart;
     theSink = &sink;
     if (startAtBoot) modem.start();
-    else Serial.println("[modem] kept off: switched off in Settings > Interfaces (no 112 until it is on again)");
+    else Serial.println("[modem] kept off: switched off in Settings (112 requires confirmation)");
     uint32_t lastStats = millis();
 
     uint8_t buf[256];
@@ -600,9 +611,13 @@ void taskMain(void* arg) {
             todo.swap(requests);
         }
         for (const auto& r : todo) apply(modem, r);
-        while (const int n = Serial1.available()) {
-            const size_t got = Serial1.readBytes(buf, std::min<size_t>(size_t(n), sizeof buf));
+        size_t rxBudget = 4096;
+        while (rxBudget) {
+            const int n = Serial1.available();
+            if (n <= 0) break;
+            const size_t got = Serial1.readBytes(buf, std::min<size_t>({size_t(n), sizeof buf, rxBudget}));
             if (!got) break;
+            rxBudget -= got;
             rxSeen = true;
             rxMs = millis();
             if (riTiming) {
@@ -647,7 +662,7 @@ void taskMain(void* arg) {
                                              (rxSeen && nowMs - rxMs < kRxAwakeMs)));
         // While RI is low the task looks again soon, to arm the interrupt when the pulse ends.
         const uint32_t wait = std::min<uint32_t>(modem.msUntilNextWork(), riMasked ? 20 : 250);
-        ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(wait ? wait : 1));
+        ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(Serial1.available() ? 1 : (wait ? wait : 1)));
     }
 }
 
@@ -660,7 +675,7 @@ bool begin(hal::Xl9555& io) {
     {
         Preferences p;
         if (p.begin("bothy_ui", false)) {  // read-write: no NOT_FOUND error on a fresh device
-            startAtBoot = p.getBool("modem", true);
+            startAtBoot = p.getBool("modem", false) && !p.getBool("silence", false);
             p.end();
         }
     }
@@ -690,7 +705,7 @@ bool off() { return modemOff.load(); }
 void speaker(hal::Xl9555& io, bool on) {
     std::lock_guard<std::mutex> g(audioMtx);
     noteSpeakerOn = on;
-    if (!callAudioOn) io.set(XL9555_AMP_EN, on);
+    if (!callAudioOn) {if(on)io.set(XL9555_AUDIO_SEL,false);io.set(XL9555_AMP_EN, on); }
 }
 
 void drain(std::vector<ModemEvent>& out) {
@@ -707,6 +722,7 @@ bool hangUp() { return push({Request::Op::HangUp, {}, {}, 0, 0}); }
 bool dtmf(char digit) { return push({Request::Op::Dtmf, {}, {}, 0, digit}); }
 bool setMute(bool mute) { return push({Request::Op::Mute, {}, {}, 0, mute ? 1 : 0}); }
 bool setVolume(uint8_t level) { return push({Request::Op::Volume, {}, {}, 0, level}); }
+bool simService(modem::SimAction action,const std::string& code,const std::string& next){return push({Request::Op::SimService,code,next,0,int(action)});}
 bool sendSms(const std::string& number, const std::string& text, uint32_t client_id) {
     return push({Request::Op::Sms, number, text, client_id, 0});
 }

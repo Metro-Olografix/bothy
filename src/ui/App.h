@@ -34,6 +34,7 @@ public:
 
     virtual bool onBack() { return false; }      // true = handled inside the app
     virtual bool onKey(uint32_t) { return false; }  // keyboard key before LVGL sees it; true = consumed
+    virtual bool onTouchKey(unsigned) { return false; } // raw touch key before configured shortcuts
     virtual bool onAction() { return false; }    // right touch key (primary action)
     virtual void tick(uint32_t /*now_ms*/) {}
 

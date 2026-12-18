@@ -33,8 +33,10 @@ public:
     // differ from the previous frame (LVGL direct mode, src/ui/EpdFlush.h). The changed area is the bounding box of
     // the pixels inside it that differ; the first frame counts as all changed.
     void setFrame(const uint8_t* ink, const epd::Rect& redrawn, uint32_t now_ms);
+    void arcade(bool on){policy_.arcade(on);}
     void requestFull(uint32_t now_ms) { policy_.requestFull(now_ms); }
     void typing(uint32_t now_ms) { policy_.typing(now_ms); }
+    void interaction(uint32_t now_ms) { policy_.interaction(now_ms); }
     // Starts the next refresh if the policy wants one and the panel is free. Never waits for the panel.
     void tick(uint32_t now_ms);
     // Nothing left to draw and no refresh running (the screen shows the last frame).
@@ -55,10 +57,12 @@ private:
     struct Job {
         bool full = false;
         int16_t x0 = 0, y0 = 0, x1 = 0, y1 = 0;
+        uint32_t partial_count=0, full_count=0;
     };
 
     int16_t w_, h_;
     std::vector<uint8_t> frame_;
+    std::vector<uint8_t> dispatched_;  // last submitted physical-frame pixels (UI task only)
     epd::EpdRefreshPolicy policy_;
     uint32_t busy_until_ = 0;
     bool busy_timed_ = false;

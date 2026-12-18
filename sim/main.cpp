@@ -1,3 +1,4 @@
+#include "assets/assets.h"
 // Bothy desktop simulator: runs the real UI code (src/ui) on LVGL 8.3.11 with an emulated 240x320 1-bit e-paper
 // panel, so screens can be designed before the T-Deck Max hardware is available. See sim/README.md.
 #include <SDL.h>
@@ -55,7 +56,7 @@ struct Options {
     bool emergency = false;  // D39: the 112 call is off, like the firmware
     std::string device;  // --device: the frame BMP made by sim/make-device-frame.sh (+ its .txt layout)
     std::vector<std::pair<uint32_t, std::string>> shots;  // --shot MS:FILE, whole-window BMPs
-    std::string pin = "1234";
+    std::string pin = "123456";
     std::vector<std::pair<std::string, std::string>> failures;
     std::vector<TimedEvent> events;  // times are relative to the shell start
 };
@@ -93,7 +94,7 @@ void usage() {
         "  --no-lock            never auto-lock\n"
         "  --cellular           cellular calls and SMS on (frozen in the firmware by D24)\n"
         "  --emergency          the 112 call on while cellular is off (off in the firmware for now, D39)\n"
-        "  --pin DIGITS         lock-screen PIN (default 1234)\n"
+        "  --pin DIGITS         demo passcode (default 123456)\n"
         "  --fresh              first-boot state: no conversations, contacts or call log\n"
         "  --event MS:NAME[=ARG]  run an event MS ms after the shell starts (repeatable). NAME is one of\n"
         "                       %s,\n"
@@ -102,7 +103,7 @@ void usage() {
         "  --demo               a message, an SMS and a call over the first minute\n"
         "Keys: F1/F2/F3 touch keys heart / circle / send (back / face<->apps / main action), F5 reboot,\n"
         "      F6 refresh-area overlay,\n"
-        "      F7 full refresh, F8 screenshot, F9 lock, Ctrl+Q quit.\n"
+        "      F7 full refresh, F8 screenshot, F9 side button (lock/PIN), Ctrl+Q quit.\n"
         "      Ctrl+1 SMS in, Ctrl+2 call in, Ctrl+3 LXMF in, Ctrl+4 voice note in, Ctrl+5 remote hang-up,\n"
         "      Ctrl+6 announce heard, Ctrl+7 battery 8%%, Ctrl+8 pull/insert SIM+SD tray, Ctrl+9 public warning.\n"
         "      Up/Down and Tab move the keyboard focus; Esc goes back; typed text goes to the focused field.\n",
@@ -356,8 +357,10 @@ void runEvent(const TimedEvent& e) {
         if (uint32_t k = keyByName(e.arg)) sendKey(k);
     } else if (e.name == "touch") {
         sendTouch(e.arg == "left" ? TouchKey::Left : e.arg == "center" ? TouchKey::Center : TouchKey::Right);
-    } else if (e.name == "scroll") {  // the device's BOOT button: scroll=down (short press) / scroll=up (hold)
+    } else if (e.name == "scroll") {  // simulator scroll shortcut
         bothy::ui::shell::scrollPage(e.arg == "up" ? -1 : +1);
+    } else if (e.name == "sidebutton") {
+        shell::sideButton();
     } else if (e.name == "lock") {
         shell::lock();
     } else if (e.name == "open") {
@@ -369,6 +372,7 @@ void runEvent(const TimedEvent& e) {
 
 void requestFullRefresh() { g.panel->requestFull(g.now); }
 void typing() { g.panel->typing(g.now); }
+void interaction() { g.panel->interaction(g.now); }
 
 // ---- output ----
 
@@ -462,6 +466,7 @@ int main(int argc, char** argv) {
     });
 
     // LVGL
+    if (!bothy_ink_assets_init()) return 1;
     lv_init();
     static lv_disp_draw_buf_t draw_buf;
     static std::vector<lv_color_t> buf(size_t(kW) * kH);
@@ -503,7 +508,9 @@ int main(int argc, char** argv) {
         g.backend = std::make_unique<FakeBackend>(cfg, b);
         bothy::ui::shell::Hooks hooks;
         hooks.request_full_refresh = requestFullRefresh;
+        hooks.arcade=[](bool on){g.panel->arcade(on);};
         hooks.typing = typing;
+        hooks.interaction = interaction;
         bothy::ui::shell::Options so;
         so.start_locked = g.opt.start_locked && !g.opt.no_lock;
         so.auto_lock = !g.opt.no_lock;
@@ -511,7 +518,7 @@ int main(int argc, char** argv) {
         bothy::ui::shell::start(*g.backend, keypad, hooks, so);
         g.shell_start = g.now;
         g.next_event = 0;
-        if (!g.opt.no_lock) std::printf("[sim] PIN is %s (--pin to change, --locked to start locked, --no-lock: never lock)\n", g.opt.pin.c_str());
+        if (!g.opt.no_lock) std::printf("[sim] Demo passcode configured (--pin to change, --locked to start locked, --no-lock: never lock)\n");
     };
 
     // A fresh panel holds unknown content: the first refresh is always full (same on the device).
@@ -578,9 +585,9 @@ int main(int argc, char** argv) {
                         else if (k == SDLK_F1) sendTouch(TouchKey::Left);
                         else if (k == SDLK_F2) sendTouch(TouchKey::Center);
                         else if (k == SDLK_F3) sendTouch(TouchKey::Right);
-                        else if (k == SDLK_F9) bothy::ui::shell::lock();
-                        else if (k == SDLK_PAGEDOWN) bothy::ui::shell::scrollPage(+1);  // BOOT button, short
-                        else if (k == SDLK_PAGEUP) bothy::ui::shell::scrollPage(-1);    // BOOT button, held
+                        else if (k == SDLK_F9) { if (!e.key.repeat) bothy::ui::shell::sideButton(); }
+                        else if (k == SDLK_PAGEDOWN) bothy::ui::shell::scrollPage(+1);  // simulator page down
+                        else if (k == SDLK_PAGEUP) bothy::ui::shell::scrollPage(-1);    // simulator page up
                         else if (k == SDLK_F5) {
                             bothy::ui::shell::stop();
                             g.backend.reset();

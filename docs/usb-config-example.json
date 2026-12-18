@@ -1,0 +1,7 @@
+{
+  "device_name": "Bothy",
+  "hub_host": "hub.example.org",
+  "hub_port": 4242,
+  "rrc_hub": "0123456789abcdef0123456789abcdef",
+  "wifi_on": true
+}

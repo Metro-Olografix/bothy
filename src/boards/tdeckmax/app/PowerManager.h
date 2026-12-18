@@ -19,7 +19,7 @@
 
 namespace bothy::fw::pm {
 
-enum class Hold : uint8_t { Boot, Usb, Modem, Gnss, Panel, Light, Audio, Wifi, Count };
+enum class Hold : uint8_t { Boot, Usb, Modem, Gnss, Panel, Light, Audio, Wifi, Game, Bluetooth, Alert, Utility, Ssh, Count };
 
 // Early in setup(): creates the locks and takes Boot. hold() works from here on.
 void init();

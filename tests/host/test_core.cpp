@@ -131,6 +131,45 @@ TEST(sim_pin_is_an_error_state_with_no_pin_entry) {
     CHECK(noForbidden(r));
 }
 
+TEST(sim_services_user_pin_and_puk_no_automatic_retry) {
+    Rig r;
+    r.resp["AT+CPIN?"]=L("+CPIN: SIM PIN")+L("OK");
+    r.resp["AT+SPIC"]=L("+SPIC: 3,10,3,10")+L("OK");
+    r.m->start();r.step(5000);
+    CHECK(r.m->simService(SimAction::Info));r.step(300);
+    auto events=r.events.of(ModemEvent::Type::SimService);
+    CHECK(!events.empty());CHECK(events.back().flag);CHECK_EQ(events.back().value,3);CHECK_EQ(events.back().value2,10);
+    CHECK(!r.m->simService(SimAction::Pin,"12"));CHECK(!r.m->simService(SimAction::Pin,"1234\rAT"));
+    CHECK(!r.m->simService(SimAction::Puk,"12345678","1234"));
+    CHECK(noForbidden(r));
+    r.resp["AT+CPIN=\"1234\""]=L("+CME ERROR: 16");
+    CHECK(r.m->simService(SimAction::Pin,"1234"));CHECK(!r.m->simService(SimAction::Pin,"1234"));r.step(1000);
+    CHECK(r.m->state()==ModemState::Error);
+    CHECK_EQ(std::count(r.uart.cmds.begin(),r.uart.cmds.end(),"AT+CPIN=\"1234\""),1);
+    r.resp["AT+CPIN=\"4321\""]=L("OK");r.resp["AT+CPIN?"]=L("+CPIN: READY")+L("OK");
+    CHECK(r.m->simService(SimAction::Pin,"4321"));r.step(20000);
+    CHECK(r.m->state()==ModemState::Idle);
+    Rig p;p.resp["AT+CPIN?"]=L("+CPIN: SIM PUK")+L("OK");p.m->start();p.step(5000);
+    CHECK(!p.m->simService(SimAction::Puk,"1234567","4321"));CHECK(!p.m->simService(SimAction::Puk,"12345678","A123"));
+    p.resp["AT+CPIN=\"12345678\",\"4321\""]=L("OK");p.resp["AT+CPIN?"]=L("+CPIN: READY")+L("OK");
+    CHECK(p.m->simService(SimAction::Puk,"12345678","4321"));p.step(20000);CHECK(p.m->state()==ModemState::Idle);
+}
+
+TEST(sim_ussd_bounded_and_no_ims_mutation) {
+    Rig r;CHECK(r.bootToIdle());
+    CHECK(!r.m->simService(SimAction::Ussd,"*123#\rAT"));CHECK(!r.m->simService(SimAction::Ussd,"\""));CHECK(!r.m->simService(SimAction::Ussd,std::string(81,'1')));
+    r.resp["AT+CUSD=1,\"*123#\""]=L("OK")+L("+CUSD: 1,\"Reply 1\",15");
+    CHECK(r.m->simService(SimAction::Ussd,"*123#"));r.step(500);
+    auto events=r.events.of(ModemEvent::Type::SimService);
+    CHECK_EQ(events.back().id,4u);CHECK_EQ(events.back().value,1);CHECK_EQ(events.back().text,std::string("Reply 1"));
+    r.resp["AT+CUSD=2"]=L("OK");CHECK(r.m->simService(SimAction::Cancel));r.step(500);
+    events=r.events.of(ModemEvent::Type::SimService);CHECK_EQ(events.back().id,5u);CHECK(events.back().flag);
+    int pin,puk,mode;std::string value;
+    CHECK(!parseAttempts("+SPIC: 9,100,3,10",pin,puk));CHECK(!parseUssd("+CUSD: 9",mode,value));
+    CHECK(!parseUssd("+CUSD: 1,broken",mode,value));
+    CHECK(noForbidden(r));for(auto& c:r.uart.cmds)CHECK(c.find("IMS")==std::string::npos);
+}
+
 TEST(sim_puk_and_failure) {
     Rig r;
     r.resp["AT+CPIN?"] = L("+CPIN: SIM PUK") + L("OK");
@@ -355,7 +394,9 @@ TEST(sms_store_failure_keeps_it_on_the_sim_until_a_later_sweep) {
     r.step(500);
     CHECK(r.cmdsFrom(mark) == std::vector<std::string>{"AT+CMGR=3"});  // no AT+CMGD
     CHECK_EQ(r.events.of(ModemEvent::Type::SmsStoreFailed).size(), 1u);
-    CHECK(r.events.of(ModemEvent::Type::SmsReceived).empty());
+    auto volatile_sms = r.events.of(ModemEvent::Type::SmsReceived);
+    CHECK_EQ(volatile_sms.size(), 1u);
+    CHECK(!volatile_sms.empty() && !volatile_sms.front().sms_durable);
     // The SD card comes back; the periodic sweep (AT+CMGL=4) finds it still on the SIM.
     r.sms.ok = true;
     r.resp["AT+CMGL=4"] = L("+CMGL: 3,1,,28") + L(kHello) + L("OK");
@@ -366,7 +407,9 @@ TEST(sms_store_failure_keeps_it_on_the_sim_until_a_later_sweep) {
     CHECK(cmgl != after.end());
     CHECK(std::find(cmgl, after.end(), "AT+CMGD=3") != after.end());
     CHECK_EQ(r.sms.stored.size(), 1u);
-    CHECK_EQ(r.events.of(ModemEvent::Type::SmsReceived).size(), 1u);
+    auto received = r.events.of(ModemEvent::Type::SmsReceived);
+    CHECK_EQ(received.size(), 2u);
+    CHECK(received.size() == 2 && received.back().sms_durable && received.front().sms_dedup_key == received.back().sms_dedup_key);
 }
 
 TEST(concatenated_sms_deleted_only_when_complete) {
@@ -663,6 +706,32 @@ TEST(send_refused_for_bad_input) {
 }
 
 // ---- calls --------------------------------------------------------------------------------------------------------
+
+TEST(reject_mmi_and_command_injection) {
+    Rig r;
+    CHECK(r.bootToIdle());
+    const size_t mark = r.uart.cmds.size();
+    for (const char* number : {"*#06#", "*21*123#", "123;ATH", "123\rAT+CFUN=0", "112\nATH"}) {
+        CHECK(!r.m->dial(number));
+        CHECK(!r.m->sendSms(number, "test", 42));
+    }
+    r.step(300);
+    CHECK(r.cmdsFrom(mark).empty());
+}
+
+TEST(emergency_112_refusal_is_reported_without_redial) {
+    Rig r;
+    CHECK(r.bootToIdle());
+    r.resp["ATD112;"] = L("ERROR");
+    const size_t mark = r.uart.cmds.size();
+    CHECK(r.m->dial("112"));
+    r.step(5000, 50);
+    auto commands = r.cmdsFrom(mark);
+    CHECK_EQ(std::count(commands.begin(), commands.end(), "ATD112;"), 1);
+    auto events = calls(r);
+    CHECK(!events.empty() && events.back().call_phase == CallPhase::Ended &&
+          events.back().end_reason == CallEndReason::Failed);
+}
 
 TEST(emergency_112_dials_without_a_sim_and_returns_to_no_sim) {  // D24
     Rig r;

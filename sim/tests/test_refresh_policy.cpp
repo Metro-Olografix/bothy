@@ -3,6 +3,7 @@
 #include <cstdlib>
 
 #include "EpdRefreshPolicy.h"
+#include "../../src/ui/PointerQueue.h"
 
 using namespace bothy::epd;
 
@@ -19,8 +20,8 @@ static Rect R(int x1, int y1, int x2, int y2) { return Rect{int16_t(x1), int16_t
 static void waitsForSettle() {
     EpdRefreshPolicy p;
     p.markDirty(R(10, 10, 20, 20), 1000);
-    CHECK(p.poll(1000 + 149, false).kind == RefreshKind::None);
-    const auto r = p.poll(1000 + 150, false);
+    CHECK(p.poll(1000 + p.config().settle_ms - 1, false).kind == RefreshKind::None);
+    const auto r = p.poll(1000 + p.config().settle_ms, false);
     CHECK(r.kind == RefreshKind::Partial);
     CHECK(r.area.x1 == 10 && r.area.y2 == 20);
     CHECK(p.poll(2000, false).kind == RefreshKind::None);  // nothing left
@@ -32,8 +33,7 @@ static void typingStreamsWithoutWaitingForTheWord() {
     // settle, the letters typed during that refresh go out together as soon as the panel is free (D33).
     p.typing(1000);
     p.markDirty(R(10, 300, 17, 310), 1010);
-    CHECK(p.poll(1010 + 29, false).kind == RefreshKind::None);
-    const auto first = p.poll(1010 + 30, false);
+    const auto first = p.poll(1010, false);
     CHECK(first.kind == RefreshKind::Partial);
     CHECK(first.area.x1 == 10 && first.area.x2 == 17);
     uint32_t t = 1150;
@@ -42,7 +42,7 @@ static void typingStreamsWithoutWaitingForTheWord() {
         p.markDirty(R(10 + i * 8, 300, 17 + i * 8, 310), t + 10);
         CHECK(p.poll(t + 40, true).kind == RefreshKind::None);  // panel still busy
     }
-    const auto batch = p.poll(1040 + 705, false);
+    const auto batch = p.poll(1010 + 705, false);
     CHECK(batch.kind == RefreshKind::Partial);
     CHECK(batch.area.x1 == 18 && batch.area.x2 == 41);  // the three letters typed during the first refresh
 }
@@ -66,7 +66,7 @@ static void typingHoldsTheWearFullRefresh() {
     CHECK(p.poll(t + cfg.settle_ms, false).kind == RefreshKind::Full);
 }
 
-static void bigAreaWhileTypingIsPartialThenOwesAFull() {
+static void bigAreaWhileTypingIsPartial() {
     EpdRefreshPolicy p;
     p.typing(0);
     p.markDirty(R(0, 0, 239, 15), 0);     // status bar (clock)
@@ -74,7 +74,7 @@ static void bigAreaWhileTypingIsPartialThenOwesAFull() {
     CHECK(p.poll(100, false).kind == RefreshKind::Partial);
     const uint32_t later = 100 + p.config().typing_idle_ms;
     p.markDirty(R(0, 0, 9, 9), later);
-    CHECK(p.poll(later + p.config().settle_ms, false).kind == RefreshKind::Full);
+    CHECK(p.poll(later + p.config().settle_ms, false).kind == RefreshKind::Partial);
 }
 
 static void explicitFullWhileTyping() {
@@ -87,7 +87,7 @@ static void explicitFullWhileTyping() {
 static void mergesChangesIntoOneRefresh() {
     EpdRefreshPolicy p;
     p.markDirty(R(0, 0, 9, 9), 0);
-    p.markDirty(R(100, 200, 109, 209), 100);
+    p.markDirty(R(100, 200, 109, 209), 10);
     const auto r = p.poll(400, false);
     CHECK(r.kind == RefreshKind::Partial);
     CHECK(r.area.x1 == 0 && r.area.y1 == 0 && r.area.x2 == 109 && r.area.y2 == 209);
@@ -105,12 +105,12 @@ static void maxDeferBreaksContinuousChanges() {
     EpdRefreshPolicy p;
     uint32_t t = 0;
     RefreshKind got = RefreshKind::None;
-    for (; t <= 2000 && got == RefreshKind::None; t += 50) {  // a change every 50 ms never settles
+    for (; t <= 2000 && got == RefreshKind::None; t += 10) {  // a change every 10 ms never settles
         p.markDirty(R(0, 0, 9, 9), t);
         got = p.poll(t, false).kind;
     }
     CHECK(got == RefreshKind::Partial);
-    CHECK(t - 50 >= 1500);
+    CHECK(t - 10 >= p.config().max_defer_ms);
 }
 
 static void bigChangeIsFull() {
@@ -141,11 +141,58 @@ static void fullAfterManyPartials() {
     CHECK(p.poll(t + 1000, false).kind == RefreshKind::Full);
 }
 
+static void fastNavigationAndCancellation() {
+    EpdRefreshPolicy p;
+    p.interaction(500);
+    p.markDirty(R(0,0,239,319),500);
+    CHECK(p.poll(500,true).kind==RefreshKind::None);
+    CHECK(p.poll(500,false).kind==RefreshKind::Partial);
+    p.interaction(600);p.markDirty(R(5,5,20,20),600);
+    p.reconcile(Rect{});CHECK(!p.pending());
+    CHECK(p.poll(1000,false).kind==RefreshKind::None);
+    p.requestFull(1010);
+    p.reconcile(Rect{});CHECK(p.pending());
+    CHECK(p.poll(1010+p.config().settle_ms,false).kind==RefreshKind::Full);
+}
+static void hardWearLimit() {
+    EpdRefreshPolicy::Config c;c.full_every_n_partials=2;c.hard_full_after_partials=4;
+    EpdRefreshPolicy p(c);
+    for(uint32_t i=0;i<4;++i){
+        p.interaction(i*1000);p.markDirty(R(0,0,239,319),i*1000);
+        CHECK(p.poll(i*1000,false).kind==RefreshKind::Partial);
+    }
+    p.interaction(4000);p.markDirty(R(0,0,9,9),4000);
+    CHECK(p.poll(4000,false).kind==RefreshKind::Full);
+}
+static void pointerEdgesAndDrag() {
+    bothy::ui::PointerQueue q;bool more;
+    q.push(12,34,true);q.push(0,0,false);
+    auto a=q.read(more);CHECK(a.down&&a.x==12&&a.y==34&&more);
+    a=q.read(more);CHECK(!a.down&&a.x==12&&a.y==34&&!more);
+    q.push(20,30,true);q.push(21,31,true);q.push(22,32,true);q.push(0,0,false);
+    a=q.read(more);CHECK(a.down&&a.x==20&&more);
+    a=q.read(more);CHECK(a.down&&a.x==22&&more);
+    a=q.read(more);CHECK(!a.down&&a.x==22&&!more);
+    for(size_t i=0;i<80;i++){q.push(10,20,true);q.push(10,20,false);}
+    size_t read=0;do {a=q.read(more);++read;CHECK(read<40);}while(more);
+    CHECK(!a.down);
+}
+static void arcadeEventOnly(){
+    EpdRefreshPolicy::Config c;c.full_every_n_partials=2;c.hard_full_after_partials=4;
+    EpdRefreshPolicy p(c);p.arcade(true);
+    for(uint32_t t=0;t<100000;t+=1000){
+        p.markDirty(R(0,0,239,319),t);
+        CHECK(p.poll(t+30,false).kind==RefreshKind::Partial);
+    }
+    p.requestFull(101000);CHECK(p.poll(101030,false).kind==RefreshKind::Full);
+    for(uint32_t t=102000;t<109000;t+=1000){p.markDirty(R(0,0,9,9),t);CHECK(p.poll(t+30,false).kind==RefreshKind::Partial);}
+    p.arcade(false);p.markDirty(R(0,0,9,9),110000);CHECK(p.poll(110030,false).kind==RefreshKind::Full);
+}
 int main() {
     waitsForSettle();
     typingStreamsWithoutWaitingForTheWord();
     typingHoldsTheWearFullRefresh();
-    bigAreaWhileTypingIsPartialThenOwesAFull();
+    bigAreaWhileTypingIsPartial();
     explicitFullWhileTyping();
     mergesChangesIntoOneRefresh();
     holdsWhileBusy();
@@ -153,6 +200,10 @@ int main() {
     bigChangeIsFull();
     explicitFull();
     fullAfterManyPartials();
+    fastNavigationAndCancellation();
+    hardWearLimit();
+    arcadeEventOnly();
+    pointerEdgesAndDrag();
     std::puts("test_refresh_policy: all passed");
     return 0;
 }

@@ -117,17 +117,17 @@ void RrcBridge::connect(const std::string& hub) {
     Serial.printf("[rrc] connect %s\n", hub.c_str());
 }
 
-void RrcBridge::saveHub(const std::string& hub, bool saved) {
+void RrcBridge::saveHub(const std::string& hub, bool saved,std::function<void(bool)> done) {
     uint8_t addr[16];
-    if (!parse16(hub, addr) || !mesh::running()) return;
+    if (!parse16(hub, addr) || !mesh::running()) {if(done)done(false);return;}
     core::Command c;
     c.action = saved ? core::Action::SaveHub : core::Action::ForgetHub;
     c.generation = client().status().rrc.generation;
     std::memcpy(c.hub, addr, 16);
-    client().rrcCommand(c, nullptr, 0, [this](const Result& r) {
+    auto request=client().rrcCommand(c, nullptr, 0, [this,done](const Result& r) {
         if (r.outcome != Outcome::Ok) error_ = core::codeName(core::Code(r.next));
-        hubs_wanted_ = true;
-    }, true);
+        hubs_wanted_ = true;if(done)done(r.outcome==Outcome::Ok);
+    }, true);if(!request&&done)done(false);
 }
 
 void RrcBridge::nickname(const std::string& nick) { command(uint8_t(core::Action::Nickname), "", nick); }
@@ -299,7 +299,7 @@ void RrcBridge::pollStatus(model::Model& m, uint32_t now_ms, std::vector<ui::Cha
         for (const auto& now_room : rooms_) {
             if (now_room.name == r.open_room || now_room.muted) continue;
             const auto* before = r.room(now_room.name);
-            if (now_room.unread > (before ? before->unread : 0)) incoming = true;
+            if (now_room.unread > (before ? before->unread : 0)) out.push_back({ui::Change::Rrc,0,0,true,now_room.name});
         }
         r.rooms = std::move(rooms_);
         rooms_.clear();
@@ -367,6 +367,7 @@ void RrcBridge::pollLines(model::Model& m, std::vector<ui::Change>& out) {
 
     auto& h = c.historyWindow();
     if (!h.visible() || h.revision() == history_rev_) return;
+    const bool previouslyLoaded=history_rev_!=UINT32_MAX;
     history_rev_ = h.revision();
     const uint32_t newest_before = newest_incoming_;
     r.lines.clear();
@@ -400,7 +401,7 @@ void RrcBridge::pollLines(model::Model& m, std::vector<ui::Change>& out) {
                       unsigned(r.lines.size()));
     }
     out.push_back({ui::Change::RrcLines, 0, r.lines.empty() ? 0 : r.lines.back().id,
-                   newest_before && newest_incoming_ > newest_before});
+                   previouslyLoaded && newest_incoming_ > newest_before,r.open_room});
 
     // The room is on screen: mark what it shows as read.
     if (read_through_ > read_sent_) {

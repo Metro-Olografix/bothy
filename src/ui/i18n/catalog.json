@@ -1,0 +1,5278 @@
+{
+  "  Hide keyboard ": {
+    "es": "  Ocultar teclado ",
+    "it": "  Nascondi tastiera "
+  },
+  "  Keyboard ": {
+    "es": "  Teclado ",
+    "it": "  Tastiera "
+  },
+  "  Lines ": {
+    "es": "  Líneas ",
+    "it": "  Righe "
+  },
+  "  Lives ": {
+    "es": "  Vidas ",
+    "it": "  Vite "
+  },
+  "  Score ": {
+    "es": "  Puntos ",
+    "it": "  Punti "
+  },
+  " %s failed": {
+    "es": " %s falló",
+    "it": " %s non riuscito"
+  },
+  " %s: %s": {
+    "es": " %s: %s",
+    "it": " %s: %s"
+  },
+  " - UCS-2": {
+    "es": " - UCS-2",
+    "it": " - UCS-2"
+  },
+  " - new": {
+    "es": " - nuevo",
+    "it": " - nuovo"
+  },
+  " / open": {
+    "es": " / abierta",
+    "it": " / aperta"
+  },
+  " Add network": {
+    "es": " Añadir red",
+    "it": " Aggiungi rete"
+  },
+  " Add to contacts": {
+    "es": " Añadir a contactos",
+    "it": " Aggiungi ai contatti"
+  },
+  " Answer": {
+    "es": " Contestar",
+    "it": " Rispondi"
+  },
+  " B": {
+    "es": " B",
+    "it": " B"
+  },
+  " Battery low": {
+    "es": " Batería baja",
+    "it": " Batteria scarica"
+  },
+  " Call": {
+    "es": " Llamar",
+    "it": " Chiama"
+  },
+  " Call 112": {
+    "es": " Llamar al 112",
+    "it": " Chiama 112"
+  },
+  " Cannot call": {
+    "es": " No se puede llamar",
+    "it": " Chiamata impossibile"
+  },
+  " Cannot sync": {
+    "es": " No se pudo sincronizar",
+    "it": " Sync non riuscito"
+  },
+  " Decline": {
+    "es": " Rechazar",
+    "it": " Rifiuta"
+  },
+  " Discard": {
+    "es": " Descartar",
+    "it": " Scarta"
+  },
+  " Hang up": {
+    "es": " Colgar",
+    "it": " Termina"
+  },
+  " IP": {
+    "es": " IP",
+    "it": " IP"
+  },
+  " Lock now": {
+    "es": " Bloquear ahora",
+    "it": " Blocca ora"
+  },
+  " Message": {
+    "es": " Mensaje",
+    "it": " Messaggio"
+  },
+  " Missed call": {
+    "es": " Llamada perdida",
+    "it": " Chiamata persa"
+  },
+  " Playing ": {
+    "es": " Reproduciendo ",
+    "it": " Riproduzione "
+  },
+  " Power off": {
+    "es": " Apagar",
+    "it": " Spegni"
+  },
+  " Public warning": {
+    "es": " Alerta pública",
+    "it": " Allarme pubblico"
+  },
+  " Read": {
+    "es": " Leído",
+    "it": " Letto"
+  },
+  " Recording voice note (max ": {
+    "es": " Grabando nota de voz (máx. ",
+    "it": " Registrazione vocale (max "
+  },
+  " Restart": {
+    "es": " Reiniciar",
+    "it": " Riavvia"
+  },
+  " Restarting": {
+    "es": " Reiniciando",
+    "it": " Riavvio"
+  },
+  " Rooms": {
+    "es": " Salas",
+    "it": " Stanze"
+  },
+  " SMS.": {
+    "es": " SMS.",
+    "it": " SMS."
+  },
+  " SMS?": {
+    "es": " SMS?",
+    "it": " SMS?"
+  },
+  " Send": {
+    "es": " Enviar",
+    "it": " Invia"
+  },
+  " Speakerphone · ": {
+    "es": " Altavoz · ",
+    "it": " Vivavoce · "
+  },
+  " Speakerphone · vol ": {
+    "es": " Altavoz · vol ",
+    "it": " Vivavoce · vol "
+  },
+  " Still on": {
+    "es": " Sigue encendido",
+    "it": " Ancora acceso"
+  },
+  " Syncing": {
+    "es": " Sincronizando",
+    "it": " Sincronizzazione"
+  },
+  " UCS-2": {
+    "es": " UCS-2",
+    "it": " UCS-2"
+  },
+  " Voice note ": {
+    "es": " Nota de voz ",
+    "it": " Nota vocale "
+  },
+  " Voice note sent": {
+    "es": " Nota de voz enviada",
+    "it": " Nota vocale inviata"
+  },
+  " Voice notes": {
+    "es": " Notas de voz",
+    "it": " Note vocali"
+  },
+  " bytes": {
+    "es": " bytes",
+    "it": " byte"
+  },
+  " bytes per message": {
+    "es": " bytes por mensaje",
+    "it": " byte per messaggio"
+  },
+  " charging": {
+    "es": " cargando",
+    "it": " in carica"
+  },
+  " dBm": {
+    "es": " dBm",
+    "it": " dBm"
+  },
+  " failed": {
+    "es": " falló",
+    "it": " non riuscito"
+  },
+  " h": {
+    "es": " h",
+    "it": " h"
+  },
+  " hops": {
+    "es": " saltos",
+    "it": " hop"
+  },
+  " is asleep": {
+    "es": " está en reposo",
+    "it": " è in sleep"
+  },
+  " is off": {
+    "es": " está apagado",
+    "it": " è spento"
+  },
+  " min": {
+    "es": " min",
+    "it": " min"
+  },
+  " missed": {
+    "es": " perdidas",
+    "it": " perse"
+  },
+  " new": {
+    "es": " nuevos",
+    "it": " nuovi"
+  },
+  " not sent": {
+    "es": " no enviado",
+    "it": " non inviato"
+  },
+  " ready": {
+    "es": " lista",
+    "it": " pronta"
+  },
+  " s": {
+    "es": " s",
+    "it": " s"
+  },
+  " s.": {
+    "es": " s.",
+    "it": " s."
+  },
+  " · as ": {
+    "es": " · como ",
+    "it": " · come "
+  },
+  " · modem ": {
+    "es": " · módem ",
+    "it": " · modem "
+  },
+  " · muted": {
+    "es": " · silenciado",
+    "it": " · muto"
+  },
+  " · saved": {
+    "es": " · guardado",
+    "it": " · salvato"
+  },
+  "%H:%M": {
+    "es": "%H:%M",
+    "it": "%H:%M"
+  },
+  "%d SMS - %d left%s": {
+    "es": "%d SMS - %d restantes%s",
+    "it": "%d SMS - %d rimasti%s"
+  },
+  "%d d": {
+    "es": "%d d",
+    "it": "%d g"
+  },
+  "%d h": {
+    "es": "%d h",
+    "it": "%d h"
+  },
+  "%d min": {
+    "es": "%d min",
+    "it": "%d min"
+  },
+  "%d/%d%s": {
+    "es": "%d/%d%s",
+    "it": "%d/%d%s"
+  },
+  "%s...": {
+    "es": "%s...",
+    "it": "%s..."
+  },
+  "%s: possible fall. Last GPS %s: %.5f %.5f": {
+    "es": "%s: posible caida. Ultimo GPS %s: %.5f %.5f",
+    "it": "%s: possibile caduta. Ultimo GPS %s: %.5f %.5f"
+  },
+  "%s: possible fall. No GPS position available.": {
+    "es": "%s: posible caida. Sin posicion GPS disponible.",
+    "it": "%s: possibile caduta. Nessuna posizione GPS disponibile."
+  },
+  "%u hop%s · %d dBm · SNR %.1f": {
+    "es": "%u salto%s · %d dBm · SNR %.1f",
+    "it": "%u hop%s · %d dBm · SNR %.1f"
+  },
+  "%u hops · %d dBm · SNR %.1f": {
+    "es": "%u saltos · %d dBm · SNR %.1f",
+    "it": "%u hop · %d dBm · SNR %.1f"
+  },
+  "%u hops · %d dBm · SNR %.1f dB · heard %s ago": {
+    "es": "%u saltos · %d dBm · SNR %.1f dB · oído hace %s",
+    "it": "%u hop · %d dBm · SNR %.1f dB · ascoltato %s fa"
+  },
+  "%u:%02u": {
+    "es": "%u:%02u",
+    "it": "%u:%02u"
+  },
+  "%u:%02u:%02u": {
+    "es": "%u:%02u:%02u",
+    "it": "%u:%02u:%02u"
+  },
+  "(console, owner only).": {
+    "es": "(consola, solo propietario).",
+    "it": "(console, solo proprietario)."
+  },
+  "(starting)": {
+    "es": "(iniciando)",
+    "it": "(in avvio)"
+  },
+  "+ Add": {
+    "es": "+ Añadir",
+    "it": "+ Aggiungi"
+  },
+  "+ New": {
+    "es": "+ Nuevo",
+    "it": "+ Nuovo"
+  },
+  "1 h": {
+    "es": "1 h",
+    "it": "1 h"
+  },
+  "1 min": {
+    "es": "1 min",
+    "it": "1 min"
+  },
+  "10 dBm": {
+    "es": "10 dBm",
+    "it": "10 dBm"
+  },
+  "112 unavailable": {
+    "es": "112 no disponible",
+    "it": "112 non disponibile"
+  },
+  "112 was not dialled": {
+    "es": "No se marcó el 112",
+    "it": "112 non composto"
+  },
+  "14 dBm": {
+    "es": "14 dBm",
+    "it": "14 dBm"
+  },
+  "15 min": {
+    "es": "15 min",
+    "it": "15 min"
+  },
+  "17 dBm": {
+    "es": "17 dBm",
+    "it": "17 dBm"
+  },
+  "1–7 notes · 0 rest · 8/9 length · * octave · # sharp · . dotted · BPM": {
+    "es": "1–7 notas · 0 silencio · 8/9 duración · * octava · # sostenido · . puntillo · BPM",
+    "it": "1–7 note · 0 pausa · 8/9 durata · * ottava · # diesis · . punto · BPM"
+  },
+  "2 h": {
+    "es": "2 h",
+    "it": "2 h"
+  },
+  "20 dBm": {
+    "es": "20 dBm",
+    "it": "20 dBm"
+  },
+  "22 dBm (default)": {
+    "es": "22 dBm (predet.)",
+    "it": "22 dBm (predef.)"
+  },
+  "30 min": {
+    "es": "30 min",
+    "it": "30 min"
+  },
+  "30 min (default)": {
+    "es": "30 min (predet.)",
+    "it": "30 min (predef.)"
+  },
+  "30 s": {
+    "es": "30 s",
+    "it": "30 s"
+  },
+  "32 hex characters": {
+    "es": "32 caracteres hex",
+    "it": "32 caratteri hex"
+  },
+  "32 hex destination": {
+    "es": "Destino de 32 hex",
+    "it": "Destinazione 32 hex"
+  },
+  "32 hex digits": {
+    "es": "32 dígitos hex",
+    "it": "32 cifre hex"
+  },
+  "5 min": {
+    "es": "5 min",
+    "it": "5 min"
+  },
+  "6 digits or longer passphrase": {
+    "es": "6 dígitos o frase más larga",
+    "it": "6 cifre o frase più lunga"
+  },
+  "6 h": {
+    "es": "6 h",
+    "it": "6 h"
+  },
+  ": sending waits": {
+    "es": ": envío en espera",
+    "it": ": invio in attesa"
+  },
+  "A / D move | M sound": {
+    "es": "A / D mueve | M sonido",
+    "it": "A / D sposta | M suono"
+  },
+  "A / D move | Space pause": {
+    "es": "A / D: mover | Espacio: pausa",
+    "it": "A / D: muovi | Spazio: pausa"
+  },
+  "A D Move": {
+    "es": "A D Mover",
+    "it": "A D Muovi"
+  },
+  "A D | B music | M FX": {
+    "es": "A D | B música | M FX",
+    "it": "A D | B musica | M FX"
+  },
+  "A WPA password has at least 8 characters": {
+    "es": "Una contraseña WPA tiene al menos 8 caracteres",
+    "it": "Una password WPA ha almeno 8 caratteri"
+  },
+  "ABC": {
+    "es": "ABC",
+    "it": "ABC"
+  },
+  "AES-GCM": {
+    "es": "AES-GCM",
+    "it": "AES-GCM"
+  },
+  "Aa  01IlO  LoRa": {
+    "es": "Aa  01IlO  LoRa",
+    "it": "Aa  01IlO  LoRa"
+  },
+  "Aa 01IlO  LoRa": {
+    "es": "Aa 01IlO  LoRa",
+    "it": "Aa 01IlO  LoRa"
+  },
+  "About": {
+    "es": "Acerca de",
+    "it": "Info"
+  },
+  "Access codes (IFAC)": {
+    "es": "Códigos de acceso (IFAC)",
+    "it": "Codici di accesso (IFAC)"
+  },
+  "Add contact": {
+    "es": "Añadir contacto",
+    "it": "Aggiungi contatto"
+  },
+  "Add favorite": {
+    "es": "Añadir favorito",
+    "it": "Aggiungi preferito"
+  },
+  "Add network": {
+    "es": "Añadir red",
+    "it": "Aggiungi rete"
+  },
+  "Add to contacts": {
+    "es": "Añadir a contactos",
+    "it": "Aggiungi ai contatti"
+  },
+  "Address": {
+    "es": "Dirección",
+    "it": "Indirizzo"
+  },
+  "Advanced": {
+    "es": "Avanzado",
+    "it": "Avanzate"
+  },
+  "Alarm": {
+    "es": "Alarma",
+    "it": "Sveglia"
+  },
+  "Alarm changes not saved": {
+    "es": "Cambios de alarma no guardados",
+    "it": "Modifiche sveglia non salvate"
+  },
+  "Alarm enabled": {
+    "es": "Alarma activa",
+    "it": "Sveglia attiva"
+  },
+  "Alarms ring in Lock and Sleep, even when muted.": {
+    "es": "La alarma suena con bloqueo y reposo, incluso en silencio.",
+    "it": "La sveglia suona in blocco e Sleep, anche in silenzioso."
+  },
+  "Alert mode": {
+    "es": "Modo de alerta",
+    "it": "Modalità avviso"
+  },
+  "Alerts & SOS": {
+    "es": "Alertas y SOS",
+    "it": "Avvisi e SOS"
+  },
+  "All rooms": {
+    "es": "Todas las salas",
+    "it": "Tutte le stanze"
+  },
+  "Allow configuration for two minutes?": {
+    "es": "¿Permitir la configuración durante dos minutos?",
+    "it": "Consentire la configurazione per due minuti?"
+  },
+  "Allow voice-note recordings? The microphone will only start when you press Record.": {
+    "es": "¿Permitir notas de voz? El micrófono se activará solo al pulsar Grabar.",
+    "it": "Consentire le note vocali? Il microfono si attiverà solo premendo Registra."
+  },
+  "Already in contacts": {
+    "es": "Ya está en contactos",
+    "it": "Già nei contatti"
+  },
+  "Also show in Tasks": {
+    "es": "Mostrar también en Tareas",
+    "it": "Mostra anche in Attività"
+  },
+  "Alternate pulse and pause": {
+    "es": "Alterna pulso y pausa",
+    "it": "Alterna impulso e pausa"
+  },
+  "Alternating pulse and pause in milliseconds, 60–1500 each. Maximum 8 seconds.": {
+    "es": "Pulsos y pausas alternados en milisegundos, de 60 a 1500 cada uno. Máximo 8 segundos.",
+    "it": "Impulsi e pause alternati in millisecondi, ciascuno da 60 a 1500. Massimo 8 secondi."
+  },
+  "Always on": {
+    "es": "Siempre activo",
+    "it": "Sempre attivo"
+  },
+  "An LXMF address has 32 hex digits": {
+    "es": "Una dirección LXMF tiene 32 dígitos hex",
+    "it": "Un indirizzo LXMF ha 32 cifre hex"
+  },
+  "An earlier Bluetooth session ended unexpectedly.": {
+    "es": "Una sesión Bluetooth terminó de forma inesperada.",
+    "it": "Una sessione Bluetooth si è interrotta in modo anomalo."
+  },
+  "Announce": {
+    "es": "Anunciar",
+    "it": "Annuncia"
+  },
+  "Announce and network status": {
+    "es": "Anuncio y estado de red",
+    "it": "Annuncio e stato della rete"
+  },
+  "Announce every": {
+    "es": "Anunciar cada",
+    "it": "Annuncia ogni"
+  },
+  "Announce requested": {
+    "es": "Anuncio solicitado",
+    "it": "Annuncio richiesto"
+  },
+  "Announce sent": {
+    "es": "Anuncio enviado",
+    "it": "Annuncio inviato"
+  },
+  "Announces let other nodes find you. Off: only when you announce from the Mesh app.": {
+    "es": "Los anuncios permiten que otros nodos te encuentren. No: solo cuando anuncias desde la app de malla.",
+    "it": "Gli annunci permettono agli altri nodi di trovarti. No: solo quando annunci dall'app Mesh."
+  },
+  "Antenna": {
+    "es": "Antena",
+    "it": "Antenna"
+  },
+  "Applications": {
+    "es": "Aplicaciones",
+    "it": "Applicazioni"
+  },
+  "Apply": {
+    "es": "Aplicar",
+    "it": "Applica"
+  },
+  "Apr": {
+    "es": "Abr",
+    "it": "Apr"
+  },
+  "As network_name and passphrase in the interface's Reticulum config. Both empty: no access code. Every ": {
+    "es": "Como network_name y passphrase en la configuración Reticulum. Ambos vacíos: sin código. Cada ",
+    "it": "Come network_name e passphrase nella config Reticulum. Entrambi vuoti: nessun codice. Ogni "
+  },
+  "As network_name and passphrase in the interface's Reticulum config. Both empty: no access code. Every node on this interface must use the same values.": {
+    "es": "Como network_name y passphrase en la configuración Reticulum. Ambos vacíos: sin código. Cada nodo de la interfaz debe usar los mismos valores.",
+    "it": "Come network_name e passphrase nella config Reticulum. Entrambi vuoti: nessun codice. Ogni nodo sull'interfaccia deve usare gli stessi valori."
+  },
+  "Asking the hub...": {
+    "es": "Consultando al hub...",
+    "it": "Richiesta all'hub..."
+  },
+  "Atkinson": {
+    "es": "Atkinson",
+    "it": "Atkinson"
+  },
+  "Audio": {
+    "es": "Audio",
+    "it": "Audio"
+  },
+  "Audio busy": {
+    "es": "Audio ocupado",
+    "it": "Audio occupato"
+  },
+  "Audio file": {
+    "es": "Archivo de audio",
+    "it": "File audio"
+  },
+  "Audio is in use. End the call or other audio activity first.": {
+    "es": "Audio en uso. Termina la llamada u otra actividad de audio.",
+    "it": "Audio in uso. Termina la chiamata o l'altra attività audio."
+  },
+  "Audio playback is not available in this build.": {
+    "es": "Reproducción de audio no disponible en esta versión.",
+    "it": "Riproduzione audio non disponibile in questa versione."
+  },
+  "Audio processing too slow": {
+    "es": "Procesamiento de audio demasiado lento",
+    "it": "Elaborazione audio troppo lenta"
+  },
+  "Audio removed": {
+    "es": "Audio eliminado",
+    "it": "Audio rimosso"
+  },
+  "Audio unavailable": {
+    "es": "Audio no disponible",
+    "it": "Audio non disponibile"
+  },
+  "Audio unavailable. Check mute and audio hardware.": {
+    "es": "Audio no disponible. Comprueba el silencio y el hardware.",
+    "it": "Audio non disponibile. Controlla il silenzioso e l'hardware audio."
+  },
+  "Aug": {
+    "es": "Ago",
+    "it": "Ago"
+  },
+  "Authenticating": {
+    "es": "Autenticando",
+    "it": "Autenticazione"
+  },
+  "Authentication failed": {
+    "es": "Error de autenticación",
+    "it": "Autenticazione fallita"
+  },
+  "Auto": {
+    "es": "Auto",
+    "it": "Auto"
+  },
+  "Auto-lock": {
+    "es": "Bloqueo automático",
+    "it": "Blocco automatico"
+  },
+  "Auto-lock after": {
+    "es": "Bloquear tras",
+    "it": "Blocca dopo"
+  },
+  "Automatic": {
+    "es": "Automático",
+    "it": "Automatico"
+  },
+  "Automatic IPv4 and DNS": {
+    "es": "IPv4 y DNS automáticos",
+    "it": "IPv4 e DNS automatici"
+  },
+  "Automatic NTP": {
+    "es": "NTP automático",
+    "it": "NTP automatico"
+  },
+  "Available hubs": {
+    "es": "Hub disponibles",
+    "it": "Hub disponibili"
+  },
+  "BLE only. This chip cannot connect to Bluetooth headphones or microphones.": {
+    "es": "Solo BLE. El chip no admite auriculares ni micrófonos Bluetooth.",
+    "it": "Solo BLE. Il chip non supporta cuffie o microfoni Bluetooth."
+  },
+  "BT Chat": {
+    "es": "Chat BT",
+    "it": "Chat BT"
+  },
+  "Back": {
+    "es": "Atrás",
+    "it": "Indietro"
+  },
+  "Banned from this channel": {
+    "es": "Vetado en este canal",
+    "it": "Bannato da questo canale"
+  },
+  "Battery": {
+    "es": "Batería",
+    "it": "Batteria"
+  },
+  "Battery low": {
+    "es": "Batería baja",
+    "it": "Batteria scarica"
+  },
+  "Bitrate": {
+    "es": "Tasa de bits",
+    "it": "Bitrate"
+  },
+  "Blocks new voice-note recordings; this is not a hardware microphone disconnect. The call microphone belongs to the modem.": {
+    "es": "Bloquea nuevas notas de voz; no desconecta físicamente el micrófono. El micrófono de llamadas pertenece al módem.",
+    "it": "Blocca nuove note vocali; non scollega fisicamente il microfono. Il microfono delle chiamate appartiene al modem."
+  },
+  "Bluetooth": {
+    "es": "Bluetooth",
+    "it": "Bluetooth"
+  },
+  "Bluetooth address initialization failed": {
+    "es": "Error al inicializar la dirección Bluetooth",
+    "it": "Inizializzazione indirizzo Bluetooth fallita"
+  },
+  "Bluetooth controller reset": {
+    "es": "Controlador Bluetooth reiniciado",
+    "it": "Controller Bluetooth riavviato"
+  },
+  "Bluetooth recovery marker could not be saved": {
+    "es": "No se pudo guardar el control de recuperación Bluetooth",
+    "it": "Impossibile salvare il controllo di ripristino Bluetooth"
+  },
+  "Bluetooth stack initialization failed": {
+    "es": "Falló el inicio de Bluetooth",
+    "it": "Avvio dello stack Bluetooth fallito"
+  },
+  "Bluetooth task allocation failed": {
+    "es": "Memoria insuficiente para la tarea Bluetooth",
+    "it": "Memoria insufficiente per il task Bluetooth"
+  },
+  "Bluetooth unavailable": {
+    "es": "Bluetooth no disponible",
+    "it": "Bluetooth non disponibile"
+  },
+  "Bothy": {
+    "es": "Bothy",
+    "it": "Bothy"
+  },
+  "Bothy is off": {
+    "es": "Bothy apagado",
+    "it": "Bothy è spento"
+  },
+  "Bothy original": {
+    "es": "Bothy original",
+    "it": "Bothy originale"
+  },
+  "Bothy: firmware for the LilyGO T-Deck Max. Reticulum and LXMF code is used under the Reticulum License.": {
+    "es": "Bothy: firmware para LilyGO T-Deck Max. El código Reticulum y LXMF se usa según la Reticulum License.",
+    "it": "Bothy: firmware per LilyGO T-Deck Max. Il codice Reticulum e LXMF è usato secondo la Reticulum License."
+  },
+  "Busy: some hub messages were not saved": {
+    "es": "Ocupado: algunos mensajes del hub no se guardaron",
+    "it": "Occupato: alcuni messaggi hub non sono stati salvati"
+  },
+  "Busy; try again": {
+    "es": "Ocupado; reintenta",
+    "it": "Occupato; riprova"
+  },
+  "Calculator": {
+    "es": "Calculadora",
+    "it": "Calcolatrice"
+  },
+  "Calendar": {
+    "es": "Calendario",
+    "it": "Calendario"
+  },
+  "Call 112": {
+    "es": "Llamar al 112",
+    "it": "Chiama 112"
+  },
+  "Call 112 only in a real emergency. This temporarily enables the cellular modem, even in radio silence. Use another working phone if this device fails.": {
+    "es": "Llama al 112 solo en una emergencia real. El módem se activa temporalmente, incluso en silencio de radio. Si falla el dispositivo, usa otro teléfono.",
+    "it": "Chiama il 112 solo in una vera emergenza. Il modem può attivarsi temporaneamente, anche in silenzio radio. Se il dispositivo non funziona, usa un altro telefono."
+  },
+  "Call emergency contact": {
+    "es": "Llamar a contacto SOS",
+    "it": "Chiama contatto SOS"
+  },
+  "Call history not saved": {
+    "es": "Historial de llamadas no guardado",
+    "it": "Cronologia chiamate non salvata"
+  },
+  "Call not connected": {
+    "es": "Llamada sin conexión",
+    "it": "Chiamata non connessa"
+  },
+  "Call not dialled": {
+    "es": "No se marcó la llamada",
+    "it": "Chiamata non avviata"
+  },
+  "Calling...": {
+    "es": "Llamando...",
+    "it": "Chiamata..."
+  },
+  "Calls & messages": {
+    "es": "Llamadas y mensajes",
+    "it": "Chiamate e messaggi"
+  },
+  "Calls and SMS use the modem. Mobile data is independent; calls use speakerphone.": {
+    "es": "Llamadas y SMS usan el módem. Datos móviles independientes; llamadas por altavoz.",
+    "it": "Chiamate e SMS usano il modem. Dati mobili indipendenti; chiamate in vivavoce."
+  },
+  "Calls and messages go over Reticulum. The modem is a data link; it still calls 112, also without ": {
+    "es": "Las llamadas y mensajes van por Reticulum. El módem transporta datos; también llama al 112 sin ",
+    "it": "Chiamate e messaggi passano per Reticulum. Il modem trasporta dati; può chiamare il 112 anche senza "
+  },
+  "Calls and messages go over Reticulum. The modem is a data link; it still calls 112, also without a SIM where the network allows it.": {
+    "es": "Las llamadas y mensajes van por Reticulum. El módem transporta datos; también llama al 112 sin SIM cuando la red lo permite.",
+    "it": "Chiamate e messaggi passano per Reticulum. Il modem trasporta dati; può chiamare il 112 anche senza SIM, se la rete lo permette."
+  },
+  "Calls, SMS and data are unavailable until you turn it on again.": {
+    "es": "Llamadas, SMS y datos no disponibles hasta reactivarlos.",
+    "it": "Chiamate, SMS e dati non disponibili fino alla riattivazione."
+  },
+  "Cancel": {
+    "es": "Cancelar",
+    "it": "Annulla"
+  },
+  "Cancel SOS": {
+    "es": "Cancelar SOS",
+    "it": "Annulla SOS"
+  },
+  "Cancel USSD": {
+    "es": "Cancelar USSD",
+    "it": "Annulla USSD"
+  },
+  "Cancel request": {
+    "es": "Cancelar solicitud",
+    "it": "Annulla richiesta"
+  },
+  "Cancelled": {
+    "es": "Cancelado",
+    "it": "Annullato"
+  },
+  "Cannot answer": {
+    "es": "No se puede contestar",
+    "it": "Impossibile rispondere"
+  },
+  "Cannot call": {
+    "es": "No se puede llamar",
+    "it": "Impossibile chiamare"
+  },
+  "Cannot hang up": {
+    "es": "No se puede colgar",
+    "it": "Impossibile terminare"
+  },
+  "Cannot join room": {
+    "es": "No se puede entrar",
+    "it": "Impossibile entrare"
+  },
+  "Cannot record": {
+    "es": "No se puede grabar",
+    "it": "Impossibile registrare"
+  },
+  "Cannot save code. Try again.": {
+    "es": "No se pudo guardar. Reintenta.",
+    "it": "Impossibile salvare. Riprova."
+  },
+  "Cannot save file": {
+    "es": "No se puede guardar el archivo",
+    "it": "Impossibile salvare il file"
+  },
+  "Cannot save notification": {
+    "es": "No se guardó la alerta",
+    "it": "Notifica non salvata"
+  },
+  "Cannot save score": {
+    "es": "No se guardó la puntuación",
+    "it": "Punteggio non salvato"
+  },
+  "Cannot start call": {
+    "es": "No se puede iniciar la llamada",
+    "it": "Impossibile avviare chiamata"
+  },
+  "Cell broadcast, id %u": {
+    "es": "Difusión celular, ID %u",
+    "it": "Cell broadcast, ID %u"
+  },
+  "Centre (circle)": {
+    "es": "Centro (círculo)",
+    "it": "Centro (cerchio)"
+  },
+  "Change passcode": {
+    "es": "Cambiar código",
+    "it": "Cambia codice"
+  },
+  "Changes apply to this saved network only. The device reconnects.": {
+    "es": "Los cambios solo se aplican a esta red guardada. El dispositivo se vuelve a conectar.",
+    "it": "Le modifiche valgono solo per questa rete salvata. Il dispositivo si riconnette."
+  },
+  "Changing passcode": {
+    "es": "Cambiando código",
+    "it": "Modifica codice"
+  },
+  "Channel ": {
+    "es": "Canal ",
+    "it": "Canale "
+  },
+  "Channel details updated": {
+    "es": "Detalles del canal actualizados",
+    "it": "Dettagli canale aggiornati"
+  },
+  "Channel key rejected": {
+    "es": "Clave del canal rechazada",
+    "it": "Chiave del canale rifiutata"
+  },
+  "Channel list timed out; join by name is available": {
+    "es": "Tiempo de lista de canales agotado; únete por nombre",
+    "it": "Tempo lista canali scaduto; entra per nome"
+  },
+  "Channel list unavailable; join by name is available": {
+    "es": "Lista de canales no disponible; únete por nombre",
+    "it": "Lista canali non disponibile; entra per nome"
+  },
+  "Channel list updated": {
+    "es": "Lista de canales actualizada",
+    "it": "Lista canali aggiornata"
+  },
+  "Channel request failed": {
+    "es": "Solicitud de canal fallida",
+    "it": "Richiesta canale non riuscita"
+  },
+  "Channel request timed out": {
+    "es": "Tiempo de solicitud del canal agotado",
+    "it": "Tempo richiesta canale scaduto"
+  },
+  "Channel unavailable": {
+    "es": "Canal no disponible",
+    "it": "Canale non disponibile"
+  },
+  "Charge soon": {
+    "es": "Carga pronto",
+    "it": "Ricarica presto"
+  },
+  "Charger power-on control. Not connected to a readable ESP32 input.": {
+    "es": "Control de encendido del cargador. No conectado a una entrada ESP32 legible.",
+    "it": "Comando accensione del caricatore. Non collegato a un ingresso ESP32 leggibile."
+  },
+  "Charger status unavailable. Power off aborted.": {
+    "es": "Estado del cargador desconocido. Apagado cancelado.",
+    "it": "Stato caricatore non disponibile. Spegnimento annullato."
+  },
+  "Charging": {
+    "es": "Cargando",
+    "it": "In carica"
+  },
+  "Chat rooms": {
+    "es": "Salas de chat",
+    "it": "Stanze chat"
+  },
+  "Check SD card or existing filename.": {
+    "es": "Comprueba la SD o si el archivo existe.",
+    "it": "Verifica la SD o se il file esiste."
+  },
+  "Check address, mask, gateway and DNS.": {
+    "es": "Revisa dirección, máscara, puerta de enlace y DNS.",
+    "it": "Controlla indirizzo, mask, gateway e DNS."
+  },
+  "Check current code and repeat the new one.": {
+    "es": "Comprueba el código actual y repite el nuevo.",
+    "it": "Verifica il codice attuale e ripeti il nuovo."
+  },
+  "Check format, calendar date and daylight-saving transition.": {
+    "es": "Revisa formato, calendario y cambio de hora.",
+    "it": "Controlla formato, calendario e cambio ora legale."
+  },
+  "Check storage and try again.": {
+    "es": "Comprueba el almacenamiento y reintenta.",
+    "it": "Controlla la memoria e riprova."
+  },
+  "Check the code carefully. Incorrect attempts can block the SIM permanently.": {
+    "es": "Comprueba el código. Los intentos erróneos pueden bloquear la SIM de forma permanente.",
+    "it": "Controlla il codice. Tentativi errati possono bloccare la SIM definitivamente."
+  },
+  "Check the current and new codes.": {
+    "es": "Comprueba el código actual y el nuevo.",
+    "it": "Verifica codice attuale e nuovo."
+  },
+  "Check the entered value": {
+    "es": "Comprueba el valor introducido",
+    "it": "Controlla il valore inserito"
+  },
+  "Check the format.": {
+    "es": "Comprueba el formato.",
+    "it": "Controlla il formato."
+  },
+  "Check the key and Wi-Fi radio.": {
+    "es": "Comprueba la clave y Wi-Fi.",
+    "it": "Controlla la chiave e il Wi-Fi."
+  },
+  "Check the mobile network.": {
+    "es": "Comprueba la red móvil.",
+    "it": "Controlla la rete mobile."
+  },
+  "Checking code...": {
+    "es": "Comprobando código...",
+    "it": "Verifica codice..."
+  },
+  "Checking code… The first unlock after restart may take a few seconds.": {
+    "es": "Verificando código… El primer desbloqueo tras reiniciar puede tardar unos segundos.",
+    "it": "Verifica codice… Il primo sblocco dopo il riavvio può richiedere alcuni secondi."
+  },
+  "Choose LXMF contact": {
+    "es": "Elegir contacto LXMF",
+    "it": "Scegli contatto LXMF"
+  },
+  "Choose a hub or enter its address.": {
+    "es": "Elige un hub o introduce su dirección.",
+    "it": "Scegli un hub o inserisci il suo indirizzo."
+  },
+  "Choose contact": {
+    "es": "Elegir contacto",
+    "it": "Scegli contatto"
+  },
+  "Clean the screen": {
+    "es": "Limpiar pantalla",
+    "it": "Pulisci schermo"
+  },
+  "Clean the screen clears ghosting with a full refresh.": {
+    "es": "Limpiar pantalla elimina el efecto fantasma con una actualización completa.",
+    "it": "Pulisci schermo rimuove il ghosting con un refresh completo."
+  },
+  "Clear": {
+    "es": "Borrar",
+    "it": "Cancella"
+  },
+  "Clear #": {
+    "es": "Borrar #",
+    "it": "Cancella #"
+  },
+  "Clear a field of targets": {
+    "es": "Elimina todos los objetivos",
+    "it": "Elimina tutti i bersagli"
+  },
+  "Clear history": {
+    "es": "Borrar historial",
+    "it": "Cancella cronologia"
+  },
+  "Clear number": {
+    "es": "Borrar número",
+    "it": "Cancella numero"
+  },
+  "Clear value": {
+    "es": "Borrar valor",
+    "it": "Cancella valore"
+  },
+  "Clock not set": {
+    "es": "Hora no ajustada",
+    "it": "Ora non impostata"
+  },
+  "Clock unset": {
+    "es": "Hora sin ajustar",
+    "it": "Ora non impostata"
+  },
+  "Close": {
+    "es": "Cerrar",
+    "it": "Chiudi"
+  },
+  "Code not accepted.": {
+    "es": "Código no aceptado.",
+    "it": "Codice non accettato."
+  },
+  "Codes differ. Start again.": {
+    "es": "Los códigos no coinciden. Reintenta.",
+    "it": "I codici non coincidono. Riprova."
+  },
+  "Command": {
+    "es": "Comando",
+    "it": "Comando"
+  },
+  "Command transmission timed out": {
+    "es": "Tiempo de transmisión del comando agotado",
+    "it": "Tempo trasmissione comando scaduto"
+  },
+  "Command was not transmitted": {
+    "es": "Comando no transmitido",
+    "it": "Comando non trasmesso"
+  },
+  "Compact": {
+    "es": "Compacto",
+    "it": "Compatto"
+  },
+  "Completed": {
+    "es": "Completado",
+    "it": "Completato"
+  },
+  "Configuration apply requested.": {
+    "es": "Aplicación de la configuración solicitada.",
+    "it": "Applicazione della configurazione richiesta."
+  },
+  "Configure SMS or LXMF first.": {
+    "es": "Configura primero SMS o LXMF.",
+    "it": "Configura prima SMS o LXMF."
+  },
+  "Configure SOS in Settings > Emergency. The sensor estimates steps; it is not a medical device.": {
+    "es": "Configura SOS en Ajustes > Emergencia. El sensor estima pasos; no es un dispositivo médico.",
+    "it": "Configura SOS in Impostazioni > Emergenza. Il sensore stima i passi; non è un dispositivo medico."
+  },
+  "Configured": {
+    "es": "Configurado",
+    "it": "Configurato"
+  },
+  "Connect": {
+    "es": "Conectar",
+    "it": "Connetti"
+  },
+  "Connect USB to a trusted computer. Review before applying.": {
+    "es": "Conecta por USB a un equipo de confianza. Revisa antes de aplicar.",
+    "it": "Collega via USB a un computer fidato. Verifica prima di applicare."
+  },
+  "Connect by address": {
+    "es": "Conectar por dirección",
+    "it": "Connetti per indirizzo"
+  },
+  "Connect over": {
+    "es": "Conectar por",
+    "it": "Connetti via"
+  },
+  "Connected": {
+    "es": "Conectado",
+    "it": "Connesso"
+  },
+  "Connected ": {
+    "es": "Conectado ",
+    "it": "Connesso "
+  },
+  "Connected securely": {
+    "es": "Conexión segura",
+    "it": "Connessione protetta"
+  },
+  "Connecting": {
+    "es": "Conectando",
+    "it": "Connessione"
+  },
+  "Connecting securely…": {
+    "es": "Conectando de forma segura…",
+    "it": "Connessione protetta…"
+  },
+  "Connecting via Wi-Fi or LTE…": {
+    "es": "Conectando por Wi-Fi o LTE…",
+    "it": "Connessione via Wi-Fi o LTE…"
+  },
+  "Connection": {
+    "es": "Conexión",
+    "it": "Connessione"
+  },
+  "Connection lost; reconnecting": {
+    "es": "Conexión perdida; reconectando",
+    "it": "Connessione persa; riconnessione"
+  },
+  "Connection or format error": {
+    "es": "Error de conexión o formato",
+    "it": "Errore di connessione o formato"
+  },
+  "Connections": {
+    "es": "Conexiones",
+    "it": "Connessioni"
+  },
+  "Contact": {
+    "es": "Contacto",
+    "it": "Contatto"
+  },
+  "Contact added": {
+    "es": "Contacto añadido",
+    "it": "Contatto aggiunto"
+  },
+  "Contact not saved": {
+    "es": "Contacto no guardado",
+    "it": "Contatto non salvato"
+  },
+  "Contacts": {
+    "es": "Contactos",
+    "it": "Contatti"
+  },
+  "Continue": {
+    "es": "Continuar",
+    "it": "Continua"
+  },
+  "Conversation closed": {
+    "es": "Conversación cerrada",
+    "it": "Conversazione chiusa"
+  },
+  "Conversation not found.": {
+    "es": "Conversación no encontrada.",
+    "it": "Conversazione non trovata."
+  },
+  "Copy": {
+    "es": "Copiar",
+    "it": "Copia"
+  },
+  "Copying…": {
+    "es": "Copiando…",
+    "it": "Copia in corso…"
+  },
+  "Corner spin!": {
+    "es": "¡Giro de esquina!",
+    "it": "Rotazione angolo!"
+  },
+  "Could not save alarm. Try again.": {
+    "es": "No se pudo guardar la alarma. Reintenta.",
+    "it": "Impossibile salvare la sveglia. Riprova."
+  },
+  "Could not save data usage.": {
+    "es": "No se pudo guardar el uso de datos.",
+    "it": "Impossibile salvare il consumo dati."
+  },
+  "Could not save; try again": {
+    "es": "No se pudo guardar; reintenta",
+    "it": "Salvataggio non riuscito; riprova"
+  },
+  "Could not write to internal flash or microSD. Check storage.": {
+    "es": "No se pudo escribir en flash interna ni microSD. Comprueba el almacenamiento.",
+    "it": "Scrittura su flash interna o microSD fallita. Controlla la memoria."
+  },
+  "Could not write to the microSD card. Check space and card health.": {
+    "es": "No se pudo escribir en la microSD. Comprueba espacio y tarjeta.",
+    "it": "Scrittura su microSD fallita. Controlla spazio e scheda."
+  },
+  "Counting disabled": {
+    "es": "Conteo desactivado",
+    "it": "Conteggio disattivato"
+  },
+  "Counts": {
+    "es": "Recuentos",
+    "it": "Conteggi"
+  },
+  "Counts and newest text": {
+    "es": "Recuentos y último texto",
+    "it": "Conteggi e ultimo testo"
+  },
+  "Create": {
+    "es": "Crear",
+    "it": "Crea"
+  },
+  "Current code": {
+    "es": "Código actual",
+    "it": "Codice attuale"
+  },
+  "Current code required": {
+    "es": "Se requiere código actual",
+    "it": "Serve codice attuale"
+  },
+  "Current local time": {
+    "es": "Hora local actual",
+    "it": "Ora locale attuale"
+  },
+  "Current month": {
+    "es": "Mes actual",
+    "it": "Mese corrente"
+  },
+  "Custom melody": {
+    "es": "Melodía personalizada",
+    "it": "Melodia personalizzata"
+  },
+  "Custom pattern": {
+    "es": "Patrón personalizado",
+    "it": "Schema personalizzato"
+  },
+  "Cyberdeck": {
+    "es": "Cyberdeck",
+    "it": "Cyberdeck"
+  },
+  "DHCP": {
+    "es": "DHCP",
+    "it": "DHCP"
+  },
+  "DNS 1": {
+    "es": "DNS 1",
+    "it": "DNS 1"
+  },
+  "DNS 2 (optional)": {
+    "es": "DNS 2 (opcional)",
+    "it": "DNS 2 (facoltativo)"
+  },
+  "Data": {
+    "es": "Datos",
+    "it": "Dati"
+  },
+  "Data link": {
+    "es": "Enlace de datos",
+    "it": "Link dati"
+  },
+  "Data usage": {
+    "es": "Uso de datos",
+    "it": "Consumo dati"
+  },
+  "Date & time": {
+    "es": "Fecha y hora",
+    "it": "Data e ora"
+  },
+  "Date pending": {
+    "es": "Fecha pendiente",
+    "it": "Data da assegnare"
+  },
+  "Daybreak": {
+    "es": "Amanecer",
+    "it": "Alba"
+  },
+  "Dec": {
+    "es": "Dic",
+    "it": "Dic"
+  },
+  "Declines this call. Voicemail requires carrier call forwarding on busy.": {
+    "es": "Rechaza la llamada. El buzón requiere el desvío por ocupado del operador.",
+    "it": "Rifiuta la chiamata. La segreteria richiede la deviazione su occupato dell'operatore."
+  },
+  "Default": {
+    "es": "Predeterminado",
+    "it": "Predefinito"
+  },
+  "Default name for communication apps.": {
+    "es": "Nombre predeterminado para las apps de comunicación.",
+    "it": "Nome predefinito per le app di comunicazione."
+  },
+  "DejaVu Mono": {
+    "es": "DejaVu Mono",
+    "it": "DejaVu Mono"
+  },
+  "Del": {
+    "es": "Borr",
+    "it": "Elim"
+  },
+  "Delete": {
+    "es": "Eliminar",
+    "it": "Elimina"
+  },
+  "Delete alarm": {
+    "es": "Eliminar alarma",
+    "it": "Elimina sveglia"
+  },
+  "Delete this item?": {
+    "es": "¿Eliminar este elemento?",
+    "it": "Eliminare questo elemento?"
+  },
+  "Delivery failed": {
+    "es": "Envío fallido",
+    "it": "Invio fallito"
+  },
+  "Description": {
+    "es": "Descripción",
+    "it": "Descrizione"
+  },
+  "Destination path": {
+    "es": "Ruta de destino",
+    "it": "Percorso di destinazione"
+  },
+  "Detect falls": {
+    "es": "Detectar caídas",
+    "it": "Rileva cadute"
+  },
+  "Device & controls": {
+    "es": "Dispositivo y teclas",
+    "it": "Dispositivo e tasti"
+  },
+  "Device alerts": {
+    "es": "Alertas del dispositivo",
+    "it": "Avvisi dispositivo"
+  },
+  "Device busy. Try again.": {
+    "es": "Dispositivo ocupado. Inténtalo de nuevo.",
+    "it": "Dispositivo occupato. Riprova."
+  },
+  "Device limit reached": {
+    "es": "Límite del dispositivo alcanzado",
+    "it": "Limite dispositivo raggiunto"
+  },
+  "Device name": {
+    "es": "Nombre del dispositivo",
+    "it": "Nome dispositivo"
+  },
+  "Direct MP3 stream over Wi-Fi": {
+    "es": "Emisión MP3 directa por Wi-Fi",
+    "it": "Stream MP3 diretto via Wi-Fi"
+  },
+  "Disable it before scanning.": {
+    "es": "Desactívalo antes de buscar.",
+    "it": "Disattivalo prima della scansione."
+  },
+  "Discard": {
+    "es": "Descartar",
+    "it": "Scarta"
+  },
+  "Disconnect": {
+    "es": "Desconectar",
+    "it": "Disconnetti"
+  },
+  "Disconnect?": {
+    "es": "¿Desconectar?",
+    "it": "Disconnettersi?"
+  },
+  "Disconnected": {
+    "es": "Desconectado",
+    "it": "Disconnesso"
+  },
+  "Display & fonts": {
+    "es": "Pantalla y fuentes",
+    "it": "Schermo e font"
+  },
+  "Display name": {
+    "es": "Nombre visible",
+    "it": "Nome visualizzato"
+  },
+  "E-paper retains the last image even after power-off. Use counts or hide previews for privacy.": {
+    "es": "La tinta electrónica conserva la última imagen aun apagada. Usa recuentos u oculta vistas previas por privacidad.",
+    "it": "L'e-ink conserva l'ultima immagine anche da spento. Usa i conteggi o nascondi le anteprime per la privacy."
+  },
+  "EU rules: 868.0-868.6 MHz allows 25 mW ERP (about 14 dBm) at 1% duty cycle, and the network's 868 MHz ": {
+    "es": "Normas UE: 868,0-868,6 MHz permite 25 mW ERP (unos 14 dBm) al 1% de ciclo de trabajo; el canal de red de 868 MHz ",
+    "it": "Norme UE: 868,0-868,6 MHz consente 25 mW ERP (circa 14 dBm) con duty cycle 1%; il canale di rete a 868 MHz "
+  },
+  "EU rules: 868.0-868.6 MHz allows 25 mW ERP (about 14 dBm) at 1% duty cycle, and the network's 868 MHz channel also extends below that band. 22 dBm is above the limit; lower it if you need to comply.": {
+    "es": "Normas UE: 868,0-868,6 MHz permite 25 mW ERP (unos 14 dBm) al 1% de ciclo de trabajo; el canal de red de 868 MHz se extiende por debajo de esa banda. 22 dBm supera el límite; reduce la potencia para cumplirlo.",
+    "it": "Norme UE: 868,0-868,6 MHz consente 25 mW ERP (circa 14 dBm) con duty cycle 1%; il canale di rete a 868 MHz si estende anche sotto tale banda. 22 dBm supera il limite; riduci la potenza per rispettarlo."
+  },
+  "EU868": {
+    "es": "EU868",
+    "it": "EU868"
+  },
+  "EUR": {
+    "es": "EUR",
+    "it": "EUR"
+  },
+  "Edit": {
+    "es": "Editar",
+    "it": "Modifica"
+  },
+  "Edit contact": {
+    "es": "Editar contacto",
+    "it": "Modifica contatto"
+  },
+  "Eight alarms maximum.": {
+    "es": "Máximo ocho alarmas.",
+    "it": "Massimo otto sveglie."
+  },
+  "Emergency": {
+    "es": "Emergencia",
+    "it": "Emergenza"
+  },
+  "Emergency 112": {
+    "es": "Emergencia 112",
+    "it": "Emergenza 112"
+  },
+  "Emergency call": {
+    "es": "Llamada de emergencia",
+    "it": "Chiamata di emergenza"
+  },
+  "Emergency calling unavailable": {
+    "es": "Llamadas de emergencia no disponibles",
+    "it": "Chiamate di emergenza non disponibili"
+  },
+  "Emergency contact": {
+    "es": "Contacto de emergencia",
+    "it": "Contatto di emergenza"
+  },
+  "Emergency request interrupted": {
+    "es": "Solicitud de emergencia interrumpida",
+    "it": "Richiesta di emergenza interrotta"
+  },
+  "Emergency • cellular": {
+    "es": "Emergencia • móvil",
+    "it": "Emergenza • cellulare"
+  },
+  "Enable": {
+    "es": "Activar",
+    "it": "Attiva"
+  },
+  "Enable Wi-Fi": {
+    "es": "Activar Wi-Fi",
+    "it": "Attiva Wi-Fi"
+  },
+  "Enable Wi-Fi or LTE data and check SSH settings.": {
+    "es": "Activa Wi-Fi o datos LTE y revisa los ajustes SSH.",
+    "it": "Attiva Wi-Fi o dati LTE e controlla i parametri SSH."
+  },
+  "Enable Wi-Fi or LTE data in Connections.": {
+    "es": "Activa Wi-Fi o datos LTE en Conexiones.",
+    "it": "Attiva Wi-Fi o dati LTE in Connessioni."
+  },
+  "Enable Wi-Fi to use ESP-NOW.": {
+    "es": "Activa Wi-Fi para usar ESP-NOW.",
+    "it": "Attiva il Wi-Fi per usare ESP-NOW."
+  },
+  "Enable fall alerts?": {
+    "es": "¿Activar alertas de caída?",
+    "it": "Attivare allarmi caduta?"
+  },
+  "Enable microphone": {
+    "es": "Activar micrófono",
+    "it": "Attiva microfono"
+  },
+  "Enable the mobile modem and wait for registration.": {
+    "es": "Activa el módem y espera el registro.",
+    "it": "Attiva il modem e attendi la registrazione."
+  },
+  "Enable the mobile modem in Settings > Connectivity.": {
+    "es": "Activa el módem en Ajustes > Conexiones.",
+    "it": "Attiva il modem in Impostazioni > Connessioni."
+  },
+  "Enable voice notes in Settings > Privacy.": {
+    "es": "Activa las notas de voz en Ajustes > Privacidad.",
+    "it": "Attiva le note vocali in Impostazioni > Privacy."
+  },
+  "Encrypted room": {
+    "es": "Sala cifrada",
+    "it": "Stanza cifrata"
+  },
+  "End-to-end encrypted by Reticulum. Sent over LoRa; a propagation node keeps messages ": {
+    "es": "Cifrado de extremo a extremo de Reticulum. Envío por LoRa; un nodo de propagación guarda los mensajes ",
+    "it": "Cifratura end-to-end Reticulum. Invio via LoRa; un nodo di propagazione conserva i messaggi "
+  },
+  "End-to-end encrypted by Reticulum. Sent over LoRa; a propagation node keeps messages while the other side is away.": {
+    "es": "Cifrado de extremo a extremo de Reticulum. Envío por LoRa; un nodo de propagación guarda los mensajes cuando el destinatario no está disponible.",
+    "it": "Cifratura end-to-end Reticulum. Invio via LoRa; un nodo di propagazione conserva i messaggi quando il destinatario non è raggiungibile."
+  },
+  "English": {
+    "es": "English",
+    "it": "English"
+  },
+  "Enter": {
+    "es": "Intro",
+    "it": "Invio"
+  },
+  "Enter 32 hexadecimal characters.": {
+    "es": "Introduce 32 caracteres hexadecimales.",
+    "it": "Inserisci 32 caratteri esadecimali."
+  },
+  "Enter SIM PIN": {
+    "es": "Introducir PIN SIM",
+    "it": "Inserisci PIN SIM"
+  },
+  "Enter a hostname or IPv4 address.": {
+    "es": "Introduce nombre de host o IPv4.",
+    "it": "Inserisci nome host o IPv4."
+  },
+  "Enter a valid year and month.": {
+    "es": "Introduce un año y un mes válidos.",
+    "it": "Inserisci anno e mese validi."
+  },
+  "Enter an emergency number instead.": {
+    "es": "Introduce un número de emergencia.",
+    "it": "Inserisci invece un numero di emergenza."
+  },
+  "Enter destination hash instead.": {
+    "es": "Introduce el hash de destino.",
+    "it": "Inserisci invece l'hash destinazione."
+  },
+  "Enter exactly 32 hexadecimal characters.": {
+    "es": "Introduce exactamente 32 caracteres hexadecimales.",
+    "it": "Inserisci esattamente 32 caratteri esadecimali."
+  },
+  "Enter host, port, user and verified SHA256 fingerprint.": {
+    "es": "Introduce host, puerto, usuario y huella SHA256 verificada.",
+    "it": "Inserisci host, porta, utente e impronta SHA256 verificata."
+  },
+  "Enter hours 00–23 and minutes 00–59.": {
+    "es": "Introduce horas 00–23 y minutos 00–59.",
+    "it": "Inserisci ore 00–23 e minuti 00–59."
+  },
+  "Enter the local date and time": {
+    "es": "Introduce fecha y hora locales",
+    "it": "Inserisci data e ora locali"
+  },
+  "Enter the same random room key on both devices. No Internet required.": {
+    "es": "Introduce la misma clave aleatoria en ambos dispositivos. No se necesita Internet.",
+    "it": "Inserisci la stessa chiave casuale sui due dispositivi. Internet non è necessario."
+  },
+  "Enter three initials": {
+    "es": "Introduce tres iniciales",
+    "it": "Inserisci tre iniziali"
+  },
+  "Español": {
+    "es": "Español",
+    "it": "Español"
+  },
+  "Event": {
+    "es": "Evento",
+    "it": "Evento"
+  },
+  "Every day": {
+    "es": "Cada día",
+    "it": "Ogni giorno"
+  },
+  "Exit game?": {
+    "es": "¿Salir del juego?",
+    "it": "Uscire dal gioco?"
+  },
+  "Expression": {
+    "es": "Expresión",
+    "it": "Espressione"
+  },
+  "External (SMA)": {
+    "es": "Externa (SMA)",
+    "it": "Esterna (SMA)"
+  },
+  "External uses the SMA connector: screw an 868 MHz antenna on before choosing it, transmitting without ": {
+    "es": "La antena externa usa SMA: conecta una antena de 868 MHz antes de elegirla; transmitir sin ",
+    "it": "L'antenna esterna usa SMA: collega un'antenna 868 MHz prima di selezionarla, trasmettere senza "
+  },
+  "External uses the SMA connector: screw an 868 MHz antenna on before choosing it, transmitting without one can damage the radio.": {
+    "es": "La antena externa usa SMA: conecta una antena de 868 MHz antes de elegirla; transmitir sin antena puede dañar la radio.",
+    "it": "L'antenna esterna usa SMA: collega un'antenna 868 MHz prima di selezionarla, trasmettere senza antenna può danneggiare la radio."
+  },
+  "Extract": {
+    "es": "Extraer",
+    "it": "Estrai"
+  },
+  "Failed": {
+    "es": "Error",
+    "it": "Operazione fallita"
+  },
+  "Fall alerts": {
+    "es": "Alertas de caída",
+    "it": "Allarmi caduta"
+  },
+  "Fall detected": {
+    "es": "Caída detectada",
+    "it": "Caduta rilevata"
+  },
+  "Fall detection": {
+    "es": "Detección de caídas",
+    "it": "Rilevamento cadute"
+  },
+  "Fallback tone": {
+    "es": "Tono de reserva",
+    "it": "Suoneria di riserva"
+  },
+  "Falling blocks, levels & spins": {
+    "es": "Bloques, niveles y giros",
+    "it": "Blocchi, livelli e rotazioni"
+  },
+  "Favorite saved in internal flash.": {
+    "es": "Favorito guardado en la flash interna.",
+    "it": "Preferito salvato nella flash interna."
+  },
+  "Favorites on microSD": {
+    "es": "Favoritos en microSD",
+    "it": "Preferiti su microSD"
+  },
+  "Feb": {
+    "es": "Feb",
+    "it": "Feb"
+  },
+  "Fetching feed…": {
+    "es": "Descargando fuente…",
+    "it": "Scaricamento feed…"
+  },
+  "Field complete": {
+    "es": "Campo completado",
+    "it": "Campo completato"
+  },
+  "File or link unavailable.": {
+    "es": "Archivo o enlace no disponible.",
+    "it": "File o collegamento non disponibile."
+  },
+  "Files": {
+    "es": "Archivos",
+    "it": "File"
+  },
+  "Find": {
+    "es": "Buscar",
+    "it": "Cerca"
+  },
+  "Find a setting": {
+    "es": "Buscar un ajuste",
+    "it": "Cerca impostazione"
+  },
+  "Firmware": {
+    "es": "Firmware",
+    "it": "Firmware"
+  },
+  "Five quick presses of BOOT open three sliders. An explicit full swipe is required. The contact number is not shown on the locked screen. A confirmed call can temporarily enable the modem even in radio silence. The contact needs a registered cellular network; 112 may work with limited service. Never test a real emergency call.": {
+    "es": "Cinco pulsaciones rápidas de BOOT abren tres deslizadores. Debes deslizarlos por completo. El número no aparece en el bloqueo. Una llamada confirmada puede activar el módem incluso en silencio de radio. El contacto requiere red móvil registrada; el 112 puede funcionar con servicio limitado. No pruebes una llamada de emergencia real.",
+    "it": "Cinque tocchi rapidi di BOOT aprono tre slider. Serve uno scorrimento completo. Il numero non appare sul blocco. Una chiamata confermata può attivare il modem anche in silenzio radio. Il contatto richiede rete cellulare registrata; il 112 può funzionare con servizio limitato. Non provare una vera chiamata di emergenza."
+  },
+  "Flash encryption": {
+    "es": "Cifrado de flash",
+    "it": "Cifratura flash"
+  },
+  "Folder": {
+    "es": "Carpeta",
+    "it": "Cartella"
+  },
+  "Font family": {
+    "es": "Familia de fuentes",
+    "it": "Famiglia font"
+  },
+  "Forget": {
+    "es": "Olvidar",
+    "it": "Dimentica"
+  },
+  "Forget device?": {
+    "es": "¿Olvidar dispositivo?",
+    "it": "Dimenticare il dispositivo?"
+  },
+  "Forget hub": {
+    "es": "Olvidar hub",
+    "it": "Dimentica hub"
+  },
+  "Format": {
+    "es": "Formato",
+    "it": "Formato"
+  },
+  "Frequency, bandwidth, spreading factor and coding rate come from the network and must match every node ": {
+    "es": "Frecuencia, ancho de banda, factor de dispersión y tasa de código dependen de la red y deben coincidir en cada nodo ",
+    "it": "Frequenza, larghezza di banda, spreading factor e coding rate dipendono dalla rete e devono coincidere in ogni nodo "
+  },
+  "Frequency, bandwidth, spreading factor and coding rate come from the network and must match every node on the mesh. They are not changed from here. Access code: Reticulum > Advanced.": {
+    "es": "Frecuencia, ancho de banda, factor de dispersión y tasa de código dependen de la red y deben coincidir en cada nodo de la malla. No se modifican aquí. Código de acceso: Reticulum > Avanzado.",
+    "it": "Frequenza, larghezza di banda, spreading factor e coding rate dipendono dalla rete e devono coincidere in ogni nodo della mesh. Non si modificano qui. Codice di accesso: Reticulum > Avanzate."
+  },
+  "Fresh invitation may be needed": {
+    "es": "Puede necesitarse una nueva invitación",
+    "it": "Può servire un nuovo invito"
+  },
+  "Fri": {
+    "es": "Vie",
+    "it": "Ven"
+  },
+  "Friday": {
+    "es": "Viernes",
+    "it": "Venerdì"
+  },
+  "Front light": {
+    "es": "Luz frontal",
+    "it": "Luce schermo"
+  },
+  "GBP": {
+    "es": "GBP",
+    "it": "GBP"
+  },
+  "GNSS": {
+    "es": "GNSS",
+    "it": "GNSS"
+  },
+  "GNSS and network time may correct the clock. After total power loss, set it again if no time source is available.": {
+    "es": "GNSS y la hora de red pueden corregir el reloj. Tras perder toda la alimentación, ajústalo si no hay fuente horaria.",
+    "it": "GNSS e ora di rete possono correggere l'orologio. Dopo una perdita totale di alimentazione, reimpostalo se manca una fonte oraria."
+  },
+  "Game music": {
+    "es": "Música del juego",
+    "it": "Musica del gioco"
+  },
+  "Game sound": {
+    "es": "Sonido del juego",
+    "it": "Audio gioco"
+  },
+  "Games": {
+    "es": "Juegos",
+    "it": "Giochi"
+  },
+  "Gateway": {
+    "es": "Puerta de enlace",
+    "it": "Gateway"
+  },
+  "Genre": {
+    "es": "Género",
+    "it": "Genere"
+  },
+  "Grow a signal trail": {
+    "es": "Alarga el rastro de señal",
+    "it": "Allunga la scia del segnale"
+  },
+  "HOLD  H": {
+    "es": "RESERVA H",
+    "it": "RISERVA H"
+  },
+  "HOLD  O": {
+    "es": "RESERVA O",
+    "it": "RISERVA O"
+  },
+  "Hardware RESET (RST)": {
+    "es": "RESET físico (RST)",
+    "it": "RESET hardware (RST)"
+  },
+  "Hardware power (QON)": {
+    "es": "Encendido físico (QON)",
+    "it": "Accensione hardware (QON)"
+  },
+  "Heard nodes": {
+    "es": "Nodos oídos",
+    "it": "Nodi ascoltati"
+  },
+  "Heard on the mesh": {
+    "es": "Oídos en la malla",
+    "it": "Ascoltati sulla mesh"
+  },
+  "Help": {
+    "es": "Ayuda",
+    "it": "Aiuto"
+  },
+  "Hide keys": {
+    "es": "Ocultar teclas",
+    "it": "Nascondi tasti"
+  },
+  "High": {
+    "es": "Alta",
+    "it": "Alta"
+  },
+  "High scores": {
+    "es": "Clasificación",
+    "it": "Classifica"
+  },
+  "Hold the power button\nto turn it on.": {
+    "es": "Mantén pulsado el botón\nde encendido.",
+    "it": "Tieni premuto il tasto power\nper accendere."
+  },
+  "Home / apps": {
+    "es": "Inicio / apps",
+    "it": "Home / app"
+  },
+  "Home preview": {
+    "es": "Vista previa de inicio",
+    "it": "Anteprima Home"
+  },
+  "Home screen shows": {
+    "es": "La pantalla de inicio muestra",
+    "it": "La Home mostra"
+  },
+  "Host": {
+    "es": "Servidor",
+    "it": "Host"
+  },
+  "Host key mismatch": {
+    "es": "Clave del host distinta",
+    "it": "Chiave host diversa"
+  },
+  "Hostname or IPv4 address. A changed server starts a new synchronization.": {
+    "es": "Nombre de host o IPv4. Cambiar el servidor reinicia la sincronización.",
+    "it": "Nome host o IPv4. Cambiando server riparte la sincronizzazione."
+  },
+  "Hour": {
+    "es": "Hora",
+    "it": "Ora"
+  },
+  "Hub": {
+    "es": "Hub",
+    "it": "Hub"
+  },
+  "Hub ": {
+    "es": "Hub ",
+    "it": "Hub "
+  },
+  "Hub access code": {
+    "es": "Código de acceso del hub",
+    "it": "Codice di accesso hub"
+  },
+  "Hub action failed": {
+    "es": "Acción del hub fallida",
+    "it": "Azione hub non riuscita"
+  },
+  "Hub busy; try again": {
+    "es": "Hub ocupado; reintenta",
+    "it": "Hub occupato; riprova"
+  },
+  "Hub changed; reopen this view": {
+    "es": "Hub cambiado; vuelve a abrir esta vista",
+    "it": "Hub modificato; riapri la schermata"
+  },
+  "Hub channel list was invalid": {
+    "es": "Lista de canales del hub no válida",
+    "it": "Lista canali dell'hub non valida"
+  },
+  "Hub commands (/...) are not supported here": {
+    "es": "Los comandos del hub (/...) no se admiten aquí",
+    "it": "I comandi hub (/...) non sono supportati qui"
+  },
+  "Hub does not support this action": {
+    "es": "El hub no admite esta acción",
+    "it": "L'hub non supporta questa azione"
+  },
+  "Hub not saved": {
+    "es": "Hub no guardado",
+    "it": "Hub non salvato"
+  },
+  "Hub rejected the greeting": {
+    "es": "El hub rechazó el saludo",
+    "it": "L'hub ha rifiutato il saluto"
+  },
+  "Hub sent an unsupported attachment or long greeting. Text chat remains available.": {
+    "es": "El hub envió un adjunto no admitido o un saludo largo. El chat de texto sigue disponible.",
+    "it": "L'hub ha inviato un allegato non supportato o un saluto lungo. La chat testuale resta disponibile."
+  },
+  "Hub unavailable": {
+    "es": "Hub no disponible",
+    "it": "Hub non disponibile"
+  },
+  "Hub unavailable; reconnecting": {
+    "es": "Hub no disponible; reconectando",
+    "it": "Hub non disponibile; riconnessione"
+  },
+  "I/O expander": {
+    "es": "Expansor I/O",
+    "it": "Espansore I/O"
+  },
+  "IP address": {
+    "es": "Dirección IP",
+    "it": "Indirizzo IP"
+  },
+  "IP data is off; calls, SMS and 112 remain available if the modem is registered.": {
+    "es": "Datos IP desactivados; llamadas, SMS y 112 disponibles si el módem está registrado.",
+    "it": "Dati IP spenti; chiamate, SMS e 112 disponibili se il modem è registrato."
+  },
+  "IP settings": {
+    "es": "Ajustes IP",
+    "it": "Impostazioni IP"
+  },
+  "IP transport": {
+    "es": "Transporte IP",
+    "it": "Trasporto IP"
+  },
+  "IPv4": {
+    "es": "IPv4",
+    "it": "IPv4"
+  },
+  "Image not loaded": {
+    "es": "Imagen no cargada",
+    "it": "Immagine non caricata"
+  },
+  "Import": {
+    "es": "Importar",
+    "it": "Importa"
+  },
+  "Import from SD": {
+    "es": "Importar de SD",
+    "it": "Importa da SD"
+  },
+  "In your contacts": {
+    "es": "En tus contactos",
+    "it": "Nei tuoi contatti"
+  },
+  "Incoming": {
+    "es": "Entrantes",
+    "it": "In arrivo"
+  },
+  "Incoming call": {
+    "es": "Llamada entrante",
+    "it": "Chiamata in arrivo"
+  },
+  "Incoming call. Retry 112 if needed.": {
+    "es": "Llamada entrante. Reintenta el 112 si es necesario.",
+    "it": "Chiamata in arrivo. Riprova il 112 se necessario."
+  },
+  "Info": {
+    "es": "Info",
+    "it": "Info"
+  },
+  "Insert a microSD card to record voice notes.": {
+    "es": "Inserta una microSD para grabar notas de voz.",
+    "it": "Inserisci una microSD per registrare note vocali."
+  },
+  "Insert the microSD containing the latest favorites.": {
+    "es": "Inserta la microSD con los favoritos más recientes.",
+    "it": "Inserisci la microSD con i preferiti più recenti."
+  },
+  "Interfaces": {
+    "es": "Interfaces",
+    "it": "Interfacce"
+  },
+  "Internal": {
+    "es": "Interna",
+    "it": "Interna"
+  },
+  "Internal (default)": {
+    "es": "Interna (predet.)",
+    "it": "Interna (predef.)"
+  },
+  "Internal flash": {
+    "es": "Flash interna",
+    "it": "Flash interna"
+  },
+  "Internal flash and microSD have no writable space.": {
+    "es": "Flash interna y microSD sin espacio de escritura.",
+    "it": "Flash interna e microSD prive di spazio scrivibile."
+  },
+  "Internal flash unavailable and microSD is full.": {
+    "es": "Flash interna no disponible y microSD llena.",
+    "it": "Flash interna non disponibile e microSD piena."
+  },
+  "Internal flash unavailable.": {
+    "es": "Flash interna no disponible.",
+    "it": "Flash interna non disponibile."
+  },
+  "Internal flash unavailable. Insert a microSD card.": {
+    "es": "Flash interna no disponible. Inserta una microSD.",
+    "it": "Flash interna non disponibile. Inserisci una microSD."
+  },
+  "Internal flash unavailable; favorite saved to microSD.": {
+    "es": "Flash interna no disponible; favorito guardado en microSD.",
+    "it": "Flash interna non disponibile; preferito salvato su microSD."
+  },
+  "Internal tone": {
+    "es": "Tono interno",
+    "it": "Suoneria interna"
+  },
+  "Interrupt": {
+    "es": "Interrumpir",
+    "it": "Interrompi"
+  },
+  "Invalid IPv4": {
+    "es": "IPv4 no válida",
+    "it": "IPv4 non valida"
+  },
+  "Invalid SSH settings": {
+    "es": "Ajustes SSH no válidos",
+    "it": "Impostazioni SSH non valide"
+  },
+  "Invalid URL or favorites limit reached.": {
+    "es": "URL no válida o límite de favoritos alcanzado.",
+    "it": "URL non valido o limite dei preferiti raggiunto."
+  },
+  "Invalid address": {
+    "es": "Dirección no válida",
+    "it": "Indirizzo non valido"
+  },
+  "Invalid code": {
+    "es": "Código no válido",
+    "it": "Codice non valido"
+  },
+  "Invalid configuration. No changes made.": {
+    "es": "Configuración no válida. Sin cambios.",
+    "it": "Configurazione non valida. Nessuna modifica."
+  },
+  "Invalid date": {
+    "es": "Fecha inválida",
+    "it": "Data non valida"
+  },
+  "Invalid date or time": {
+    "es": "Fecha u hora no válida",
+    "it": "Data o ora non valida"
+  },
+  "Invalid expression": {
+    "es": "Expresión inválida",
+    "it": "Espressione non valida"
+  },
+  "Invalid hash": {
+    "es": "Hash no válido",
+    "it": "Hash non valido"
+  },
+  "Invalid name": {
+    "es": "Nombre no válido",
+    "it": "Nome non valido"
+  },
+  "Invalid number": {
+    "es": "Número no válido",
+    "it": "Numero non valido"
+  },
+  "Invalid pattern": {
+    "es": "Secuencia no válida",
+    "it": "Sequenza non valida"
+  },
+  "Invalid server": {
+    "es": "Servidor no válido",
+    "it": "Server non valido"
+  },
+  "Invalid time": {
+    "es": "Hora no válida",
+    "it": "Orario non valido"
+  },
+  "Invert": {
+    "es": "Invertir",
+    "it": "Inverti"
+  },
+  "It cannot be empty": {
+    "es": "No puede estar vacío",
+    "it": "Non può essere vuoto"
+  },
+  "It goes out like a message: see its ticks": {
+    "es": "Se envía como mensaje: revisa las marcas",
+    "it": "Viene inviata come messaggio: controlla le spunte"
+  },
+  "It keeps messages for you while you are unreachable; Sync now and the timed sync fetch them.": {
+    "es": "Guarda mensajes cuando no estás accesible; Sinc. ahora y sinc. periódica los recuperan.",
+    "it": "Conserva i messaggi mentre sei irraggiungibile; Sync ora e sync periodico li recuperano."
+  },
+  "It needs a name": {
+    "es": "Se necesita un nombre",
+    "it": "Serve un nome"
+  },
+  "It needs a name and a phone number or LXMF address": {
+    "es": "Se necesita nombre y número o dirección LXMF",
+    "it": "Servono un nome e un numero o indirizzo LXMF"
+  },
+  "Italiano": {
+    "es": "Italiano",
+    "it": "Italiano"
+  },
+  "Its messages are removed from this device. The hub and the others keep theirs.": {
+    "es": "Se eliminan los mensajes de este dispositivo. El hub y los demás los conservan.",
+    "it": "I messaggi vengono rimossi da questo dispositivo. L'hub e gli altri li conservano."
+  },
+  "Jan": {
+    "es": "Ene",
+    "it": "Gen"
+  },
+  "Join": {
+    "es": "Unirse",
+    "it": "Entra"
+  },
+  "Join #": {
+    "es": "Unirse a #",
+    "it": "Entra in #"
+  },
+  "Join a channel to personalize it. Existing overrides stay saved.": {
+    "es": "Entra en un canal para personalizarlo. Los ajustes se conservan.",
+    "it": "Entra in un canale per personalizzarlo. Le modifiche restano salvate."
+  },
+  "Join a room": {
+    "es": "Unirse a una sala",
+    "it": "Entra in una stanza"
+  },
+  "Join a room by name": {
+    "es": "Unirse a sala por nombre",
+    "it": "Entra in una stanza per nome"
+  },
+  "Join this channel first": {
+    "es": "Únete primero a este canal",
+    "it": "Entra prima nel canale"
+  },
+  "Jul": {
+    "es": "Jul",
+    "it": "Lug"
+  },
+  "Jun": {
+    "es": "Jun",
+    "it": "Giu"
+  },
+  "Key feedback": {
+    "es": "Respuesta de teclas",
+    "it": "Feedback tasti"
+  },
+  "Key help": {
+    "es": "Ayuda de teclas",
+    "it": "Aiuto tasti"
+  },
+  "Key sound": {
+    "es": "Sonido de teclas",
+    "it": "Suono tasti"
+  },
+  "Keyboard": {
+    "es": "Teclado",
+    "it": "Tastiera"
+  },
+  "Keyboard & touch": {
+    "es": "Teclado y táctil",
+    "it": "Tastiera e touch"
+  },
+  "Keyboard light": {
+    "es": "Luz del teclado",
+    "it": "Luce tastiera"
+  },
+  "Keys": {
+    "es": "Teclas",
+    "it": "Tasti"
+  },
+  "Known paths": {
+    "es": "Rutas conocidas",
+    "it": "Percorsi noti"
+  },
+  "LTE": {
+    "es": "LTE",
+    "it": "LTE"
+  },
+  "LTE !": {
+    "es": "LTE !",
+    "it": "LTE !"
+  },
+  "LTE carries the Reticulum hub (Reticulum > IP transport) when the priority lets it. APN: set on the modem ": {
+    "es": "LTE conecta al nodo Reticulum (Reticulum > Transporte IP) según la prioridad. APN: en el módem ",
+    "it": "LTE raggiunge il nodo Reticulum (Reticulum > Trasporto IP) secondo la priorità. APN: sul modem "
+  },
+  "LTE carries the Reticulum hub (Reticulum > IP transport) when the priority lets it. APN: set on the modem (console, owner only).": {
+    "es": "LTE conecta al nodo Reticulum (Reticulum > Transporte IP) según la prioridad. APN: en el módem (consola, solo propietario).",
+    "it": "LTE raggiunge il nodo Reticulum (Reticulum > Trasporto IP) secondo la priorità. APN: sul modem (console, solo proprietario)."
+  },
+  "LTE carries the Reticulum hub (Reticulum > Reticulum over IP) when the priority lets it. APN: set on the modem ": {
+    "es": "LTE conecta al nodo Reticulum (Reticulum > Reticulum por IP) según la prioridad. APN: en el módem ",
+    "it": "LTE raggiunge il nodo Reticulum (Reticulum > Reticulum su IP) secondo la priorità. APN: sul modem "
+  },
+  "LTE carries the Reticulum hub (Reticulum > Reticulum over IP) when the priority lets it. APN: set on the modem (console, owner only).": {
+    "es": "LTE conecta al nodo Reticulum (Reticulum > Reticulum por IP) según la prioridad. APN: en el módem (consola, solo propietario).",
+    "it": "LTE raggiunge il nodo Reticulum (Reticulum > Reticulum su IP) secondo la priorità. APN: sul modem (console, solo proprietario)."
+  },
+  "LTE comes up when a message has not left over LoRa within 15 s, for Sync now, and on the timed ": {
+    "es": "LTE se activa cuando un mensaje no sale por LoRa en 15 s, con Sinc. ahora y en la sinc. ",
+    "it": "LTE si attiva quando un messaggio non esce via LoRa entro 15 s, con Sync ora e durante il sync "
+  },
+  "LTE comes up when a message has not left over LoRa within 15 s, for Sync now, and on the timed sync; it goes down a minute after the last use (at most 5 min per session). Messages sent to you while you are out of LoRa range wait on the propagation node until the next sync.": {
+    "es": "LTE se activa cuando un mensaje no sale por LoRa en 15 s, con Sinc. ahora y en la sinc. periódica; se desactiva un minuto tras el último uso (máx. 5 min por sesión). Los mensajes que recibas fuera del alcance LoRa esperan en el nodo de propagación hasta la próxima sinc.",
+    "it": "LTE si attiva quando un messaggio non esce via LoRa entro 15 s, con Sync ora e durante il sync periodico; si spegne un minuto dopo l'ultimo uso (max 5 min per sessione). I messaggi inviati fuori copertura LoRa attendono sul nodo di propagazione fino al prossimo sync."
+  },
+  "LTE off": {
+    "es": "LTE apagado",
+    "it": "LTE spento"
+  },
+  "LTE only": {
+    "es": "Solo LTE",
+    "it": "Solo LTE"
+  },
+  "LTE!": {
+    "es": "LTE!",
+    "it": "LTE!"
+  },
+  "LTE, then Wi-Fi": {
+    "es": "LTE, luego Wi-Fi",
+    "it": "LTE, poi Wi-Fi"
+  },
+  "LTE?": {
+    "es": "LTE?",
+    "it": "LTE?"
+  },
+  "LXMF": {
+    "es": "LXMF",
+    "it": "LXMF"
+  },
+  "LXMF ": {
+    "es": "LXMF ",
+    "it": "LXMF "
+  },
+  "LXMF (mesh)": {
+    "es": "LXMF (malla)",
+    "it": "LXMF (mesh)"
+  },
+  "LXMF Direct": {
+    "es": "LXMF directo",
+    "it": "LXMF diretto"
+  },
+  "LXMF address": {
+    "es": "Dirección LXMF",
+    "it": "Indirizzo LXMF"
+  },
+  "LXMF address (32 hex digits)": {
+    "es": "Dirección LXMF (32 dígitos hex)",
+    "it": "Indirizzo LXMF (32 cifre hex)"
+  },
+  "LXMF destination": {
+    "es": "Destino LXMF",
+    "it": "Destinazione LXMF"
+  },
+  "LXMF name": {
+    "es": "Nombre LXMF",
+    "it": "Nome LXMF"
+  },
+  "LXMF node": {
+    "es": "Nodo LXMF",
+    "it": "Nodo LXMF"
+  },
+  "LXMF recipient": {
+    "es": "Destinatario LXMF",
+    "it": "Destinatario LXMF"
+  },
+  "Language": {
+    "es": "Idioma",
+    "it": "Lingua"
+  },
+  "Large": {
+    "es": "Grande",
+    "it": "Grande"
+  },
+  "Last announce": {
+    "es": "Último anuncio",
+    "it": "Ultimo annuncio"
+  },
+  "Last sync": {
+    "es": "Última sinc.",
+    "it": "Ultimo sync"
+  },
+  "Leave": {
+    "es": "Salir",
+    "it": "Esci"
+  },
+  "Leave #": {
+    "es": "Salir de #",
+    "it": "Esci da #"
+  },
+  "Leave blank to use the device name.": {
+    "es": "Deja vacío para usar el nombre del dispositivo.",
+    "it": "Lascia vuoto per usare il nome del dispositivo."
+  },
+  "Leave room": {
+    "es": "Salir de la sala",
+    "it": "Esci dalla stanza"
+  },
+  "Leaves every room until you connect again. Bothy never connects to a hub by itself.": {
+    "es": "Sales de todas las salas hasta que vuelvas a conectar. Bothy nunca conecta solo a un hub.",
+    "it": "Esci da tutte le stanze fino alla prossima connessione. Bothy non si connette da solo a un hub."
+  },
+  "Left (heart)": {
+    "es": "Izquierda (corazón)",
+    "it": "Sinistra (cuore)"
+  },
+  "Library": {
+    "es": "Biblioteca",
+    "it": "Biblioteca"
+  },
+  "Lifetime": {
+    "es": "Total histórico",
+    "it": "Totale storico"
+  },
+  "Listening": {
+    "es": "En espera",
+    "it": "In ascolto"
+  },
+  "LoRa": {
+    "es": "LoRa",
+    "it": "LoRa"
+  },
+  "LoRa ": {
+    "es": "LoRa ",
+    "it": "LoRa "
+  },
+  "LoRa !": {
+    "es": "LoRa !",
+    "it": "LoRa !"
+  },
+  "LoRa RX": {
+    "es": "LoRa RX",
+    "it": "LoRa RX"
+  },
+  "LoRa RX ": {
+    "es": "LoRa RX ",
+    "it": "LoRa RX "
+  },
+  "LoRa RX only": {
+    "es": "LoRa solo RX",
+    "it": "LoRa solo RX"
+  },
+  "LoRa access code": {
+    "es": "Código de acceso LoRa",
+    "it": "Codice di accesso LoRa"
+  },
+  "Loading...": {
+    "es": "Cargando...",
+    "it": "Caricamento..."
+  },
+  "Local GPS": {
+    "es": "GPS local",
+    "it": "GPS locale"
+  },
+  "Lock": {
+    "es": "Bloquear",
+    "it": "Blocca"
+  },
+  "Lock / PIN": {
+    "es": "Bloqueo / PIN",
+    "it": "Blocco / PIN"
+  },
+  "Lock storage unavailable.": {
+    "es": "Almacén del bloqueo no disponible.",
+    "it": "Archivio del blocco non disponibile."
+  },
+  "Lock the device to see it.": {
+    "es": "Bloquea el dispositivo para verlo.",
+    "it": "Blocca il dispositivo per vederlo."
+  },
+  "London": {
+    "es": "Londres",
+    "it": "Londra"
+  },
+  "Los Angeles": {
+    "es": "Los Ángeles",
+    "it": "Los Angeles"
+  },
+  "Low": {
+    "es": "Baja",
+    "it": "Bassa"
+  },
+  "Lv ": {
+    "es": "Niv ",
+    "it": "Liv "
+  },
+  "MP3 radio over Wi-Fi or LTE": {
+    "es": "Radio MP3 por Wi-Fi o LTE",
+    "it": "Radio MP3 via Wi-Fi o LTE"
+  },
+  "Main action": {
+    "es": "Acción principal",
+    "it": "Azione principale"
+  },
+  "Mar": {
+    "es": "Mar",
+    "it": "Mar"
+  },
+  "Maximum 24 entries and 8 seconds.": {
+    "es": "Máximo 24 elementos y 8 segundos.",
+    "it": "Massimo 24 elementi e 8 secondi."
+  },
+  "Maximum eight segments per send.": {
+    "es": "Máximo ocho segmentos por envío.",
+    "it": "Massimo otto segmenti per invio."
+  },
+  "May": {
+    "es": "May",
+    "it": "Mag"
+  },
+  "Media": {
+    "es": "Multimedia",
+    "it": "Media"
+  },
+  "Medium": {
+    "es": "Media",
+    "it": "Media"
+  },
+  "Melody composer": {
+    "es": "Componer melodía",
+    "it": "Componi melodia"
+  },
+  "Memory integrity check failed": {
+    "es": "Falló la comprobación de memoria",
+    "it": "Controllo integrità memoria fallito"
+  },
+  "Mesh (LoRa, Reticulum)": {
+    "es": "Malla (LoRa, Reticulum)",
+    "it": "Mesh (LoRa, Reticulum)"
+  },
+  "Mesh or recipient unavailable.": {
+    "es": "Malla o destinatario no disponible.",
+    "it": "Mesh o destinatario non disponibile."
+  },
+  "Message": {
+    "es": "Mensaje",
+    "it": "Messaggio"
+  },
+  "Message banners": {
+    "es": "Avisos de mensajes",
+    "it": "Banner messaggi"
+  },
+  "Message not sent.": {
+    "es": "Mensaje no enviado.",
+    "it": "Messaggio non inviato."
+  },
+  "Message storage failed": {
+    "es": "No se pudo almacenar el mensaje",
+    "it": "Salvataggio messaggio non riuscito"
+  },
+  "Message too long or link busy.": {
+    "es": "Mensaje largo o enlace ocupado.",
+    "it": "Messaggio troppo lungo o collegamento occupato."
+  },
+  "Messages over a link are not affected.": {
+    "es": "Los mensajes por enlace no se ven afectados.",
+    "it": "I messaggi su link non sono interessati."
+  },
+  "Messaging": {
+    "es": "Mensajes",
+    "it": "Messaggi"
+  },
+  "Microphone capture interrupted. Check audio hardware or microSD speed.": {
+    "es": "Grabación interrumpida. Comprueba el audio o la velocidad de la microSD.",
+    "it": "Registrazione interrotta. Controlla audio o velocità della microSD."
+  },
+  "Microphone disabled": {
+    "es": "Micrófono desactivado",
+    "it": "Microfono disattivato"
+  },
+  "Microphone disabled in Privacy.": {
+    "es": "Micrófono desactivado en Privacidad.",
+    "it": "Microfono disattivato in Privacy."
+  },
+  "Microphone unavailable": {
+    "es": "Micrófono no disponible",
+    "it": "Microfono non disponibile"
+  },
+  "Minute": {
+    "es": "Minuto",
+    "it": "Minuto"
+  },
+  "Missed": {
+    "es": "Perdidas",
+    "it": "Perse"
+  },
+  "Missed call": {
+    "es": "Llamada perdida",
+    "it": "Chiamata persa"
+  },
+  "Mobile data": {
+    "es": "Datos móviles",
+    "it": "Dati mobili"
+  },
+  "Mobile network": {
+    "es": "Red móvil",
+    "it": "Rete mobile"
+  },
+  "Mock queued": {
+    "es": "SOS simulado en cola",
+    "it": "SOS simulato in coda"
+  },
+  "Modem": {
+    "es": "Módem",
+    "it": "Modem"
+  },
+  "Modem disabled": {
+    "es": "Módem desactivado",
+    "it": "Modem disattivato"
+  },
+  "Modem not changed": {
+    "es": "Módem sin cambios",
+    "it": "Modem non modificato"
+  },
+  "Modem not ready or busy.": {
+    "es": "Módem no listo u ocupado.",
+    "it": "Modem non pronto o occupato."
+  },
+  "Modem queue busy. Try again.": {
+    "es": "Cola del módem ocupada. Reintenta.",
+    "it": "Coda modem occupata. Riprova."
+  },
+  "Modem start or registration timed out. Use another working phone.": {
+    "es": "Inicio o registro del módem agotado. Usa otro teléfono operativo.",
+    "it": "Avvio o registrazione modem scaduti. Usa un altro telefono funzionante."
+  },
+  "Modem unavailable. Retry or use another phone.": {
+    "es": "Módem no disponible. Reintenta o usa otro teléfono.",
+    "it": "Modem non disponibile. Riprova o usa un altro telefono."
+  },
+  "Mon": {
+    "es": "Lun",
+    "it": "Lun"
+  },
+  "Monday": {
+    "es": "Lunes",
+    "it": "Lunedì"
+  },
+  "Month": {
+    "es": "Mes",
+    "it": "Mese"
+  },
+  "More": {
+    "es": "Más",
+    "it": "Altro"
+  },
+  "Morning": {
+    "es": "Mañana",
+    "it": "Mattino"
+  },
+  "Motion wake": {
+    "es": "Activar por movimiento",
+    "it": "Risveglio movimento"
+  },
+  "Mute": {
+    "es": "Silenciar",
+    "it": "Muto"
+  },
+  "NEXT": {
+    "es": "SIGUIENTE",
+    "it": "PROSSIMO"
+  },
+  "NTP server": {
+    "es": "Servidor NTP",
+    "it": "Server NTP"
+  },
+  "Name": {
+    "es": "Nombre",
+    "it": "Nome"
+  },
+  "Name override": {
+    "es": "Nombre personalizado",
+    "it": "Nome personalizzato"
+  },
+  "Navigation": {
+    "es": "Navegación",
+    "it": "Navigazione"
+  },
+  "Nearby Bothy devices": {
+    "es": "Bothy cercanos",
+    "it": "Bothy nelle vicinanze"
+  },
+  "Neither LoRa nor the hub is available": {
+    "es": "Ni LoRa ni el nodo TCP están disponibles",
+    "it": "Né LoRa né il nodo TCP sono disponibili"
+  },
+  "Network": {
+    "es": "Red",
+    "it": "Rete"
+  },
+  "Network name": {
+    "es": "Nombre de red",
+    "it": "Nome rete"
+  },
+  "Network name (SSID)": {
+    "es": "Nombre de red (SSID)",
+    "it": "Nome rete (SSID)"
+  },
+  "Network time": {
+    "es": "Hora de red",
+    "it": "Ora di rete"
+  },
+  "Network time (NTP)": {
+    "es": "Hora de red (NTP)",
+    "it": "Ora di rete (NTP)"
+  },
+  "Network unavailable": {
+    "es": "Red no disponible",
+    "it": "Rete non disponibile"
+  },
+  "Never": {
+    "es": "Nunca",
+    "it": "Mai"
+  },
+  "New": {
+    "es": "Nuevo",
+    "it": "Nuovo"
+  },
+  "New SIM PIN": {
+    "es": "Nuevo PIN SIM",
+    "it": "Nuovo PIN SIM"
+  },
+  "New York": {
+    "es": "Nueva York",
+    "it": "New York"
+  },
+  "New code (6+)": {
+    "es": "Código nuevo (6+)",
+    "it": "Nuovo codice (6+)"
+  },
+  "New contact": {
+    "es": "Nuevo contacto",
+    "it": "Nuovo contatto"
+  },
+  "New folder": {
+    "es": "Nueva carpeta",
+    "it": "Nuova cartella"
+  },
+  "New high score": {
+    "es": "Nuevo récord",
+    "it": "Nuovo record"
+  },
+  "New message": {
+    "es": "Nuevo mensaje",
+    "it": "Nuovo messaggio"
+  },
+  "New messages": {
+    "es": "Mensajes nuevos",
+    "it": "Nuovi messaggi"
+  },
+  "Nickname": {
+    "es": "Apodo",
+    "it": "Nickname"
+  },
+  "No": {
+    "es": "No",
+    "it": "No"
+  },
+  "No LXMF contacts": {
+    "es": "Sin contactos LXMF",
+    "it": "Nessun contatto LXMF"
+  },
+  "No SIM": {
+    "es": "Sin SIM",
+    "it": "SIM assente"
+  },
+  "No WAV files": {
+    "es": "No hay archivos WAV",
+    "it": "Nessun file WAV"
+  },
+  "No alarms": {
+    "es": "Sin alarmas",
+    "it": "Nessuna sveglia"
+  },
+  "No announces heard yet.": {
+    "es": "No hay anuncios recibidos.",
+    "it": "Nessun annuncio ricevuto."
+  },
+  "No audio recorded": {
+    "es": "No se grabó audio",
+    "it": "Nessun audio registrato"
+  },
+  "No calls yet.": {
+    "es": "No hay llamadas.",
+    "it": "Nessuna chiamata."
+  },
+  "No contacts yet.": {
+    "es": "No hay contactos.",
+    "it": "Nessun contatto."
+  },
+  "No conversations yet. Tap + New.": {
+    "es": "Sin conversaciones. Pulsa + Nuevo.",
+    "it": "Nessuna chat. Tocca + Nuovo."
+  },
+  "No emergency contact": {
+    "es": "Sin contacto SOS",
+    "it": "Nessun contatto SOS"
+  },
+  "No feed entries": {
+    "es": "Sin noticias",
+    "it": "Nessuna notizia"
+  },
+  "No files": {
+    "es": "Sin archivos",
+    "it": "Nessun file"
+  },
+  "No hub": {
+    "es": "Sin hub",
+    "it": "Nessun hub"
+  },
+  "No hub heard yet. Hubs announce themselves on the mesh; wait a few minutes.": {
+    "es": "No se ha oído ningún hub. Se anuncian en la malla; espera unos minutos.",
+    "it": "Nessun hub rilevato. Gli hub si annunciano sulla mesh; attendi qualche minuto."
+  },
+  "No icons": {
+    "es": "Sin iconos",
+    "it": "Nessuna icona"
+  },
+  "No matching settings.": {
+    "es": "No hay resultados.",
+    "it": "Nessun risultato."
+  },
+  "No message icons": {
+    "es": "Sin iconos de mensajes",
+    "it": "Nessuna icona messaggio"
+  },
+  "No messages here yet.": {
+    "es": "No hay mensajes aquí.",
+    "it": "Nessun messaggio qui."
+  },
+  "No messages yet.": {
+    "es": "No hay mensajes.",
+    "it": "Nessun messaggio."
+  },
+  "No networks found. Scan again, or type the name.": {
+    "es": "No se encontraron redes. Busca de nuevo o escribe el nombre.",
+    "it": "Nessuna rete trovata. Cerca ancora o digita il nome."
+  },
+  "No notes": {
+    "es": "Sin notas",
+    "it": "Nessuna nota"
+  },
+  "No observed join restriction": {
+    "es": "Sin restricción de acceso observada",
+    "it": "Nessuna restrizione di accesso"
+  },
+  "No phone contacts": {
+    "es": "Sin contactos telefónicos",
+    "it": "Nessun contatto telefonico"
+  },
+  "No propagation node yet": {
+    "es": "Sin nodo de propagación",
+    "it": "Nessun nodo di propagazione"
+  },
+  "No propagation node: Settings > Reticulum": {
+    "es": "Sin nodo de propagación: Ajustes > Reticulum",
+    "it": "Nessun nodo di propagazione: Impostazioni > Reticulum"
+  },
+  "No rooms yet: open All rooms, or join one by name.": {
+    "es": "Sin salas: abre Todas las salas o únete por nombre.",
+    "it": "Nessuna stanza: apri Tutte le stanze o entra per nome."
+  },
+  "No saved networks yet.": {
+    "es": "No hay redes guardadas.",
+    "it": "Nessuna rete salvata."
+  },
+  "No tasks": {
+    "es": "Sin tareas",
+    "it": "Nessuna attività"
+  },
+  "No usable IP connection, or connection lost.": {
+    "es": "Conexión IP no disponible o interrumpida.",
+    "it": "Connessione IP assente o interrotta."
+  },
+  "Node": {
+    "es": "Nodo",
+    "it": "Nodo"
+  },
+  "None": {
+    "es": "Ninguna",
+    "it": "Nessuna"
+  },
+  "Not active": {
+    "es": "No activo",
+    "it": "Non attiva"
+  },
+  "Not available in this build.": {
+    "es": "No disponible en esta versión.",
+    "it": "Non disponibile in questa versione."
+  },
+  "Not enough free space on the microSD card.": {
+    "es": "Espacio libre insuficiente en la microSD.",
+    "it": "Spazio libero insufficiente sulla microSD."
+  },
+  "Not enough internal memory": {
+    "es": "Memoria interna insuficiente",
+    "it": "Memoria interna insufficiente"
+  },
+  "Not enough memory": {
+    "es": "Memoria insuficiente",
+    "it": "Memoria insufficiente"
+  },
+  "Not enough memory to start this operation.": {
+    "es": "Memoria insuficiente para iniciar la operación.",
+    "it": "Memoria insufficiente per avviare l'operazione."
+  },
+  "Not joined": {
+    "es": "No unido",
+    "it": "Non entrato"
+  },
+  "Not ready": {
+    "es": "No listo",
+    "it": "Non pronto"
+  },
+  "Not saved": {
+    "es": "No guardado",
+    "it": "Non salvato"
+  },
+  "Not sent": {
+    "es": "No enviado",
+    "it": "Non inviato"
+  },
+  "Not sent; text kept": {
+    "es": "No enviado; texto conservado",
+    "it": "Non inviato; testo conservato"
+  },
+  "Not set": {
+    "es": "Sin configurar",
+    "it": "Non impostato"
+  },
+  "Note": {
+    "es": "Nota",
+    "it": "Nota"
+  },
+  "Note/duration": {
+    "es": "Nota/duración",
+    "it": "Nota/durata"
+  },
+  "Notes": {
+    "es": "Notas",
+    "it": "Note"
+  },
+  "Notes A–G, optional #, octave 3–6, slash then milliseconds. R is a rest. Maximum 8 seconds.": {
+    "es": "Notas A–G, # opcional, octava 3–6, barra y milisegundos. R es silencio. Máximo 8 segundos.",
+    "it": "Note A–G, # facoltativo, ottava 3–6, barra poi millisecondi. R indica una pausa. Massimo 8 secondi."
+  },
+  "Nothing": {
+    "es": "Ninguna",
+    "it": "Nessuna"
+  },
+  "Nothing heard yet. LoRa RX is continuous; announces arrive over time.": {
+    "es": "No se ha oído ningún nodo. LoRa recibe continuamente; espera anuncios.",
+    "it": "Nessun nodo rilevato. LoRa riceve in continuo; attendi gli annunci."
+  },
+  "Notifications": {
+    "es": "Notificaciones",
+    "it": "Notifiche"
+  },
+  "Nov": {
+    "es": "Nov",
+    "it": "Nov"
+  },
+  "Now playing": {
+    "es": "En reproducción",
+    "it": "In riproduzione"
+  },
+  "Number": {
+    "es": "Número",
+    "it": "Numero"
+  },
+  "OK": {
+    "es": "OK",
+    "it": "OK"
+  },
+  "Oct": {
+    "es": "Oct",
+    "it": "Ott"
+  },
+  "Off": {
+    "es": "No",
+    "it": "No"
+  },
+  "Off (default)": {
+    "es": "No (predet.)",
+    "it": "No (predef.)"
+  },
+  "Office": {
+    "es": "Oficina",
+    "it": "Ufficio"
+  },
+  "Offline map rendering is not available in this build.": {
+    "es": "Mapas sin conexión no disponibles en esta versión.",
+    "it": "Mappe offline non disponibili in questa versione."
+  },
+  "On": {
+    "es": "Sí",
+    "it": "Sì"
+  },
+  "On call · ": {
+    "es": "En llamada · ",
+    "it": "In chiamata · "
+  },
+  "On demand": {
+    "es": "Bajo demanda",
+    "it": "Su richiesta"
+  },
+  "On every interface that is up": {
+    "es": "En cada interfaz activa",
+    "it": "Su ogni interfaccia attiva"
+  },
+  "On: announces and path requests without a valid RNS 1.6 stamp are dropped. Bothy's own are ": {
+    "es": "Sí: anuncios y solicitudes de ruta sin sello RNS 1.6 válido se descartan. Los de Bothy ",
+    "it": "Sì: annunci e richieste di percorso senza stamp RNS 1.6 valido vengono scartati. Quelli di Bothy "
+  },
+  "On: announces and path requests without a valid RNS 1.6 stamp are dropped. Bothy's own are always stamped.": {
+    "es": "Sí: anuncios y solicitudes de ruta sin sello RNS 1.6 válido se descartan. Los de Bothy siempre llevan sello.",
+    "it": "Sì: annunci e richieste di percorso senza stamp RNS 1.6 valido vengono scartati. Quelli di Bothy hanno sempre uno stamp."
+  },
+  "On: messages to you that were not encrypted to a ratchet key are refused (forward secrecy). ": {
+    "es": "Sí: se rechazan mensajes no cifrados con clave ratchet (secreto hacia adelante). ",
+    "it": "Sì: i messaggi non cifrati con chiave ratchet sono rifiutati (forward secrecy). "
+  },
+  "On: messages to you that were not encrypted to a ratchet key are refused (forward secrecy). Messages over a link are not affected.": {
+    "es": "Sí: se rechazan mensajes no cifrados con clave ratchet (secreto hacia adelante). Los mensajes por enlace no se ven afectados.",
+    "it": "Sì: i messaggi non cifrati con chiave ratchet sono rifiutati (forward secrecy). I messaggi su link non sono interessati."
+  },
+  "Once": {
+    "es": "Una vez",
+    "it": "Una volta"
+  },
+  "One press: configured action when unlocked; lock face / PIN toggle when locked. Five quick presses: emergency controls, regardless of lock or mapping.": {
+    "es": "Una pulsación: acción configurada al desbloquear; alterna bloqueo y PIN si está bloqueado. Cinco pulsaciones rápidas: emergencia, sin importar bloqueo o acción.",
+    "it": "Un tocco: azione configurata quando sbloccato; alterna blocco e PIN altrimenti. Cinque tocchi rapidi: emergenza, a prescindere dal blocco o dall'azione."
+  },
+  "Only in mesh (LXMF) conversations": {
+    "es": "Solo en conversaciones de malla (LXMF)",
+    "it": "Solo nelle chat mesh (LXMF)"
+  },
+  "Open Sans": {
+    "es": "Open Sans",
+    "it": "Open Sans"
+  },
+  "Open apps": {
+    "es": "Abrir apps",
+    "it": "Apri app"
+  },
+  "Open network: anyone nearby can see the traffic. Reticulum's own encryption still protects messages.": {
+    "es": "Red abierta: cualquiera cerca puede ver el tráfico. El cifrado Reticulum sigue protegiendo los mensajes.",
+    "it": "Rete aperta: chiunque nelle vicinanze può vedere il traffico. La cifratura Reticulum protegge comunque i messaggi."
+  },
+  "Ordinary calls, SMS and data stop. Confirmed 112 can temporarily start the modem.": {
+    "es": "Llamadas, SMS y datos normales se detienen. El 112 confirmado puede encender el módem temporalmente.",
+    "it": "Chiamate, SMS e dati ordinari si fermano. Il 112 confermato può avviare il modem temporaneamente."
+  },
+  "Other network": {
+    "es": "Otra red",
+    "it": "Altra rete"
+  },
+  "Outgoing": {
+    "es": "Salientes",
+    "it": "In uscita"
+  },
+  "P L Turn": {
+    "es": "P L Girar",
+    "it": "P L Ruota"
+  },
+  "PIN attempts left": {
+    "es": "Intentos PIN restantes",
+    "it": "Tentativi PIN rimasti"
+  },
+  "PN": {
+    "es": "PN",
+    "it": "PN"
+  },
+  "PPP bytes, not operator billing. Counts from this firmware version.": {
+    "es": "Bytes PPP, no facturación del operador. Recuento desde esta versión.",
+    "it": "Byte PPP, non fatturazione operatore. Conteggio da questa versione."
+  },
+  "PUK attempts left": {
+    "es": "Intentos PUK restantes",
+    "it": "Tentativi PUK rimasti"
+  },
+  "Page down": {
+    "es": "Página abajo",
+    "it": "Pagina giù"
+  },
+  "Page up": {
+    "es": "Página arriba",
+    "it": "Pagina su"
+  },
+  "Pair": {
+    "es": "Emparejar",
+    "it": "Abbina"
+  },
+  "Paired devices": {
+    "es": "Dispositivos emparejados",
+    "it": "Dispositivi abbinati"
+  },
+  "Partial channel list; join by name is available": {
+    "es": "Lista de canales parcial; puedes unirte por nombre",
+    "it": "Lista canali parziale; puoi entrare per nome"
+  },
+  "Passcode": {
+    "es": "Código",
+    "it": "Codice"
+  },
+  "Passcode changed": {
+    "es": "Código cambiado",
+    "it": "Codice modificato"
+  },
+  "Passcode unchanged": {
+    "es": "Código sin cambios",
+    "it": "Codice invariato"
+  },
+  "Passphrase": {
+    "es": "Frase de contraseña",
+    "it": "Frase segreta"
+  },
+  "Password": {
+    "es": "Contraseña",
+    "it": "Password"
+  },
+  "Pause": {
+    "es": "Pausa",
+    "it": "Pausa"
+  },
+  "Paused": {
+    "es": "En pausa",
+    "it": "In pausa"
+  },
+  "Paused | Space resume": {
+    "es": "Pausa | Espacio: reanudar",
+    "it": "Pausa | Spazio: riprendi"
+  },
+  "Pausing...": {
+    "es": "Pausando...",
+    "it": "Pausa..."
+  },
+  "Peer": {
+    "es": "Interlocutor",
+    "it": "Interlocutore"
+  },
+  "Phone": {
+    "es": "Teléfono",
+    "it": "Telefono"
+  },
+  "Phone contact storage limit reached.": {
+    "es": "Límite de contactos telefónicos alcanzado.",
+    "it": "Limite contatti telefonici raggiunto."
+  },
+  "Phone journal encryption": {
+    "es": "Cifrado del registro telefónico",
+    "it": "Cifratura registro telefono"
+  },
+  "Phone number": {
+    "es": "Número de teléfono",
+    "it": "Numero di telefono"
+  },
+  "Play": {
+    "es": "Reproducir",
+    "it": "Riproduci"
+  },
+  "Playback interrupted": {
+    "es": "Reproducción interrumpida",
+    "it": "Riproduzione interrotta"
+  },
+  "Playback stopped": {
+    "es": "Reproducción detenida",
+    "it": "Riproduzione fermata"
+  },
+  "Playback unavailable": {
+    "es": "Reproducción no disponible",
+    "it": "Riproduzione non disponibile"
+  },
+  "Player": {
+    "es": "Reproductor",
+    "it": "Lettore"
+  },
+  "Playing": {
+    "es": "Reproduciendo",
+    "it": "Riproduzione"
+  },
+  "Playing stream…": {
+    "es": "Reproduciendo emisión…",
+    "it": "Riproduzione stream…"
+  },
+  "Please wait...": {
+    "es": "Espera...",
+    "it": "Attendi..."
+  },
+  "Port": {
+    "es": "Puerto",
+    "it": "Porta"
+  },
+  "Possible fall": {
+    "es": "Posible caída",
+    "it": "Possibile caduta"
+  },
+  "Possible fall detected": {
+    "es": "Posible caída detectada",
+    "it": "Possibile caduta rilevata"
+  },
+  "Possible false alarms. GPS sampled locally; after 10 seconds, alert goes to configured contacts. SMS may start LTE. Radio silence is respected. Not a medical alarm.": {
+    "es": "Posibles falsas alarmas. GPS muestreado localmente; tras 10 segundos, SOS a los contactos configurados. SMS puede activar LTE. Respeta el silencio de radio. No es una alarma médica.",
+    "it": "Possibili falsi allarmi. GPS campionato localmente; dopo 10 secondi, SOS ai contatti configurati. SMS può avviare LTE. Rispetta il silenzio radio. Non è un allarme medico."
+  },
+  "Power": {
+    "es": "Energía",
+    "it": "Energia"
+  },
+  "Power off": {
+    "es": "Apagar",
+    "it": "Spegni"
+  },
+  "Preferences were not saved": {
+    "es": "Preferencias no guardadas",
+    "it": "Preferenze non salvate"
+  },
+  "Prepare Bluetooth before starting other services?": {
+    "es": "¿Preparar Bluetooth antes de los demás servicios?",
+    "it": "Preparare Bluetooth prima degli altri servizi?"
+  },
+  "Press the power button to turn it on.": {
+    "es": "Pulsa el botón de encendido para iniciarlo.",
+    "it": "Premi il tasto di accensione per avviarlo."
+  },
+  "Privacy": {
+    "es": "Privacidad",
+    "it": "Privacy"
+  },
+  "Private": {
+    "es": "Privado",
+    "it": "Privato"
+  },
+  "Private journal unavailable; check storage.": {
+    "es": "Registro privado no disponible; revisa el almacenamiento.",
+    "it": "Registro privato non disponibile; controlla la memoria."
+  },
+  "Private messages": {
+    "es": "Mensajes privados",
+    "it": "Messaggi privati"
+  },
+  "ProgCleanCo": {
+    "es": "ProgCleanCo",
+    "it": "ProgCleanCo"
+  },
+  "ProgCleanCo: Compact and Standard share the exact 7x13 body; Large doubles pixels. No synthetic bold.": {
+    "es": "ProgCleanCo: Compacto y Estándar comparten el cuerpo 7x13; Grande duplica los píxeles. Sin negrita sintética.",
+    "it": "ProgCleanCo: Compatto e Standard usano il corpo 7x13 esatto; Grande raddoppia i pixel. Nessun grassetto sintetico."
+  },
+  "Programmable BOOT": {
+    "es": "BOOT programable",
+    "it": "BOOT programmabile"
+  },
+  "Progress will be lost. Press any key to resume.": {
+    "es": "Se perderá la partida. Pulsa una tecla para continuar.",
+    "it": "La partita andrà persa. Premi un tasto per riprendere."
+  },
+  "Propagation node": {
+    "es": "Nodo de propagación",
+    "it": "Nodo di propagazione"
+  },
+  "Propagation node over LoRa": {
+    "es": "Nodo de propagación por LoRa",
+    "it": "Nodo di propagazione via LoRa"
+  },
+  "Propagation node, LoRa and LTE": {
+    "es": "Nodo de propagación, LoRa y LTE",
+    "it": "Nodo di propagazione, LoRa e LTE"
+  },
+  "Propagation node, LoRa and Wi-Fi": {
+    "es": "Nodo de propagación, LoRa y Wi-Fi",
+    "it": "Nodo di propagazione, LoRa e Wi-Fi"
+  },
+  "Public warning": {
+    "es": "Alerta pública",
+    "it": "Allerta pubblica"
+  },
+  "Pulse": {
+    "es": "Pulso",
+    "it": "Impulso"
+  },
+  "Pulse,pause,pulse": {
+    "es": "Pulso,pausa,pulso",
+    "it": "Impulso,pausa,impulso"
+  },
+  "Put PCM WAV files in /bothy/ringtones.": {
+    "es": "Pon archivos WAV PCM en /bothy/ringtones.",
+    "it": "Metti i WAV PCM in /bothy/ringtones."
+  },
+  "Put a file up to 4 KB in /bothy/bt-outbox.": {
+    "es": "Pon un archivo de hasta 4 KB en /bothy/bt-outbox.",
+    "it": "Metti un file fino a 4 KB in /bothy/bt-outbox."
+  },
+  "Queued": {
+    "es": "En cola",
+    "it": "In coda"
+  },
+  "Quick controls": {
+    "es": "Controles rápidos",
+    "it": "Controlli rapidi"
+  },
+  "RRC Chat": {
+    "es": "Chat RRC",
+    "it": "Chat RRC"
+  },
+  "RRC channels": {
+    "es": "Canales RRC",
+    "it": "Canali RRC"
+  },
+  "RRC hub address": {
+    "es": "Dirección del hub RRC",
+    "it": "Indirizzo hub RRC"
+  },
+  "RSS and Atom over Wi-Fi or LTE": {
+    "es": "RSS y Atom por Wi-Fi o LTE",
+    "it": "RSS e Atom via Wi-Fi o LTE"
+  },
+  "RSS and Atom titles over Wi-Fi": {
+    "es": "Titulares RSS y Atom por Wi-Fi",
+    "it": "Titoli RSS e Atom via Wi-Fi"
+  },
+  "RX only": {
+    "es": "solo RX",
+    "it": "solo RX"
+  },
+  "RX/TX": {
+    "es": "RX/TX",
+    "it": "RX/TX"
+  },
+  "Radio": {
+    "es": "Radio",
+    "it": "Radio"
+  },
+  "Radio dish": {
+    "es": "Antena parabólica",
+    "it": "Parabola"
+  },
+  "Radio profile": {
+    "es": "Perfil de radio",
+    "it": "Profilo radio"
+  },
+  "Radio silence": {
+    "es": "Silencio de radio",
+    "it": "Silenzio radio"
+  },
+  "Radio silence is active.": {
+    "es": "Silencio de radio activo.",
+    "it": "Silenzio radio attivo."
+  },
+  "Radio silence is active. Change it in Privacy.": {
+    "es": "Silencio de radio activo. Cámbialo en Privacidad.",
+    "it": "Silenzio radio attivo. Modificalo in Privacy."
+  },
+  "Radios": {
+    "es": "Radios",
+    "it": "Radio"
+  },
+  "Ready": {
+    "es": "Listo",
+    "it": "Pronto"
+  },
+  "Ready to record": {
+    "es": "Listo para grabar",
+    "it": "Pronto a registrare"
+  },
+  "Ready, %u warning%s": {
+    "es": "Listo, avisos: %u%s",
+    "it": "Pronto, avvisi: %u%s"
+  },
+  "Ready, warnings: %u": {
+    "es": "Listo, avisos: %u",
+    "it": "Pronto, avvisi: %u"
+  },
+  "Rebound": {
+    "es": "Rebound",
+    "it": "Rebound"
+  },
+  "Recent": {
+    "es": "Recientes",
+    "it": "Recenti"
+  },
+  "Recent !": {
+    "es": "Recientes !",
+    "it": "Recenti !"
+  },
+  "Recent calls": {
+    "es": "Llamadas recientes",
+    "it": "Chiamate recenti"
+  },
+  "Record": {
+    "es": "Grabar",
+    "it": "Registra"
+  },
+  "Record or play local WAV files": {
+    "es": "Graba o reproduce archivos WAV locales",
+    "it": "Registra o riproduci file WAV locali"
+  },
+  "Recording": {
+    "es": "Grabando",
+    "it": "Registrazione"
+  },
+  "Recording buffer full": {
+    "es": "Búfer de grabación lleno",
+    "it": "Buffer registrazione pieno"
+  },
+  "Recording interrupted": {
+    "es": "Grabación interrumpida",
+    "it": "Registrazione interrotta"
+  },
+  "Recording or playing": {
+    "es": "Grabando o reproduciendo",
+    "it": "Registrazione o riproduzione"
+  },
+  "Recording stopped": {
+    "es": "Grabación detenida",
+    "it": "Registrazione fermata"
+  },
+  "Refresh": {
+    "es": "Actualizar",
+    "it": "Aggiorna"
+  },
+  "Refresh SIM information": {
+    "es": "Actualizar datos SIM",
+    "it": "Aggiorna dati SIM"
+  },
+  "Region": {
+    "es": "Región",
+    "it": "Regione"
+  },
+  "Reject": {
+    "es": "Rechazar",
+    "it": "Rifiuta"
+  },
+  "Remove access code": {
+    "es": "Quitar código de acceso",
+    "it": "Rimuovi codice di accesso"
+  },
+  "Remove favorite": {
+    "es": "Eliminar favorito",
+    "it": "Rimuovi preferito"
+  },
+  "Remove this alarm?": {
+    "es": "¿Eliminar esta alarma?",
+    "it": "Eliminare questa sveglia?"
+  },
+  "Removed by hub; rejoin manually": {
+    "es": "Expulsado por el hub; vuelve a unirte manualmente",
+    "it": "Rimosso dall'hub; rientra manualmente"
+  },
+  "Rename": {
+    "es": "Renombrar",
+    "it": "Rinomina"
+  },
+  "Reopen this voice message": {
+    "es": "Vuelve a abrir la nota de voz",
+    "it": "Riapri il messaggio vocale"
+  },
+  "Repeat": {
+    "es": "Repetir",
+    "it": "Ripeti"
+  },
+  "Repeat new SIM PIN": {
+    "es": "Repite el nuevo PIN SIM",
+    "it": "Ripeti il nuovo PIN SIM"
+  },
+  "Repeat new code": {
+    "es": "Repetir código nuevo",
+    "it": "Ripeti nuovo codice"
+  },
+  "Repeat passcode": {
+    "es": "Repetir código",
+    "it": "Ripeti codice"
+  },
+  "Repeat your new code.": {
+    "es": "Repite el código nuevo.",
+    "it": "Ripeti il nuovo codice."
+  },
+  "Request queue busy. Try again.": {
+    "es": "Cola de solicitudes ocupada. Reintenta.",
+    "it": "Coda richieste occupata. Riprova."
+  },
+  "Require ratchets": {
+    "es": "Exigir ratchets",
+    "it": "Richiedi ratchet"
+  },
+  "Require stamps": {
+    "es": "Exigir sellos",
+    "it": "Richiedi stamp"
+  },
+  "Reset": {
+    "es": "Reiniciar",
+    "it": "Azzera"
+  },
+  "Reset counter": {
+    "es": "Restablecer contador",
+    "it": "Azzera contatore"
+  },
+  "Reset only the counter since last reset?": {
+    "es": "¿Restablecer solo el contador parcial?",
+    "it": "Azzerare solo il contatore parziale?"
+  },
+  "Reset step counter": {
+    "es": "Reiniciar podómetro",
+    "it": "Azzera contapassi"
+  },
+  "Resets the processor. Not programmable; holding BOOT while resetting enters download mode.": {
+    "es": "Reinicia el procesador. No programable; mantén BOOT al reiniciar para el modo descarga.",
+    "it": "Riavvia il processore. Non programmabile; tieni BOOT premuto durante il reset per la modalità download."
+  },
+  "Restart device": {
+    "es": "Reiniciar dispositivo",
+    "it": "Riavvia dispositivo"
+  },
+  "Restart the device before retrying.": {
+    "es": "Reinicia el dispositivo antes de reintentar.",
+    "it": "Riavvia il dispositivo prima di riprovare."
+  },
+  "Restore defaults": {
+    "es": "Restaurar valores",
+    "it": "Ripristina predefiniti"
+  },
+  "Reticulum": {
+    "es": "Reticulum",
+    "it": "Reticulum"
+  },
+  "Reticulum advanced": {
+    "es": "Reticulum avanzado",
+    "it": "Reticulum avanzato"
+  },
+  "Reticulum hub": {
+    "es": "Nodo Reticulum",
+    "it": "Nodo Reticulum"
+  },
+  "Reticulum over IP": {
+    "es": "Reticulum por IP",
+    "it": "Reticulum su IP"
+  },
+  "Reticulum over LTE is off. Calls and SMS can still work while the modem is registered.": {
+    "es": "Reticulum por LTE desactivado. Llamadas y SMS pueden funcionar con módem registrado.",
+    "it": "Reticulum via LTE spento. Chiamate e SMS possono funzionare con modem registrato."
+  },
+  "Retry": {
+    "es": "Reintentar",
+    "it": "Riprova"
+  },
+  "Retry 112 or use another working phone.": {
+    "es": "Reintenta el 112 o usa otro teléfono operativo.",
+    "it": "Riprova il 112 o usa un altro telefono funzionante."
+  },
+  "Retry in ": {
+    "es": "Reintentar en ",
+    "it": "Riprova tra "
+  },
+  "Retry queued": {
+    "es": "Reintento en cola",
+    "it": "Nuovo invio in coda"
+  },
+  "Retrying message...": {
+    "es": "Reintentando mensaje...",
+    "it": "Nuovo invio messaggio..."
+  },
+  "Review received configuration": {
+    "es": "Revisar configuración recibida",
+    "it": "Verifica configurazione ricevuta"
+  },
+  "Right (send)": {
+    "es": "Derecha (envío)",
+    "it": "Destra (invio)"
+  },
+  "Ringing...": {
+    "es": "Sonando...",
+    "it": "Squilla..."
+  },
+  "Ringtone": {
+    "es": "Tono",
+    "it": "Suoneria"
+  },
+  "Rome / Central Europe": {
+    "es": "Roma / Europa central",
+    "it": "Roma / Europa centrale"
+  },
+  "Room ": {
+    "es": "Sala ",
+    "it": "Stanza "
+  },
+  "Room name": {
+    "es": "Nombre de sala",
+    "it": "Nome stanza"
+  },
+  "Rooms are created by the hub. A room the hub does not know may be created when you join.": {
+    "es": "El hub crea las salas. Una sala desconocida puede crearse al unirte.",
+    "it": "Le stanze sono create dall'hub. Una stanza sconosciuta può essere creata entrando."
+  },
+  "Rooms come back when the hub answers.": {
+    "es": "Las salas vuelven cuando el hub responde.",
+    "it": "Le stanze tornano quando l'hub risponde."
+  },
+  "Run ended": {
+    "es": "Partida terminada",
+    "it": "Partita finita"
+  },
+  "S Down": {
+    "es": "S Abajo",
+    "it": "S Giù"
+  },
+  "SD": {
+    "es": "SD",
+    "it": "SD"
+  },
+  "SD card": {
+    "es": "Tarjeta SD",
+    "it": "Scheda SD"
+  },
+  "SD card unavailable": {
+    "es": "Tarjeta SD no disponible",
+    "it": "Scheda SD non disponibile"
+  },
+  "SD image": {
+    "es": "Imagen SD",
+    "it": "Immagine SD"
+  },
+  "SHA256 host key": {
+    "es": "Huella host SHA256",
+    "it": "Impronta host SHA256"
+  },
+  "SIM provider": {
+    "es": "Operador SIM",
+    "it": "Operatore SIM"
+  },
+  "SIM request completed": {
+    "es": "Solicitud SIM completada",
+    "it": "Richiesta SIM completata"
+  },
+  "SIM request failed. Check remaining attempts.": {
+    "es": "Error de SIM. Comprueba los intentos restantes.",
+    "it": "Richiesta SIM fallita. Controlla i tentativi rimasti."
+  },
+  "SMS": {
+    "es": "SMS",
+    "it": "SMS"
+  },
+  "SMS ": {
+    "es": "SMS ",
+    "it": "SMS "
+  },
+  "SMS history not saved": {
+    "es": "Historial SMS no guardado",
+    "it": "Cronologia SMS non salvata"
+  },
+  "SMS is not encrypted: the operator can read it.": {
+    "es": "Los SMS no están cifrados: el operador puede leerlos.",
+    "it": "Gli SMS non sono cifrati: l'operatore può leggerli."
+  },
+  "SMS not sent": {
+    "es": "SMS no enviado",
+    "it": "SMS non inviato"
+  },
+  "SMS to a number": {
+    "es": "SMS a un número",
+    "it": "SMS a un numero"
+  },
+  "SMS too long": {
+    "es": "SMS demasiado largo",
+    "it": "SMS troppo lungo"
+  },
+  "SOS SMS failed": {
+    "es": "SOS SMS falló",
+    "it": "SOS SMS non riuscito"
+  },
+  "SOS SMS sent to network": {
+    "es": "SOS SMS enviado a la red",
+    "it": "SOS SMS inviato alla rete"
+  },
+  "SOS SMS stopped / unconfirmed": {
+    "es": "SOS SMS detenido / sin confirmar",
+    "it": "SOS SMS interrotto / non confermato"
+  },
+  "SOS blocked by settings": {
+    "es": "SOS bloqueado por los ajustes",
+    "it": "SOS bloccato dalle impostazioni"
+  },
+  "SOS cancelled": {
+    "es": "SOS cancelado",
+    "it": "SOS annullato"
+  },
+  "SOS not queued": {
+    "es": "SOS no puesto en cola",
+    "it": "SOS non accodato"
+  },
+  "SOS queued; delivery not confirmed": {
+    "es": "SOS en cola; entrega no confirmada",
+    "it": "SOS in coda; consegna non confermata"
+  },
+  "SOS to saved contacts.\nSlide right to cancel.": {
+    "es": "SOS a contactos guardados.\nDesliza a la derecha para cancelar.",
+    "it": "SOS ai contatti salvati.\nScorri a destra per annullare."
+  },
+  "SSH negotiation failed": {
+    "es": "Error de negociación SSH",
+    "it": "Negoziazione SSH fallita"
+  },
+  "SSH requires a verified SSH-2 library. Not available in this build.": {
+    "es": "SSH requiere una biblioteca SSH-2 verificada. No disponible en esta versión.",
+    "it": "SSH richiede una libreria SSH-2 verificata. Non disponibile in questa versione."
+  },
+  "SSH shell unavailable": {
+    "es": "Shell SSH no disponible",
+    "it": "Shell SSH non disponibile"
+  },
+  "Sample rate": {
+    "es": "Frecuencia de muestreo",
+    "it": "Frequenza campionamento"
+  },
+  "Sat": {
+    "es": "Sáb",
+    "it": "Sab"
+  },
+  "Saturday": {
+    "es": "Sábado",
+    "it": "Sabato"
+  },
+  "Save": {
+    "es": "Guardar",
+    "it": "Salva"
+  },
+  "Save favorite": {
+    "es": "Guardar favorito",
+    "it": "Salva preferito"
+  },
+  "Save hub": {
+    "es": "Guardar hub",
+    "it": "Salva hub"
+  },
+  "Save to SD": {
+    "es": "Guardar en SD",
+    "it": "Salva su SD"
+  },
+  "Saved": {
+    "es": "Guardado",
+    "it": "Salvato"
+  },
+  "Saved channel list full; history and key remain stored": {
+    "es": "Lista de canales guardados llena; historial y clave se conservan",
+    "it": "Lista canali salvati piena; cronologia e chiave restano salvate"
+  },
+  "Saved networks": {
+    "es": "Redes guardadas",
+    "it": "Reti salvate"
+  },
+  "Saved networks are tried in this order. Passwords are stored unencrypted on the device until storage ": {
+    "es": "Se prueban las redes guardadas en este orden. Las contraseñas se guardan sin cifrar hasta que ",
+    "it": "Le reti salvate sono provate in quest'ordine. Le password sono in chiaro sul dispositivo finché "
+  },
+  "Saved networks are tried in this order. Passwords are stored unencrypted on the device until storage encryption comes (after testing). Wi-Fi stays connected while it is on: a few mA, far below LTE data.": {
+    "es": "Se prueban las redes guardadas en este orden. Las contraseñas se guardan sin cifrar hasta que llegue el cifrado (tras las pruebas). Wi-Fi sigue conectado si está activo: pocos mA, menos que LTE.",
+    "it": "Le reti salvate sono provate in quest'ordine. Le password sono in chiaro sul dispositivo finché non arriverà la cifratura (dopo i test). Wi-Fi resta connesso se attivo: pochi mA, meno di LTE."
+  },
+  "Saved time zone": {
+    "es": "Zona horaria guardada",
+    "it": "Fuso orario salvato"
+  },
+  "Saved to microSD": {
+    "es": "Guardado en microSD",
+    "it": "Salvato su microSD"
+  },
+  "Saving and stopping the radio": {
+    "es": "Guardando y deteniendo la radio",
+    "it": "Salvataggio e arresto radio"
+  },
+  "Saving code...": {
+    "es": "Guardando código...",
+    "it": "Salvataggio codice..."
+  },
+  "Saving code… This first check may take a few seconds.": {
+    "es": "Guardando código… La primera comprobación puede tardar unos segundos.",
+    "it": "Salvataggio codice… Il primo controllo può richiedere alcuni secondi."
+  },
+  "Saving...": {
+    "es": "Guardando...",
+    "it": "Salvataggio..."
+  },
+  "Scan": {
+    "es": "Buscar",
+    "it": "Scansione"
+  },
+  "Scanning...": {
+    "es": "Buscando...",
+    "it": "Scansione..."
+  },
+  "Score ": {
+    "es": "Puntos ",
+    "it": "Punti "
+  },
+  "Screen light": {
+    "es": "Luz pantalla",
+    "it": "Luce schermo"
+  },
+  "Screen lock": {
+    "es": "Bloqueo de pantalla",
+    "it": "Blocco schermo"
+  },
+  "Search settings": {
+    "es": "Buscar ajustes",
+    "it": "Cerca impostazioni"
+  },
+  "Searching…": {
+    "es": "Buscando…",
+    "it": "Ricerca…"
+  },
+  "Security & privacy": {
+    "es": "Seguridad y privacidad",
+    "it": "Sicurezza e privacy"
+  },
+  "Select WAV from SD": {
+    "es": "WAV de microSD",
+    "it": "WAV da microSD"
+  },
+  "Select ringtone": {
+    "es": "Elegir tono",
+    "it": "Scegli suoneria"
+  },
+  "Select vibration": {
+    "es": "Elegir vibración",
+    "it": "Scegli vibrazione"
+  },
+  "Send": {
+    "es": "Enviar",
+    "it": "Invia"
+  },
+  "Send ": {
+    "es": "Enviar ",
+    "it": "Invia "
+  },
+  "Send LXMF": {
+    "es": "Enviar LXMF",
+    "it": "Invia LXMF"
+  },
+  "Send SMS": {
+    "es": "Enviar SMS",
+    "it": "Invia SMS"
+  },
+  "Send file": {
+    "es": "Enviar archivo",
+    "it": "Invia file"
+  },
+  "Send record unavailable; draft retained": {
+    "es": "Registro de envío no disponible; borrador conservado",
+    "it": "Registro invio non disponibile; bozza conservata"
+  },
+  "Sending file…": {
+    "es": "Enviando archivo…",
+    "it": "Invio file…"
+  },
+  "Sending...": {
+    "es": "Enviando...",
+    "it": "Invio..."
+  },
+  "Sensor unavailable": {
+    "es": "Sensor no disponible",
+    "it": "Sensore non disponibile"
+  },
+  "Sep": {
+    "es": "Sep",
+    "it": "Set"
+  },
+  "Session expired. No changes made.": {
+    "es": "Sesión caducada. Sin cambios.",
+    "it": "Sessione scaduta. Nessuna modifica."
+  },
+  "Session received": {
+    "es": "Recibidos en la sesión",
+    "it": "Ricevuti nella sessione"
+  },
+  "Set": {
+    "es": "Establecer",
+    "it": "Imposta"
+  },
+  "Set address, mask, gateway, DNS": {
+    "es": "Configura dirección, máscara, puerta de enlace, DNS",
+    "it": "Imposta indirizzo, mask, gateway, DNS"
+  },
+  "Set clock": {
+    "es": "Ajustar reloj",
+    "it": "Imposta orologio"
+  },
+  "Set date & time": {
+    "es": "Ajustar fecha y hora",
+    "it": "Imposta data e ora"
+  },
+  "Set or synchronize the clock before arming an alarm.": {
+    "es": "Ajusta o sincroniza el reloj antes de activar la alarma.",
+    "it": "Imposta o sincronizza l'orologio prima di attivare la sveglia."
+  },
+  "Set passcode": {
+    "es": "Configurar código",
+    "it": "Imposta codice"
+  },
+  "Set recipient": {
+    "es": "Configurar destinatario",
+    "it": "Imposta destinatario"
+  },
+  "Settings": {
+    "es": "Ajustes",
+    "it": "Impostazioni"
+  },
+  "Settings > Interfaces": {
+    "es": "Ajustes > Interfaces",
+    "it": "Impostazioni > Interfacce"
+  },
+  "Shift": {
+    "es": "Mayús",
+    "it": "Maiusc"
+  },
+  "Show shortcuts": {
+    "es": "Mostrar atajos",
+    "it": "Mostra scorciatoie"
+  },
+  "Shown in your announces": {
+    "es": "Visible en tus anuncios",
+    "it": "Mostrato nei tuoi annunci"
+  },
+  "Side button": {
+    "es": "Botón lateral",
+    "it": "Tasto laterale"
+  },
+  "Signal": {
+    "es": "Señal",
+    "it": "Segnale"
+  },
+  "Silent": {
+    "es": "Silencioso",
+    "it": "Silenzioso"
+  },
+  "Since reset": {
+    "es": "Desde el reinicio",
+    "it": "Dall'azzeramento"
+  },
+  "Singapore": {
+    "es": "Singapur",
+    "it": "Singapore"
+  },
+  "Sleep": {
+    "es": "Reposo",
+    "it": "Riposo"
+  },
+  "Slide right to act.\nCalls may enable LTE.": {
+    "es": "Desliza a la derecha.\nLTE puede activarse.",
+    "it": "Scorri a destra.\nLTE può attivarsi."
+  },
+  "Snooze · 9 min": {
+    "es": "Posponer · 9 min",
+    "it": "Rinvia · 9 min"
+  },
+  "Snoozed": {
+    "es": "Pospuesta",
+    "it": "Rinviata"
+  },
+  "Sound & vibration": {
+    "es": "Sonido y vibración",
+    "it": "Suono e vibrazione"
+  },
+  "Sound only": {
+    "es": "Solo sonido",
+    "it": "Solo suono"
+  },
+  "Space": {
+    "es": "Espacio",
+    "it": "Spazio"
+  },
+  "Space pause | M sound": {
+    "es": "Espacio pausa | M sonido",
+    "it": "Spazio pausa | M suono"
+  },
+  "Space pause | New restart": {
+    "es": "Espacio: pausa | Nuevo: reinicia",
+    "it": "Spazio: pausa | Nuovo: riavvia"
+  },
+  "Space | B music | M FX": {
+    "es": "Espacio | B música | M FX",
+    "it": "Spazio | B musica | M FX"
+  },
+  "Stack": {
+    "es": "Stack",
+    "it": "Stack"
+  },
+  "Stack ended": {
+    "es": "Partida terminada",
+    "it": "Partita finita"
+  },
+  "Stamps and ratchets": {
+    "es": "Sellos y ratchets",
+    "it": "Stamp e ratchet"
+  },
+  "Standard": {
+    "es": "Estándar",
+    "it": "Standard"
+  },
+  "Start": {
+    "es": "Iniciar",
+    "it": "Avvia"
+  },
+  "Start discovery": {
+    "es": "Buscar dispositivos",
+    "it": "Cerca dispositivi"
+  },
+  "Start with a pulse.": {
+    "es": "Empieza con un pulso.",
+    "it": "Inizia con un impulso."
+  },
+  "Starting Bluetooth…": {
+    "es": "Iniciando Bluetooth…",
+    "it": "Avvio Bluetooth…"
+  },
+  "Starting modem...": {
+    "es": "Iniciando módem...",
+    "it": "Avvio modem..."
+  },
+  "Starting...": {
+    "es": "Iniciando...",
+    "it": "Avvio..."
+  },
+  "State": {
+    "es": "Estado",
+    "it": "Stato"
+  },
+  "Static IP": {
+    "es": "IP estática",
+    "it": "IP statico"
+  },
+  "Static IPv4": {
+    "es": "IPv4 estática",
+    "it": "IPv4 statica"
+  },
+  "Station": {
+    "es": "Emisora",
+    "it": "Stazione"
+  },
+  "Stationary": {
+    "es": "Inmóvil",
+    "it": "Immobile"
+  },
+  "Status": {
+    "es": "Estado",
+    "it": "Stato"
+  },
+  "Step goal": {
+    "es": "Objetivo de pasos",
+    "it": "Obiettivo passi"
+  },
+  "Steps": {
+    "es": "Podómetro",
+    "it": "Contapassi"
+  },
+  "Steps since reset": {
+    "es": "Pasos desde reinicio",
+    "it": "Passi dal reset"
+  },
+  "Stop": {
+    "es": "Detener",
+    "it": "Ferma"
+  },
+  "Stopping...": {
+    "es": "Deteniendo...",
+    "it": "Arresto..."
+  },
+  "Stops new LoRa transmissions, turns Wi-Fi off and requests modem power-off. An active LoRa burst can finish. A confirmed emergency call temporarily overrides modem silence.": {
+    "es": "Detiene nuevas transmisiones LoRa, apaga Wi-Fi y solicita apagar el módem. Una transmisión LoRa activa puede terminar. Una llamada de emergencia confirmada anula temporalmente el silencio del módem.",
+    "it": "Blocca nuove trasmissioni LoRa, spegne Wi-Fi e chiede lo spegnimento del modem. Una trasmissione LoRa in corso può finire. Una chiamata di emergenza confermata scavalca temporaneamente il silenzio del modem."
+  },
+  "Storage": {
+    "es": "Almacenamiento",
+    "it": "Archivio"
+  },
+  "Storage busy: message not saved": {
+    "es": "Almacenamiento ocupado: mensaje no guardado",
+    "it": "Memoria occupata: messaggio non salvato"
+  },
+  "Storage failed; draft retained": {
+    "es": "Error de almacenamiento; borrador conservado",
+    "it": "Errore archivio; bozza conservata"
+  },
+  "Storage full or unavailable.": {
+    "es": "Memoria llena o no disponible.",
+    "it": "Memoria piena o non disponibile."
+  },
+  "Storage unavailable": {
+    "es": "Almacenamiento no disponible",
+    "it": "Memoria non disponibile"
+  },
+  "Storage unavailable.": {
+    "es": "Almacenamiento no disponible.",
+    "it": "Memoria non disponibile."
+  },
+  "Storage write failed.": {
+    "es": "Error de escritura en almacenamiento.",
+    "it": "Scrittura memoria non riuscita."
+  },
+  "Stream": {
+    "es": "Radio web",
+    "it": "Radio web"
+  },
+  "Subnet mask": {
+    "es": "Máscara de subred",
+    "it": "Maschera di rete"
+  },
+  "Sun": {
+    "es": "Dom",
+    "it": "Dom"
+  },
+  "Sunday": {
+    "es": "Domingo",
+    "it": "Domenica"
+  },
+  "Sydney": {
+    "es": "Sídney",
+    "it": "Sydney"
+  },
+  "Sync": {
+    "es": "Sinc.",
+    "it": "Sync"
+  },
+  "Sync now": {
+    "es": "Sinc. ahora",
+    "it": "Sync ora"
+  },
+  "Synchronized": {
+    "es": "Sincronizado",
+    "it": "Sincronizzato"
+  },
+  "Syncs on the active IP link. Wi-Fi is preferred by default. Never opens LTE data just for time. NTP is not authenticated; GNSS and manual time remain available.": {
+    "es": "Sincroniza en el enlace IP activo. Wi-Fi preferido. No abre LTE solo para la hora. NTP no está autenticado; GNSS y ajuste manual siguen disponibles.",
+    "it": "Sincronizza sul link IP attivo. Wi-Fi preferito. Non apre LTE solo per l'ora. NTP non è autenticato; GNSS e ora manuale restano disponibili."
+  },
+  "TCP transport": {
+    "es": "Transporte TCP",
+    "it": "Trasporto TCP"
+  },
+  "TCP transport is separate from RRC chat hubs. Only one IP uplink is used at a time.": {
+    "es": "El transporte TCP es distinto de los hubs de chat RRC. Solo se usa un enlace IP a la vez.",
+    "it": "Il trasporto TCP è distinto dagli hub chat RRC. Si usa un solo uplink IP alla volta."
+  },
+  "TCP transport node": {
+    "es": "Nodo de transporte TCP",
+    "it": "Nodo di trasporto TCP"
+  },
+  "Task": {
+    "es": "Tarea",
+    "it": "Attività"
+  },
+  "Tasks": {
+    "es": "Tareas",
+    "it": "Attività"
+  },
+  "Test": {
+    "es": "Probar",
+    "it": "Prova"
+  },
+  "Text": {
+    "es": "Texto",
+    "it": "Testo"
+  },
+  "Text notes are stored locally. Voice recording is not available in this build.": {
+    "es": "Notas guardadas localmente. Grabación de voz no disponible en esta versión.",
+    "it": "Note salvate in locale. Registrazione vocale non disponibile in questa versione."
+  },
+  "Text size": {
+    "es": "Tamaño del texto",
+    "it": "Dimensione testo"
+  },
+  "The TCP server interface of your Reticulum transport node. Leave the host empty to remove it.": {
+    "es": "Interfaz TCP del servidor de tu nodo de transporte Reticulum. Deja el host vacío para eliminarlo.",
+    "it": "Interfaccia server TCP del tuo nodo di trasporto Reticulum. Lascia l'host vuoto per rimuoverlo."
+  },
+  "The call did not connect.": {
+    "es": "La llamada no se conectó.",
+    "it": "La chiamata non si è connessa."
+  },
+  "The clock service refused this value.": {
+    "es": "El servicio de reloj rechazó el valor.",
+    "it": "Il servizio orario ha rifiutato il valore."
+  },
+  "The count starts again at zero.": {
+    "es": "El conteo vuelve a cero.",
+    "it": "Il conteggio riparte da zero."
+  },
+  "The data link stays up while the modem is registered, so the modem never reaches its 2 mA ": {
+    "es": "El enlace de datos permanece activo mientras el módem está registrado, así que nunca entra en reposo a 2 mA. ",
+    "it": "Il link dati resta attivo mentre il modem è registrato, quindi non raggiunge mai il riposo a 2 mA. "
+  },
+  "The data link stays up while the modem is registered, so the modem never reaches its 2 mA sleep. The cost while connected and idle is not measured yet; expect hours, not days.": {
+    "es": "El enlace de datos permanece activo mientras el módem está registrado, así que nunca entra en reposo a 2 mA. El consumo con conexión en reposo aún no se ha medido; espera horas, no días.",
+    "it": "Il link dati resta attivo mentre il modem è registrato, quindi non raggiunge mai il riposo a 2 mA. Il consumo a link attivo e inattivo non è ancora misurato; prevedi ore, non giorni."
+  },
+  "The hub has not listed its rooms. Tap Refresh, or join one by name.": {
+    "es": "El hub no ha listado las salas. Pulsa Actualizar o únete por nombre.",
+    "it": "L'hub non ha inviato la lista. Tocca Aggiorna o entra per nome."
+  },
+  "The image at /bothy/lockscreen.bmp will be visible without your PIN. Use only a picture that may be public.": {
+    "es": "La imagen /bothy/lockscreen.bmp será visible sin PIN. Usa solo una imagen que pueda ser pública.",
+    "it": "L'immagine /bothy/lockscreen.bmp sarà visibile senza PIN. Usa solo immagini che possono essere pubbliche."
+  },
+  "The interface updates immediately. Your choice is saved.": {
+    "es": "La interfaz se actualiza al instante. Tu elección se guarda.",
+    "it": "L'interfaccia si aggiorna subito. La scelta viene salvata."
+  },
+  "The modem is not registered": {
+    "es": "El módem no está registrado",
+    "it": "Il modem non è registrato"
+  },
+  "The network name has 1-32 characters": {
+    "es": "El nombre de red tiene 1-32 caracteres",
+    "it": "Il nome rete ha 1-32 caratteri"
+  },
+  "The passcode protects local UI access. New phone records on SD are encrypted; flash and other files are not. USB/JTAG and physical extraction are not blocked.": {
+    "es": "El código protege el acceso local. Los nuevos registros telefónicos en SD están cifrados; la flash y otros archivos no. USB/JTAG y extracción física no están bloqueados.",
+    "it": "Il codice protegge l'accesso locale. I nuovi registri telefonici su SD sono cifrati; flash e altri file no. USB/JTAG ed estrazione fisica non sono bloccati."
+  },
+  "The port must be 1-65535": {
+    "es": "El puerto debe estar entre 1 y 65535",
+    "it": "La porta deve essere 1-65535"
+  },
+  "The previous message is still on its way": {
+    "es": "El mensaje anterior aún se está enviando",
+    "it": "Il messaggio precedente è ancora in invio"
+  },
+  "The status bar stays at standard size. Keyboard keys use the largest text that fits.": {
+    "es": "La barra de estado mantiene tamaño estándar. Las teclas usan el mayor texto que cabe.",
+    "it": "La barra di stato resta standard. I tasti usano il testo più grande che entra."
+  },
+  "These must match your Reticulum network (D8). A wrong value silently cuts Bothy off from it: change them ": {
+    "es": "Deben coincidir con tu red Reticulum (D8). Un valor erróneo desconecta Bothy sin aviso: cámbialos ",
+    "it": "Devono coincidere con la tua rete Reticulum (D8). Un valore errato scollega Bothy senza avviso: modificali "
+  },
+  "These must match your Reticulum network (D8). A wrong value silently cuts Bothy off from it: change them only with the network's settings at hand.": {
+    "es": "Deben coincidir con tu red Reticulum (D8). Un valor erróneo desconecta Bothy sin aviso: cámbialos solo si conoces los ajustes de la red.",
+    "it": "Devono coincidere con la tua rete Reticulum (D8). Un valore errato scollega Bothy senza avviso: modificali solo se conosci la configurazione della rete."
+  },
+  "This hub takes ": {
+    "es": "Este hub admite ",
+    "it": "Questo hub accetta "
+  },
+  "This message is long and goes out as ": {
+    "es": "El texto es largo y se enviará como ",
+    "it": "Il testo è lungo e verrà inviato come "
+  },
+  "Three initials": {
+    "es": "Tres iniciales",
+    "it": "Tre iniziali"
+  },
+  "Three touch shortcuts are configurable. Key feedback applies to keyboard, touch and side presses, not notification alerts.": {
+    "es": "Tres atajos táctiles configurables. La respuesta se aplica al teclado, pantalla y botón lateral, no a las notificaciones.",
+    "it": "Tre scorciatoie touch configurabili. Il feedback vale per tastiera, touch e tasto laterale, non per le notifiche."
+  },
+  "Thu": {
+    "es": "Jue",
+    "it": "Gio"
+  },
+  "Thursday": {
+    "es": "Jueves",
+    "it": "Giovedì"
+  },
+  "Time zone": {
+    "es": "Zona horaria",
+    "it": "Fuso orario"
+  },
+  "Timed sync": {
+    "es": "Sinc. periódica",
+    "it": "Sync periodico"
+  },
+  "Timed sync every": {
+    "es": "Sinc. periódica cada",
+    "it": "Sync periodico ogni"
+  },
+  "Today": {
+    "es": "Hoy",
+    "it": "Oggi"
+  },
+  "Tokyo": {
+    "es": "Tokio",
+    "it": "Tokyo"
+  },
+  "Tones: ": {
+    "es": "Tonos: ",
+    "it": "Toni: "
+  },
+  "Tones: -": {
+    "es": "Tonos: -",
+    "it": "Toni: -"
+  },
+  "Too long": {
+    "es": "Demasiado largo",
+    "it": "Troppo lungo"
+  },
+  "Too long for this hub or radio packet": {
+    "es": "Demasiado largo para este hub o paquete de radio",
+    "it": "Troppo lungo per l'hub o il pacchetto radio"
+  },
+  "Tools": {
+    "es": "Herramientas",
+    "it": "Strumenti"
+  },
+  "Touch and keyboard": {
+    "es": "Táctil y teclado",
+    "it": "Touch e tastiera"
+  },
+  "Touch or move to wake.": {
+    "es": "Toca o mueve para despertar.",
+    "it": "Tocca o muovi per riattivare."
+  },
+  "Touch to wake.": {
+    "es": "Toca para despertar.",
+    "it": "Tocca per riattivare."
+  },
+  "Trail": {
+    "es": "Trail",
+    "it": "Trail"
+  },
+  "Trail ended": {
+    "es": "Partida terminada",
+    "it": "Partita finita"
+  },
+  "Transmit": {
+    "es": "Transmisión",
+    "it": "Trasmissione"
+  },
+  "Transmit power": {
+    "es": "Potencia TX",
+    "it": "Potenza TX"
+  },
+  "Try again": {
+    "es": "Reintentar",
+    "it": "Riprova"
+  },
+  "Try again in ": {
+    "es": "Reintenta en ",
+    "it": "Riprova tra "
+  },
+  "Try font, clock, LoRa or PIN.": {
+    "es": "Prueba fuente, reloj, LoRa o PIN.",
+    "it": "Prova font, ora, LoRa o PIN."
+  },
+  "Try it first": {
+    "es": "Pruébala primero",
+    "it": "Provala prima"
+  },
+  "Tue": {
+    "es": "Mar",
+    "it": "Mar"
+  },
+  "Tuesday": {
+    "es": "Martes",
+    "it": "Martedì"
+  },
+  "Turn off": {
+    "es": "Apagar",
+    "it": "Spegni"
+  },
+  "Turn the modem off?": {
+    "es": "¿Apagar el módem?",
+    "it": "Spegnere il modem?"
+  },
+  "URL": {
+    "es": "URL",
+    "it": "URL"
+  },
+  "USB Configuration": {
+    "es": "Configuración USB",
+    "it": "Configurazione USB"
+  },
+  "USB is connected. Unplug it, then power off.": {
+    "es": "USB conectado. Desconéctalo y apaga.",
+    "it": "USB collegato. Scollegalo, poi spegni."
+  },
+  "USB unavailable": {
+    "es": "USB no disponible",
+    "it": "USB non disponibile"
+  },
+  "USSD availability depends on your carrier and modem. SIM Toolkit applets are not supported.": {
+    "es": "USSD depende del operador y módem. Las aplicaciones SIM Toolkit no son compatibles.",
+    "it": "USSD dipende da operatore e modem. Le app SIM Toolkit non sono supportate."
+  },
+  "USSD code": {
+    "es": "Código USSD",
+    "it": "Codice USSD"
+  },
+  "USSD ended or unavailable": {
+    "es": "USSD finalizado o no disponible",
+    "it": "USSD terminato o non disponibile"
+  },
+  "USSD services": {
+    "es": "Servicios USSD",
+    "it": "Servizi USSD"
+  },
+  "Unavailable": {
+    "es": "No disponible",
+    "it": "Non disponibile"
+  },
+  "Unblock SIM (PUK)": {
+    "es": "Desbloquear SIM (PUK)",
+    "it": "Sblocca SIM (PUK)"
+  },
+  "Undo": {
+    "es": "Deshacer",
+    "it": "Annulla ultimo"
+  },
+  "Unknown caller": {
+    "es": "Número desconocido",
+    "it": "Numero sconosciuto"
+  },
+  "Unlock": {
+    "es": "Desbloquear",
+    "it": "Sblocca"
+  },
+  "Unlock again.": {
+    "es": "Desbloquea de nuevo.",
+    "it": "Sblocca di nuovo."
+  },
+  "Unmute": {
+    "es": "Activar audio",
+    "it": "Riattiva audio"
+  },
+  "Unsupported audio": {
+    "es": "Audio no admitido",
+    "it": "Audio non supportato"
+  },
+  "Unsupported document format": {
+    "es": "Formato de documento no compatible",
+    "it": "Formato documento non supportato"
+  },
+  "Untrusted server. No password sent.": {
+    "es": "Servidor no fiable. Contraseña no enviada.",
+    "it": "Server non attendibile. Password non inviata."
+  },
+  "Uplink priority": {
+    "es": "Prioridad de enlace",
+    "it": "Priorità uplink"
+  },
+  "Use 6-15 digits, optional leading +.": {
+    "es": "Usa 6-15 dígitos, + inicial opcional.",
+    "it": "Usa 6-15 cifre, + iniziale facoltativo."
+  },
+  "Use 6–64 characters.": {
+    "es": "Usa 6–64 caracteres.",
+    "it": "Usa 6–64 caratteri."
+  },
+  "Use A–Z or 0–9.": {
+    "es": "Usa A–Z o 0–9.",
+    "it": "Usa A–Z o 0–9."
+  },
+  "Use SD wallpaper": {
+    "es": "Usar fondo de SD",
+    "it": "Usa sfondo da SD"
+  },
+  "Use a 240 × 320, 1-bit BMP at /bothy/lockscreen.bmp.": {
+    "es": "Usa un BMP de 240 × 320, 1 bit, en /bothy/lockscreen.bmp.",
+    "it": "Usa un BMP 240 × 320 a 1 bit in /bothy/lockscreen.bmp."
+  },
+  "Use a monochrome P4 PBM map up to 224 × 240 pixels.": {
+    "es": "Usa un mapa PBM P4 monocromo de hasta 224 × 240 píxeles.",
+    "it": "Usa una mappa PBM P4 monocromatica fino a 224 × 240 pixel."
+  },
+  "Use a propagation node": {
+    "es": "Usar nodo de propagación",
+    "it": "Usa un nodo di propagazione"
+  },
+  "Use a separate working phone.": {
+    "es": "Usa otro teléfono operativo.",
+    "it": "Usa un altro telefono funzionante."
+  },
+  "Use an unused address in the router's subnet, with its gateway and DNS. Invalid settings are not applied.": {
+    "es": "Usa una dirección libre en la subred del router, con su puerta de enlace y DNS. No se aplican valores no válidos.",
+    "it": "Usa un indirizzo libero nella sottorete del router, con gateway e DNS. I valori non validi non si applicano."
+  },
+  "Use another working phone if available.": {
+    "es": "Usa otro teléfono operativo si está disponible.",
+    "it": "Usa un altro telefono funzionante, se disponibile."
+  },
+  "Use channel default": {
+    "es": "Usar perfil de canales",
+    "it": "Usa profilo canali"
+  },
+  "Use default": {
+    "es": "Usar predeterminado",
+    "it": "Usa predefinito"
+  },
+  "Use internal tone": {
+    "es": "Usar tono interno",
+    "it": "Usa suoneria interna"
+  },
+  "Use the RRC service destination from Cairn or the hub operator, not the TCP transport address.": {
+    "es": "Usa el destino del servicio RRC de Cairn o del operador, no la dirección de transporte TCP.",
+    "it": "Usa la destinazione del servizio RRC di Cairn o dell'operatore, non l'indirizzo di trasporto TCP."
+  },
+  "Use the keyboard or keypad": {
+    "es": "Usa el teclado o teclado numérico",
+    "it": "Usa tastiera o tastierino"
+  },
+  "Use up to 16 characters.": {
+    "es": "Usa hasta 16 caracteres.",
+    "it": "Usa al massimo 16 caratteri."
+  },
+  "Use your new code.": {
+    "es": "Usa el código nuevo.",
+    "it": "Usa il nuovo codice."
+  },
+  "User": {
+    "es": "Usuario",
+    "it": "Utente"
+  },
+  "Uses enabled Reticulum interfaces.": {
+    "es": "Usa las interfaces Reticulum activas.",
+    "it": "Usa le interfacce Reticulum attive."
+  },
+  "Utilities": {
+    "es": "Utilidades",
+    "it": "Utilità"
+  },
+  "Verify the host fingerprint independently before connecting.": {
+    "es": "Verifica la huella del servidor por un canal independiente antes de conectar.",
+    "it": "Verifica l’impronta del server da una fonte indipendente prima di connetterti."
+  },
+  "Verify the same code on both devices.": {
+    "es": "Comprueba el mismo código en ambos dispositivos.",
+    "it": "Verifica lo stesso codice sui due dispositivi."
+  },
+  "Vibration composer": {
+    "es": "Componer vibración",
+    "it": "Componi vibrazione"
+  },
+  "Vibration only": {
+    "es": "Solo vibración",
+    "it": "Solo vibrazione"
+  },
+  "Vibration pattern": {
+    "es": "Patrón de vibración",
+    "it": "Schema vibrazione"
+  },
+  "Voice clip": {
+    "es": "Clip de voz",
+    "it": "Clip vocale"
+  },
+  "Voice message": {
+    "es": "Nota de voz",
+    "it": "Messaggio vocale"
+  },
+  "Voice message unavailable": {
+    "es": "Nota de voz no disponible",
+    "it": "Messaggio vocale non disponibile"
+  },
+  "Voice note": {
+    "es": "Nota de voz",
+    "it": "Nota vocale"
+  },
+  "Voice notes": {
+    "es": "Notas de voz",
+    "it": "Note vocali"
+  },
+  "Voice-note microphone": {
+    "es": "Micrófono de notas de voz",
+    "it": "Microfono note vocali"
+  },
+  "Voicemail": {
+    "es": "Buzón de voz",
+    "it": "Segreteria"
+  },
+  "Vol +": {
+    "es": "Vol +",
+    "it": "Vol +"
+  },
+  "Vol -": {
+    "es": "Vol -",
+    "it": "Vol -"
+  },
+  "Volume": {
+    "es": "Volumen",
+    "it": "Volume"
+  },
+  "W A S D  |  Space pause": {
+    "es": "W A S D | Espacio: pausa",
+    "it": "W A S D | Spazio: pausa"
+  },
+  "W A S D controls. Original games paced for e-paper.": {
+    "es": "Controles W A S D. Juegos originales para tinta electrónica.",
+    "it": "Comandi W A S D. Giochi originali per e-ink."
+  },
+  "W A S D | M sound": {
+    "es": "W A S D | M sonido",
+    "it": "W A S D | M suono"
+  },
+  "W Drop": {
+    "es": "W Caída",
+    "it": "W Caduta"
+  },
+  "W or Enter to launch": {
+    "es": "W o Intro para lanzar",
+    "it": "W o Invio per lanciare"
+  },
+  "WASD | B music | M FX": {
+    "es": "WASD | B música | M FX",
+    "it": "WASD | B musica | M FX"
+  },
+  "Wait a moment": {
+    "es": "Espera un momento",
+    "it": "Attendi un momento"
+  },
+  "Waiting for GPS fix": {
+    "es": "Esperando señal GPS",
+    "it": "In attesa del segnale GPS"
+  },
+  "Waiting for configuration over USB…": {
+    "es": "Esperando la configuración USB…",
+    "it": "In attesa della configurazione USB…"
+  },
+  "Waiting for modem": {
+    "es": "Esperando al módem",
+    "it": "In attesa del modem"
+  },
+  "Waiting for modem. No call connected yet.": {
+    "es": "Esperando al módem. Llamada aún sin conexión.",
+    "it": "Attesa modem. Chiamata non ancora connessa."
+  },
+  "Waiting for network": {
+    "es": "Esperando red",
+    "it": "Attesa rete"
+  },
+  "Waiting for server": {
+    "es": "Esperando servidor",
+    "it": "Attesa server"
+  },
+  "Waiting for valid date": {
+    "es": "Esperando fecha válida",
+    "it": "In attesa di una data valida"
+  },
+  "Wallpaper": {
+    "es": "Fondo",
+    "it": "Sfondo"
+  },
+  "Wallpaper set": {
+    "es": "Fondo establecido",
+    "it": "Sfondo impostato"
+  },
+  "Website": {
+    "es": "Sitio web",
+    "it": "Sito web"
+  },
+  "Wed": {
+    "es": "Mié",
+    "it": "Mer"
+  },
+  "Wednesday": {
+    "es": "Miércoles",
+    "it": "Mercoledì"
+  },
+  "Wi-Fi": {
+    "es": "Wi-Fi",
+    "it": "Wi-Fi"
+  },
+  "Wi-Fi IP": {
+    "es": "IP Wi-Fi",
+    "it": "IP Wi-Fi"
+  },
+  "Wi-Fi only": {
+    "es": "Solo Wi-Fi",
+    "it": "Solo Wi-Fi"
+  },
+  "Wi-Fi password": {
+    "es": "Contraseña Wi-Fi",
+    "it": "Password Wi-Fi"
+  },
+  "Wi-Fi, then LTE": {
+    "es": "Wi-Fi, luego LTE",
+    "it": "Wi-Fi, poi LTE"
+  },
+  "XL9555 not found": {
+    "es": "XL9555 no encontrado",
+    "it": "XL9555 non trovato"
+  },
+  "YYYY-MM-DD HH:MM": {
+    "es": "AAAA-MM-DD HH:MM",
+    "it": "AAAA-MM-GG HH:MM"
+  },
+  "YYYY-MM-DD HH:MM · 24-hour local time": {
+    "es": "AAAA-MM-DD HH:MM · hora local 24 h",
+    "it": "AAAA-MM-GG HH:MM · ora locale 24h"
+  },
+  "Year": {
+    "es": "Año",
+    "it": "Anno"
+  },
+  "Yes": {
+    "es": "Sí",
+    "it": "Sì"
+  },
+  "You": {
+    "es": "Tú",
+    "it": "Tu"
+  },
+  "You need to be in the room to write in it.": {
+    "es": "Debes unirte a la sala para escribir.",
+    "it": "Devi entrare nella stanza per scrivere."
+  },
+  "You stop receiving its messages. Its history stays here.": {
+    "es": "Dejas de recibir mensajes. El historial permanece aquí.",
+    "it": "Non riceverai più i messaggi. La cronologia resta qui."
+  },
+  "You: ": {
+    "es": "Tú: ",
+    "it": "Tu: "
+  },
+  "Your rooms": {
+    "es": "Tus salas",
+    "it": "Le tue stanze"
+  },
+  "ZIP members up to 8 KiB; no encrypted archives.": {
+    "es": "Elementos ZIP de hasta 8 KiB; sin archivos cifrados.",
+    "it": "Elementi ZIP fino a 8 KiB; archivi cifrati esclusi."
+  },
+  "[con] commands: mesh, announce, nodes, prop, send <hex> <text>, rrc, hub, ifac, wifi [scan|on|off|add \"<name>\" <password>], gps, lte, lte up, lte down, apn [name], audio, haptic, inbox, read": {
+    "es": "[con] comandos: mesh, announce, nodes, prop, send <hex> <text>, rrc, hub, ifac, wifi [scan|on|off|add \"<name>\" <password>], gps, lte, lte up, lte down, apn [name], audio, haptic, inbox, read",
+    "it": "[con] comandi: mesh, announce, nodes, prop, send <hex> <text>, rrc, hub, ifac, wifi [scan|on|off|add \"<name>\" <password>], gps, lte, lte up, lte down, apn [name], audio, haptic, inbox, read"
+  },
+  "[lte] usage: hub <host> <port>": {
+    "es": "[lte] uso: hub <host> <port>",
+    "it": "[lte] uso: hub <host> <port>"
+  },
+  "[rns] usage: ifac <lora|hub> <network_name> <passphrase> | ifac <lora|hub> off": {
+    "es": "[rns] uso: ifac <lora|hub> <network_name> <passphrase> | ifac <lora|hub> off",
+    "it": "[rns] uso: ifac <lora|hub> <network_name> <passphrase> | ifac <lora|hub> off"
+  },
+  "[rrc] commands: rrc, rrc hubs, rrc connect <hex>, rrc save <hex>, rrc nick <name>, rrc list, rrc join <room>, rrc leave <room>, rrc rooms, rrc say <room> <text>, rrc off": {
+    "es": "[rrc] comandos: rrc, rrc hubs, rrc connect <hex>, rrc save <hex>, rrc nick <name>, rrc list, rrc join <room>, rrc leave <room>, rrc rooms, rrc say <room> <text>, rrc off",
+    "it": "[rrc] comandi: rrc, rrc hubs, rrc connect <hex>, rrc save <hex>, rrc nick <name>, rrc list, rrc join <room>, rrc leave <room>, rrc rooms, rrc say <room> <text>, rrc off"
+  },
+  "[rrc] directory requested; run `rrc list` again for the hub's answer": {
+    "es": "[rrc] lista solicitada; repite `rrc list` para la respuesta del hub",
+    "it": "[rrc] lista richiesta; ripeti `rrc list` per la risposta dell'hub"
+  },
+  "[rrc] usage: rrc connect|save <32-hex hub destination>": {
+    "es": "[rrc] uso: rrc connect|save <destino hub 32 hex>",
+    "it": "[rrc] uso: rrc connect|save <destinazione hub 32 hex>"
+  },
+  "[rrc] usage: rrc join|leave <room>": {
+    "es": "[rrc] uso: rrc join|leave <room>",
+    "it": "[rrc] uso: rrc join|leave <room>"
+  },
+  "[rrc] usage: rrc say <room> <text>": {
+    "es": "[rrc] uso: rrc say <room> <text>",
+    "it": "[rrc] uso: rrc say <room> <text>"
+  },
+  "[wifi] usage: wifi add \"<name>\" <password> (name 1-32, password 8-63 or none)": {
+    "es": "[wifi] uso: wifi add \"<name>\" <password> (nombre 1-32, contraseña 8-63 o ninguna)",
+    "it": "[wifi] uso: wifi add \"<name>\" <password> (nome 1-32, password 8-63 o nessuna)"
+  },
+  "a SIM where the network allows it.": {
+    "es": "SIM cuando la red lo permite.",
+    "it": "SIM, se la rete lo permette."
+  },
+  "a waiting message is too large for Bothy": {
+    "es": "un mensaje en espera es demasiado grande para Bothy",
+    "it": "un messaggio in attesa è troppo grande per Bothy"
+  },
+  "access codes, stamps, ratchets": {
+    "es": "códigos de acceso, sellos, ratchets",
+    "it": "codici accesso, stamp, ratchet"
+  },
+  "alert vibration sound message preview notification home": {
+    "es": "aviso vibración sonido mensajes vista previa notificaciones inicio",
+    "it": "avviso vibrazione suono messaggi anteprima notifiche home"
+  },
+  "always stamped.": {
+    "es": "siempre llevan sello.",
+    "it": "hanno sempre uno stamp."
+  },
+  "auto, none heard yet": {
+    "es": "auto, ninguno oído",
+    "it": "auto, nessuno rilevato"
+  },
+  "bluetooth ble pairing devices": {
+    "es": "bluetooth ble emparejar dispositivos",
+    "it": "bluetooth ble abbinamento dispositivi"
+  },
+  "brightness frontlight front light keyboard backlight ghosting refresh luce luminosita schermo": {
+    "es": "pantalla brillo luz teclado retroiluminación refresco",
+    "it": "luminosità luce schermo tastiera retroilluminazione ghosting refresh"
+  },
+  "channel also extends below that band. 22 dBm is above the limit; lower it if you need to comply.": {
+    "es": "se extiende por debajo de esa banda. 22 dBm supera el límite; reduce la potencia para cumplirlo.",
+    "it": "si estende anche sotto tale banda. 22 dBm supera il limite; riduci la potenza per rispettarlo."
+  },
+  "checking inbox": {
+    "es": "revisando buzón",
+    "it": "controllo messaggi"
+  },
+  "clock time date hour manual calendar data ora orario": {
+    "es": "reloj hora fecha manual calendario",
+    "it": "orologio ora data orario manuale calendario"
+  },
+  "connected": {
+    "es": "conectado",
+    "it": "connesso"
+  },
+  "connecting": {
+    "es": "conectando",
+    "it": "connessione"
+  },
+  "data down": {
+    "es": "datos inactivos",
+    "it": "dati inattivi"
+  },
+  "data failed": {
+    "es": "error de datos",
+    "it": "dati non riusciti"
+  },
+  "data off": {
+    "es": "datos desactivados",
+    "it": "dati spenti"
+  },
+  "data up": {
+    "es": "datos activos",
+    "it": "dati attivi"
+  },
+  "down": {
+    "es": "inactivo",
+    "it": "inattivo"
+  },
+  "e.g. hut": {
+    "es": "p. ej., refugio",
+    "it": "es. rifugio"
+  },
+  "encryption comes (after testing). Wi-Fi stays connected while it is on: a few mA, far below LTE data.": {
+    "es": "llegue el cifrado (tras las pruebas). Wi-Fi sigue conectado si está activo: pocos mA, menos que LTE.",
+    "it": "non arriverà la cifratura (dopo i test). Wi-Fi resta connesso se attivo: pochi mA, meno di LTE."
+  },
+  "error": {
+    "es": "error",
+    "it": "errore"
+  },
+  "failed": {
+    "es": "falló",
+    "it": "fallito"
+  },
+  "finding hub": {
+    "es": "buscando hub",
+    "it": "ricerca hub"
+  },
+  "font size large small compact standard bigger smaller text readability dimensione grande piccolo caratteri": {
+    "es": "fuente tamaño grande pequeño compacto estándar texto legibilidad",
+    "it": "font dimensione caratteri grande piccolo compatto standard leggibilità testo"
+  },
+  "font typography text typeface open sans atkinson dejavu proggy progcleanco carattere font": {
+    "es": "font tipografía fuente texto open sans atkinson dejavu proggy progcleanco",
+    "it": "font tipografia caratteri testo open sans atkinson dejavu proggy progcleanco"
+  },
+  "hub up": {
+    "es": "hub activo",
+    "it": "hub attivo"
+  },
+  "hub via LTE": {
+    "es": "hub por LTE",
+    "it": "hub via LTE"
+  },
+  "hub via Wi-Fi": {
+    "es": "hub por Wi-Fi",
+    "it": "hub via Wi-Fi"
+  },
+  "hub waiting": {
+    "es": "hub en espera",
+    "it": "hub in attesa"
+  },
+  "identifying": {
+    "es": "identificando",
+    "it": "identificazione"
+  },
+  "idle": {
+    "es": "inactivo",
+    "it": "inattivo"
+  },
+  "ifac encryption ratchet stamps advanced reticulum": {
+    "es": "ifac cifrado ratchet sellos avanzado reticulum",
+    "it": "ifac cifratura ratchet stamp avanzato reticulum"
+  },
+  "invalid reply": {
+    "es": "respuesta no válida",
+    "it": "risposta non valida"
+  },
+  "join failed": {
+    "es": "no se pudo unir",
+    "it": "accesso fallito"
+  },
+  "joining": {
+    "es": "uniéndose",
+    "it": "accesso in corso"
+  },
+  "keyboard buttons controls shortcut key touch remap side haptic vibration": {
+    "es": "teclado botones controles atajo tecla táctil lateral háptico vibración",
+    "it": "tastiera pulsanti controlli scorciatoia tasto touch rimappa laterale aptico vibrazione"
+  },
+  "keyboard not found": {
+    "es": "teclado no encontrado",
+    "it": "tastiera non trovata"
+  },
+  "keyboard shortcut icons": {
+    "es": "iconos atajos teclado",
+    "it": "icone scorciatoie tastiera"
+  },
+  "language locale translation english italian spanish": {
+    "es": "idioma localización traducción inglés italiano español",
+    "it": "lingua localizzazione traduzione inglese italiano spagnolo"
+  },
+  "last sync ": {
+    "es": "última sinc. ",
+    "it": "ultimo sync "
+  },
+  "leaving": {
+    "es": "saliendo",
+    "it": "uscita"
+  },
+  "lte 4g calls sms sim modem mobile data apn": {
+    "es": "lte 4g llamadas sms sim módem datos móviles apn",
+    "it": "lte 4g chiamate sms sim modem dati mobili apn"
+  },
+  "mesh not running": {
+    "es": "malla no activa",
+    "it": "mesh non attiva"
+  },
+  "microSD unavailable": {
+    "es": "microSD no disponible",
+    "it": "microSD non disponibile"
+  },
+  "modem ": {
+    "es": "módem ",
+    "it": "modem "
+  },
+  "modem off": {
+    "es": "módem apagado",
+    "it": "modem spento"
+  },
+  "modem task not started": {
+    "es": "tarea del módem no iniciada",
+    "it": "task modem non avviato"
+  },
+  "needs a key": {
+    "es": "requiere clave",
+    "it": "serve chiave"
+  },
+  "network name": {
+    "es": "nombre de red",
+    "it": "nome rete"
+  },
+  "network_name": {
+    "es": "network_name",
+    "it": "network_name"
+  },
+  "no IP link": {
+    "es": "sin enlace IP",
+    "it": "nessun link IP"
+  },
+  "no LoRa ": {
+    "es": "sin LoRa ",
+    "it": "niente LoRa "
+  },
+  "no SD card": {
+    "es": "Sin tarjeta SD",
+    "it": "Scheda SD assente"
+  },
+  "no SIM": {
+    "es": "sin SIM",
+    "it": "SIM assente"
+  },
+  "no hub": {
+    "es": "sin hub",
+    "it": "nessun hub"
+  },
+  "no link: sends wait": {
+    "es": "sin enlace: envíos en espera",
+    "it": "nessun link: invii in attesa"
+  },
+  "no network": {
+    "es": "sin red",
+    "it": "nessuna rete"
+  },
+  "no networks": {
+    "es": "sin redes",
+    "it": "nessuna rete"
+  },
+  "no path yet": {
+    "es": "sin ruta",
+    "it": "nessun percorso"
+  },
+  "node on this interface must use the same values.": {
+    "es": "nodo de la interfaz debe usar los mismos valores.",
+    "it": "nodo sull'interfaccia deve usare gli stessi valori."
+  },
+  "none heard yet": {
+    "es": "ninguno oído",
+    "it": "nessuno rilevato"
+  },
+  "not connected": {
+    "es": "no conectado",
+    "it": "non connesso"
+  },
+  "not joined": {
+    "es": "no unido",
+    "it": "non entrato"
+  },
+  "not set": {
+    "es": "sin configurar",
+    "it": "non impostato"
+  },
+  "not used": {
+    "es": "no utilizado",
+    "it": "non usato"
+  },
+  "now": {
+    "es": "ahora",
+    "it": "ora"
+  },
+  "ntp sntp automatic clock pool server time network": {
+    "es": "ntp sntp automático reloj pool servidor hora red",
+    "it": "ntp sntp automatico orologio pool server ora rete"
+  },
+  "off": {
+    "es": "apagado",
+    "it": "spento"
+  },
+  "off (Settings > Reticulum)": {
+    "es": "desactivado (Ajustes > Reticulum)",
+    "it": "disattivo (Impostazioni > Reticulum)"
+  },
+  "on demand": {
+    "es": "bajo demanda",
+    "it": "su richiesta"
+  },
+  "on the mesh. They are not changed from here. Access code: Reticulum > Advanced.": {
+    "es": "de la malla. No se modifican aquí. Código de acceso: Reticulum > Avanzado.",
+    "it": "della mesh. Non si modificano qui. Codice di accesso: Reticulum > Avanzate."
+  },
+  "one can damage the radio.": {
+    "es": "antena puede dañar la radio.",
+    "it": "antenna può danneggiare la radio."
+  },
+  "only with the network's settings at hand.": {
+    "es": "solo si conoces los ajustes de la red.",
+    "it": "solo se conosci la configurazione della rete."
+  },
+  "optional": {
+    "es": "opcional",
+    "it": "facoltativo"
+  },
+  "out of range": {
+    "es": "fuera de alcance",
+    "it": "fuori portata"
+  },
+  "passphrase": {
+    "es": "frase de contraseña",
+    "it": "frase segreta"
+  },
+  "password": {
+    "es": "contraseña",
+    "it": "password"
+  },
+  "picture image lock screen sd art cyberdeck antenna sfondo immagine": {
+    "es": "fondo imagen pantalla bloqueo sd arte cyberdeck antena",
+    "it": "sfondo immagine schermata blocco sd arte cyberdeck antenna"
+  },
+  "pin lock security timeout inactivity auto-lock flash encryption blocco sicurezza": {
+    "es": "pin bloqueo seguridad tiempo inactividad automático cifrado flash",
+    "it": "pin blocco sicurezza timeout inattività automatico cifratura flash"
+  },
+  "pin passcode password unlock change security": {
+    "es": "pin código contraseña desbloqueo cambiar seguridad",
+    "it": "pin codice password sblocco cambia sicurezza"
+  },
+  "pool.ntp.org": {
+    "es": "pool.ntp.org",
+    "it": "pool.ntp.org"
+  },
+  "prop unavailable": {
+    "es": "propagación no disponible",
+    "it": "nodo propagazione assente"
+  },
+  "purging": {
+    "es": "eliminando",
+    "it": "pulizia"
+  },
+  "queued": {
+    "es": "en cola",
+    "it": "in coda"
+  },
+  "radio antenna power transmit rx tx transmission frequency potenza antenna frequenza": {
+    "es": "radio antena potencia transmisión rx tx frecuencia",
+    "it": "radio antenna potenza trasmissione rx tx frequenza"
+  },
+  "radio silence airplane microphone mic privacy off": {
+    "es": "radio silencio avión micrófono privacidad apagar",
+    "it": "radio silenzio aereo microfono privacy spegnimento"
+  },
+  "receiving": {
+    "es": "recibiendo",
+    "it": "ricezione"
+  },
+  "reconnecting": {
+    "es": "reconectando",
+    "it": "riconnessione"
+  },
+  "rejoining": {
+    "es": "reincorporando",
+    "it": "rientro"
+  },
+  "reply unsupported": {
+    "es": "respuesta no admitida",
+    "it": "risposta non supportata"
+  },
+  "reticulum identity alias name": {
+    "es": "reticulum identidad alias nombre",
+    "it": "reticulum identità alias nome"
+  },
+  "reticulum messages sync propagation relay": {
+    "es": "reticulum mensajes sinc sincronización propagación relay",
+    "it": "reticulum messaggi sync sincronizzazione propagazione relay"
+  },
+  "rns.example.org": {
+    "es": "rns.example.org",
+    "it": "rns.example.org"
+  },
+  "saving": {
+    "es": "guardando",
+    "it": "salvataggio"
+  },
+  "searching": {
+    "es": "buscando",
+    "it": "in ricerca"
+  },
+  "sender unknown": {
+    "es": "remitente desconocido",
+    "it": "mittente sconosciuto"
+  },
+  "sending": {
+    "es": "enviando",
+    "it": "in invio"
+  },
+  "silenced": {
+    "es": "en silencio",
+    "it": "in silenzio"
+  },
+  "sleep. The cost while connected and idle is not measured yet; expect hours, not days.": {
+    "es": "El consumo con conexión en reposo aún no se ha medido; espera horas, no días.",
+    "it": "Il consumo a link attivo e inattivo non è ancora misurato; prevedi ore, non giorni."
+  },
+  "sos contact emergency 112 power off": {
+    "es": "sos contacto emergencia 112 apagar",
+    "it": "sos contatto emergenza 112 spegnimento"
+  },
+  "stamp cost high": {
+    "es": "coste de sello alto",
+    "it": "costo stamp elevato"
+  },
+  "starting": {
+    "es": "iniciando",
+    "it": "in avvio"
+  },
+  "storage error": {
+    "es": "error de almacenamiento",
+    "it": "errore memoria"
+  },
+  "sync complete": {
+    "es": "sinc. completada",
+    "it": "sync completato"
+  },
+  "sync; it goes down a minute after the last use (at most 5 min per session). Messages sent to ": {
+    "es": "periódica; se desactiva un minuto tras el último uso (máx. 5 min por sesión). Los mensajes que recibas ",
+    "it": "periodico; si spegne un minuto dopo l'ultimo uso (max 5 min per sessione). I messaggi inviati "
+  },
+  "tcp hub ip transport uplink wifi lte priority reticulum": {
+    "es": "tcp hub ip transporte enlace wifi lte prioridad reticulum",
+    "it": "tcp hub ip trasporto uplink wifi lte priorità reticulum"
+  },
+  "time unknown": {
+    "es": "hora desconocida",
+    "it": "ora sconosciuta"
+  },
+  "timezone zone utc daylight saving clock": {
+    "es": "zona horaria utc cambio hora reloj",
+    "it": "fuso orario utc ora legale orologio"
+  },
+  "type the name (hidden networks)": {
+    "es": "escribe el nombre (redes ocultas)",
+    "it": "digita il nome (reti nascoste)"
+  },
+  "unavailable": {
+    "es": "no disponible",
+    "it": "non disponibile"
+  },
+  "up": {
+    "es": "activo",
+    "it": "attivo"
+  },
+  "version firmware storage battery device about": {
+    "es": "versión firmware almacenamiento batería dispositivo información",
+    "it": "versione firmware archivio batteria dispositivo info"
+  },
+  "via LTE": {
+    "es": "por LTE",
+    "it": "via LTE"
+  },
+  "via Wi-Fi": {
+    "es": "por Wi-Fi",
+    "it": "via Wi-Fi"
+  },
+  "waiting": {
+    "es": "en espera",
+    "it": "in attesa"
+  },
+  "waiting for hub": {
+    "es": "esperando hub",
+    "it": "attesa hub"
+  },
+  "while the other side is away.": {
+    "es": "cuando el destinatario no está disponible.",
+    "it": "quando il destinatario non è raggiungibile."
+  },
+  "wifi wireless internet ssid password network": {
+    "es": "wifi inalámbrico internet ssid contraseña red",
+    "it": "wifi wireless internet ssid password rete"
+  },
+  "you while you are out of LoRa range wait on the propagation node until the next sync.": {
+    "es": "fuera del alcance LoRa esperan en el nodo de propagación hasta la próxima sinc.",
+    "it": "fuori copertura LoRa attendono sul nodo di propagazione fino al prossimo sync."
+  },
+  " Recording voice note (max ": {
+    "es": " Grabando nota de voz (máx. ",
+    "it": " Registrazione vocale (max "
+  },
+  " Voice note": {
+    "es": " Nota de voz",
+    "it": " Nota vocale"
+  },
+  " Voice note ": {
+    "es": " Nota de voz ",
+    "it": " Nota vocale "
+  },
+  " Voice note sent": {
+    "es": " Nota de voz enviada",
+    "it": " Nota vocale inviata"
+  },
+  " Voice notes": {
+    "es": " Notas de voz",
+    "it": " Note vocali"
+  },
+  " Read": {
+    "es": " Leído",
+    "it": " Letto"
+  },
+  " Decline": {
+    "es": " Rechazar",
+    "it": " Rifiuta"
+  },
+  " Discard": {
+    "es": " Descartar",
+    "it": " Scarta"
+  },
+  " Hang up": {
+    "es": " Colgar",
+    "it": " Termina"
+  },
+  " Power off": {
+    "es": " Apagar",
+    "it": " Spegni"
+  },
+  " Still on": {
+    "es": " Sigue encendido",
+    "it": " Ancora acceso"
+  },
+  " Cannot sync": {
+    "es": " No se pudo sincronizar",
+    "it": " Sync non riuscito"
+  },
+  " Restart": {
+    "es": " Reiniciar",
+    "it": " Riavvia"
+  },
+  " Restarting": {
+    "es": " Reiniciando",
+    "it": " Riavvio"
+  },
+  " Syncing": {
+    "es": " Sincronizando",
+    "it": " Sincronizzazione"
+  },
+  " Speakerphone · ": {
+    "es": " Altavoz · ",
+    "it": " Vivavoce · "
+  },
+  " Speakerphone · vol ": {
+    "es": " Altavoz · vol ",
+    "it": " Vivavoce · vol "
+  },
+  " Voice note ": {
+    "es": " Nota de voz ",
+    "it": " Nota vocale "
+  },
+  " Playing ": {
+    "es": " Reproduciendo ",
+    "it": " Riproduzione "
+  },
+  " Send": {
+    "es": " Enviar",
+    "it": " Invia"
+  },
+  " Add network": {
+    "es": " Añadir red",
+    "it": " Aggiungi rete"
+  },
+  " Add to contacts": {
+    "es": " Añadir a contactos",
+    "it": " Aggiungi ai contatti"
+  },
+  " Lock now": {
+    "es": " Bloquear ahora",
+    "it": " Blocca ora"
+  },
+  " %s failed": {
+    "es": " %s falló",
+    "it": " %s non riuscito"
+  },
+  " %s: %s": {
+    "es": " %s: %s",
+    "it": " %s: %s"
+  },
+  " Public warning": {
+    "es": " Alerta pública",
+    "it": " Allarme pubblico"
+  },
+  " failed": {
+    "es": " falló",
+    "it": " non riuscito"
+  },
+  " not sent": {
+    "es": " no enviado",
+    "it": " non inviato"
+  },
+  " Answer": {
+    "es": " Contestar",
+    "it": " Rispondi"
+  },
+  " Call": {
+    "es": " Llamar",
+    "it": " Chiama"
+  },
+  " Call 112": {
+    "es": " Llamar al 112",
+    "it": " Chiama 112"
+  },
+  " Cannot call": {
+    "es": " No se puede llamar",
+    "it": " Chiamata impossibile"
+  },
+  " Missed call": {
+    "es": " Llamada perdida",
+    "it": " Chiamata persa"
+  },
+  " Rooms": {
+    "es": " Salas",
+    "it": " Stanze"
+  },
+  " Message": {
+    "es": " Mensaje",
+    "it": " Messaggio"
+  },
+  "  Hide keyboard ": {
+    "es": "  Ocultar teclado ",
+    "it": "  Nascondi tastiera "
+  },
+  "  Keyboard ": {
+    "es": "  Teclado ",
+    "it": "  Tastiera "
+  },
+  " Battery low": {
+    "es": " Batería baja",
+    "it": " Batteria scarica"
+  }
+}

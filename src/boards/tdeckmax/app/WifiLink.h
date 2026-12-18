@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <string>
 #include <vector>
+#include "../../../net/NetworkConfig.h"
 
 struct esp_netif_obj;
 
@@ -18,6 +19,7 @@ enum class State : uint8_t { Off, Connecting, Connected, NoNetwork };  // same o
 struct Network {
     std::string ssid;
     std::string password;
+    net::IPv4Config ip;
 };
 struct ScanResult {
     std::string ssid;
@@ -32,9 +34,11 @@ void poll(uint32_t now_ms);
 State state();
 std::string ssid();  // connected / being joined
 int8_t rssi();
+std::string address();
 esp_netif_obj* netif();                 // the station netif, nullptr before the first start
 bool dns(uint32_t out[2]);              // resolvers DHCP gave on the last connect (network byte order)
 
+bool cancelScan();                           // stop scan and power radio down when disallowed
 bool startScan();                            // async; turns the radio on for the scan if it is off
 bool scanResult(std::vector<ScanResult>& out);  // true once, when a scan finished
 

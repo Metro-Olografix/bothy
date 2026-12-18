@@ -9,6 +9,7 @@ void RustRrcEngine::preferenceDone(Code result) {
     if (_preferences.step == PreferenceStep::ReadRoot && result != Code::Ok) {
         _preferences.ready = true; _preferences.corrupt = true;
     }
+    _status.preferencesReady = _preferences.ready && !_preferences.corrupt;
     if (_preferences.revision) {
         _status.preferenceRevision = _preferences.revision;
         _status.preferenceResult = result;

@@ -10,6 +10,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <mutex>
 
 #include "HealthTests.h"
 #include "HmacDrbg.h"
@@ -46,14 +47,15 @@ public:
     // Random bytes for keys, IVs, ephemeral keys. Reseeds by itself when the DRBG asks for it.
     Status fill(uint8_t* out, size_t len);
 
-    bool seeded() const { return drbg_.instantiated() && !health_failed_; }
-    bool healthFailed() const { return health_failed_; }
+    bool seeded() const { std::lock_guard<std::recursive_mutex> g(mtx_); return drbg_.instantiated() && !health_failed_; }
+    bool healthFailed() const { std::lock_guard<std::recursive_mutex> g(mtx_); return health_failed_; }
     const HealthTests& health() const { return health_; }
     uint32_t samplesPerSeed() const { return samples_per_seed_; }
 
 private:
     Status collect(uint8_t* out, size_t len);  // window must be open; runs every sample through the health tests
 
+    mutable std::recursive_mutex mtx_;
     TrueEntropySource& src_;
     Config cfg_;
     HealthTests health_;

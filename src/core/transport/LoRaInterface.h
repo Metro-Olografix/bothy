@@ -4,6 +4,7 @@
 
 #include <functional>
 #include <array>
+#include <atomic>
 
 #include "radio/BoardRadio.h"
 #include "radio/SX1262Timing.h"
@@ -18,6 +19,8 @@ public:
     ~LoRaInterface();
 
     bool start();
+    // UI may close admission from another task. Only service task touches queue/radio.
+    void setTxAllowed(bool allowed) { _txAllowed.store(allowed); }
     void stop();
     void loop();
     // Service only an already-started burst before the owner enters blocking
@@ -85,6 +88,7 @@ public:
     uint32_t txWaitBudgetMs(uint32_t packets) const;
 
 private:
+    std::atomic<bool> _txAllowed{true};
     static bool accepted(handheld::TxOffer offer) {
         return offer == handheld::TxOffer::Queued || offer == handheld::TxOffer::Started;
     }

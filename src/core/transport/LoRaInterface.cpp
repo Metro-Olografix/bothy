@@ -167,7 +167,7 @@ handheld::TxOffer LoRaInterface::send_outgoing(const uint8_t* rawData, size_t ra
         notifyReceipt(receipt, handheld::TxReceiptEvent::Dropped);
         return TxOffer::Rejected;
     };
-    if (!isOnline() || _maintenance || !rawData || rawLen == 0) return reject();
+    if (!_txAllowed.load() || !isOnline() || _maintenance || !rawData || rawLen == 0) return reject();
     refreshRadioTiming();
     discardExpired();
 
@@ -245,6 +245,10 @@ uint32_t LoRaInterface::txWaitBudgetMs(uint32_t packets) const {
 bool LoRaInterface::drainTx() {
     if (_changingOwner || _notifying || !_online || _maintenance) return false;
     discardExpired();
+    if (!_txAllowed.load()) {
+        while (_txCount) removeQueued(0, handheld::TxReceiptEvent::Dropped, "TX disabled");
+        return false;
+    }
     if (!_online || _txPending || _splitTxPending || _splitRxPending || !pacingReady() || !_txCount)
         return false;
     while (_txCount && !queueLive(_txQueue[0]))
@@ -263,6 +267,7 @@ bool LoRaInterface::drainTx() {
 }
 
 bool LoRaInterface::transmitNow(const uint8_t* data, size_t len) {
+    if (!_txAllowed.load()) return false;
     refreshRadioTiming();
     // Copy before touching the radio; split frame two never allocates or depends
     // on a queue slot that can be compacted during the active burst.
@@ -399,6 +404,7 @@ void LoRaInterface::loop() {
     _radio->irqService();  // Bothy: DIO1 is a masked level interrupt (docs/03 "Wake pins")
     refreshRadioTiming();
     discardExpired();
+    if (!_txAllowed.load()) while (_txCount) removeQueued(0, handheld::TxReceiptEvent::Dropped, "TX disabled");
     if (!_online || _maintenance) return;
     if (_txPending) { pollActiveTx(false); return; }
 

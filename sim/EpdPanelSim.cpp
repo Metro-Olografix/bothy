@@ -62,6 +62,8 @@ void EpdPanelSim::tick(uint32_t now) {
     if (busy() && now - active_.start >= active_.duration) finish(now);
     if (busy()) return;
 
+    if(have_frame_ && policy_.pending() && !policy_.explicitFullPending())
+        policy_.reconcile(bothy::epd::diffWithin(frame_.data(),shown_.data(),w_,policy_.pendingArea()));
     const auto req = policy_.poll(now, false);
     if (req.kind == RefreshKind::None) return;
     active_.kind = req.kind;

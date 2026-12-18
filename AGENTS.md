@@ -1,5 +1,10 @@
 # AGENTS.md — Bothy firmware
 
+> Pending maintainers’ decision: the UX/service proposal in `docs/19-integration.md` deliberately
+> changes D24/D39 cellular/emergency feature flags, the fresh-install power policy, ratchet
+> default and lock policy. Historical decisions below describe the upstream baseline; the proposal is
+> not yet accepted. RF defaults, source-only distribution and hardware safeguards remain in force.
+
 You are working on **Bothy**, a custom firmware for the **LilyGO T-Deck Max (H807)**: ESP32-S3 handheld with 3.1"
 e-paper touch display, QWERTY keyboard, SX1262 LoRa, SIMCom A7682E LTE Cat-1 modem, GNSS, ES8311 audio, haptics.
 It was born in Metro Olografix's **Abruzzo Off-Grid** project (Reticulum and LoRa experiments, `docs/00`); keep that
@@ -76,15 +81,15 @@ for the area you are touching. Upstream code and datasheets are fetched with `sc
   loop never waits for the panel. LVGL runs in direct mode (`src/ui/EpdFlush.h`). Front light PWM GPIO41, keyboard backlight PWM GPIO42.
 - Touch is the **CST66xx** family (CST3530; I2C 0x1A, INT 12; identified 2026-12-08, `hal/Touch`); charger may be
   **SY6970 (0x6A) or BQ25896 (0x6B)** (this unit: SY6970). Haptics: DRV2605L (0x5A, P05).
-- The two side buttons are RST (hardware reset) and BOOT (GPIO0): BOOT scrolls pages (short = down, hold = up).
+- The two side buttons are RST (hardware reset) and BOOT (GPIO0): the proposed mapping defaults to lock / PIN toggle, with no repeat, and five rapid presses open the emergency controls.
   The power button is on the +Z long side: `KEY1` shorts the SY6970's QON pin to ground and goes nowhere else
-  (schematic p.1, read 2026-12-10), and the charger has no register for QON, so the firmware cannot read it.
-  There are no volume keys. Power off / restart: app list > Power (BATFET_DIS on the charger; not on USB).
-  The three touch keys are configurable (Settings > Touch keys, NVS `bothy_ui` tk0-tk2).
+  (SY6970 schematic `hardware/T-Deck Max A7670G V0.1.PDF`, p.1, rechecked 2026-12-17), and the charger has no register for QON, so the firmware cannot read it.
+  There are no volume keys. Power off / restart: Settings > Power (BATFET_DIS on the charger; not on USB).
+  The touch keys and BOOT are configurable under Settings > Keys; see docs/19-integration.md.
 - Voice notes: ratspeak's memo worker stops a take when the UI heartbeat is older than 1 s; the UI loop feeds it while
   a memo is in the foreground (an e-paper refresh no longer blocks the loop since D33).
-  Internal RAM is the limit with Wi-Fi up: the voice task's 32 KB stack is reserved at boot, Wi-Fi IRAM opts are off
-  and allocations of 4 KB+ go to PSRAM (`config/sdkconfig.defaults`, `docs/04`, 2026-12-09).
+  Internal RAM is the limit with Wi-Fi up: the voice task's 32 KB stack is reserved in PSRAM (TCB and DMA internal), Wi-Fi IRAM opts are off
+  and ordinary allocations above 256 B prefer PSRAM (`config/sdkconfig.defaults`, `docs/04`, 2026-12-09).
 - GNSS (u-blox MIA-M10Q, UART2 38400, P02): **powered on demand** (D38, `src/power/GnssPolicy.h`: clock sync at boot, daily refresh, `gps on`; location opt-in keeps it on). NMEA verified; first fix 2026-12-09 with a weak sky view (4 satellites, clock set).
   The clock does not wait for a fix (D35): until it is synchronized, `GPSManager` polls UBX-NAV-TIMEUTC every 5 s
   (`src/core/hal/UbxTime.h`) and trusts it with validTOW, validWKN, validUTC and accuracy < 1 s. The status bar shows
@@ -186,7 +191,7 @@ for the area you are touching. Upstream code and datasheets are fetched with `sc
   To check a screen without a window: `--headless --run-ms N --snap-dir DIR` (one BMP per panel refresh). See `sim/README.md`.
   The whole UI (shell + built-in apps in `src/ui/apps/`) talks to services only through `src/ui/Backend.h`; the firmware
   implements it, the simulator uses the scripted `sim/FakeBackend`. Script screens with `--event MS:NAME` (taps, keys, SMS,
-  calls…) and `--no-lock`; the default PIN is 1234.
+  calls…) and `--no-lock`; the simulator-only demo passcode is 123456. Device credentials are enrolled at first boot.
 
 ## How to work in this repo
 
@@ -198,3 +203,11 @@ for the area you are touching. Upstream code and datasheets are fetched with `sc
   phone numbers and SMS text — never log it by default).
 - When something on hardware contradicts the docs, trust the hardware, fix the docs, and note the date.
 - Follow `docs/10-roadmap.md` milestones unless the owner says otherwise; acceptance tests are in `docs/09`.
+
+## Proposed Bluetooth support
+- See docs/19-integration.md: this proposal adds foreground-only NimBLE
+  local chat, bounded file exchange, motion wake fallback, selected sleep/off
+  wallpaper and reorganized launcher/Settings. BLE Classic/audio is not
+  supported by the ESP32-S3; no eFuse changes. The hardware acceptance gate
+  is still open. Earlier decisions describing cellular/112 or BLE as disabled
+  are historical, not a description of this proposal's current feature flags.

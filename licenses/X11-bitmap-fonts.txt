@@ -1,0 +1,35 @@
+Native X11 bitmap font strikes; converted losslessly to LVGL, with a Latin character subset.
+
+helvB12.bdf - https://raw.githubusercontent.com/olikraus/u8g2/master/tools/font/bdf/helvB12.bdf
+SHA256 b62473c8b0f33e1d754c7a0f885b4b82d58ca20346c0c5c742d866cf8eab1fe4
+helvB14.bdf - https://raw.githubusercontent.com/olikraus/u8g2/master/tools/font/bdf/helvB14.bdf
+SHA256 023255cad4709b852885292d7f21fc8d0b49e87e4ae1df9ed58c8b7a41527ba7
+helvB24.bdf - https://raw.githubusercontent.com/olikraus/u8g2/master/tools/font/bdf/helvB24.bdf
+SHA256 1c47a6a97f46d6445b90a1ff361e60db8cb197ec7cb6b6f197f98460f7fe3edb
+helvR10.bdf - https://raw.githubusercontent.com/olikraus/u8g2/master/tools/font/bdf/helvR10.bdf
+SHA256 8974855b72a59c8ef21b1773c86e350f6b7ec976ac6d09c37bc910f1ecb0e347
+helvR12.bdf - https://raw.githubusercontent.com/olikraus/u8g2/master/tools/font/bdf/helvR12.bdf
+SHA256 d5e5336e595b06b480c9655ab597eedfbdc166e33ddd4df5a141d12fe6b30e98
+
+Original notice:
+ISO10646-1 extension by Markus Kuhn <mkuhn@acm.org>, 2001-03-20
+
++
+ Copyright 1984-1989, 1994 Adobe Systems Incorporated.
+ Copyright 1988, 1994 Digital Equipment Corporation.
+ Adobe is a trademark of Adobe Systems Incorporated which may be
+ registered in certain jurisdictions.
+ Permission to use these trademarks is hereby granted only in
+ association with the images described in this file.
+ Permission to use, copy, modify, distribute and sell this software
+ and its documentation for any purpose and without fee is hereby
+ granted, provided that the above copyright notices appear in all
+ copies and that both those copyright notices and this permission
+ notice appear in supporting documentation, and that the names of
+ Adobe Systems and Digital Equipment Corporation not be used in
+ advertising or publicity pertaining to distribution of the software
+ without specific, written prior permission.  Adobe Systems and
+ Digital Equipment Corporation make no representations about the
+ suitability of this software for any purpose.  It is provided "as
+ is" without express or implied warranty.
+-

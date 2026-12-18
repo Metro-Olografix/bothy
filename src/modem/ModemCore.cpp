@@ -59,6 +59,11 @@ Modem::Command Modem::make(Cmd k) const {
         case Cmd::Cmee: c.text = "AT+CMEE=1"; break;                                  // §3.2.11 numeric, NO_SAVE
         case Cmd::Cgmm: c.text = "AT+CGMM"; c.bare = true; break;                     // §2.2.17 ("-": 9 s assumed)
         case Cmd::CpinQuery: c.text = "AT+CPIN?"; c.prefix = "+CPIN:"; break;         // §6.2.2
+        case Cmd::SimAttempts: c.text="AT+SPIC"; c.prefix="+SPIC:"; break; // A76XX V1.09 6.2.8
+        case Cmd::SimProvider: c.text="AT+CSPN?"; c.prefix="+CSPN:"; break; // 6.2.9
+        case Cmd::SimUnlock: break; // 6.2.2, user supplied only
+        case Cmd::Ussd: break; // 4.2.3, NO_SAVE; do not change IMS
+        case Cmd::UssdCancel: c.text="AT+CUSD=2"; break;
         case Cmd::Ccid: c.text = "AT+CICCID"; c.prefix = "+ICCID:"; break;            // §6.2.1
         case Cmd::Cimi: c.text = "AT+CIMI"; c.bare = true; break;                     // §6.2.5
         case Cmd::CmgfQuery: c.text = "AT+CMGF?"; c.prefix = "+CMGF:"; break;         // §9.2.3
@@ -160,7 +165,7 @@ void Modem::send(Command c) {
     pending_.active = true;
     std::string line = c.text;
     line += '\r';
-    if (cfg_.at_trace && d_.log) d_.log->log("[modem-at] >", c.text.c_str());
+    if (cfg_.at_trace && d_.log && c.kind!=Cmd::SimUnlock && c.kind!=Cmd::Ussd) d_.log->log("[modem-at] >", c.text.c_str());
     if (c.kind == Cmd::Cmgs) {
         pending_.awaiting_prompt = true;
         reader_.expectPrompt(true);
@@ -246,7 +251,7 @@ void Modem::powerOff() {
     now_ = d_.clock.nowMs();
     if (state_ == ModemState::Off) return;
     // Parts of concatenated messages stay on the SIM: they are read again at the next boot.
-    const bool responsive = state_ != ModemState::Booting && state_ != ModemState::Error;
+    const bool responsive = state_ != ModemState::Booting && (state_ != ModemState::Error || simError());
     if (!responsive) {
         hardOff();
         setState(ModemState::Off);
@@ -278,6 +283,7 @@ void Modem::restart() {
 }
 
 void Modem::fail(ErrorReason e) {
+    registered_=false;
     queue_.clear();
     if (call_.audio) callAudio(false);
     call_ = Call{};
@@ -486,7 +492,7 @@ void Modem::maybeSleep() {
 uint32_t Modem::msUntilNextWork() {
     now_ = d_.clock.nowMs();
     if (state_ == ModemState::Off && boot_ != BootPhase::RestartWait) return UINT32_MAX;
-    if (state_ == ModemState::Error) {
+    if (state_ == ModemState::Error && !simError()) {
         if (!recoverable()) return UINT32_MAX;
         const int32_t d = static_cast<int32_t>(error_retry_at_ - now_);
         return d <= 0 ? 0 : static_cast<uint32_t>(d);
@@ -524,7 +530,7 @@ uint32_t Modem::msUntilNextWork() {
 
 void Modem::onLine(std::string_view line) {
     last_activity_ = now_;
-    if (cfg_.at_trace && d_.log) {
+    if (cfg_.at_trace && d_.log && !(pending_.active&&(pending_.cmd.kind==Cmd::SimUnlock||pending_.cmd.kind==Cmd::Ussd)) && !startsWith(line,"+CUSD:")) {
         const std::string s(line);
         d_.log->log("[modem-at] <", s.c_str());
     }
@@ -680,6 +686,11 @@ void Modem::handleUrc(std::string_view line) {
         else if (!queued(Cmd::Cclk)) push(make(Cmd::Cclk));
         return;
     }
+    if(startsWith(line,"+CUSD:")){
+        ModemEvent e;e.type=ModemEvent::Type::SimService;e.id=4;int mode=0;std::string value;
+        if(parseUssd(line,mode,value)){e.flag=mode==0||mode==1;e.value=mode;e.text=sanitizeForDisplay(value,400);emit(e);}
+        return;
+    }
     // SIM (§6.2.2; "+SIMCARD: NOT AVAILABLE" appears in the §34 CTBURST examples after AT+CFUN=0).
     if (startsWith(line, "+CPIN:")) {
         at::PinState st;
@@ -743,6 +754,25 @@ void Modem::handle(const Command& c, const Result& r, Pending& p) {
         case Cmd::CpinQuery:
             cpinResult(r, p);
             return;
+        case Cmd::SimAttempts: {
+            ModemEvent e;e.type=ModemEvent::Type::SimService;e.id=0;e.value=e.value2=-1;
+            int pin=-1,puk=-1;e.flag=r.ok()&&!p.lines.empty()&&parseAttempts(p.lines[0],pin,puk);
+            e.value=pin;e.value2=puk;emit(e);return;
+        }
+        case Cmd::SimProvider: {
+            ModemEvent e;e.type=ModemEvent::Type::SimService;e.id=1;e.flag=r.ok()&&!p.lines.empty();
+            if(e.flag){auto& l=p.lines[0];auto a=l.find('"'),b=l.find_last_of('"');if(a!=std::string::npos&&b>a)e.text=sanitizeForDisplay(l.substr(a+1,b-a-1),64);}
+            emit(e);return;
+        }
+        case Cmd::SimUnlock: {
+            ModemEvent e;e.type=ModemEvent::Type::SimService;e.id=2;e.flag=r.ok();e.value=r.code;emit(e);
+            // Never resend credentials. Query actual SIM state even after refusal or timeout.
+            if(simError()) {push(make(Cmd::CpinQuery),true);}
+            return;
+        }
+        case Cmd::Ussd: case Cmd::UssdCancel: {
+            ModemEvent e;e.type=ModemEvent::Type::SimService;e.id=c.kind==Cmd::Ussd?3:5;e.flag=r.ok();e.value=r.code;emit(e);return;
+        }
         case Cmd::Ccid: {
             char buf[24];
             iccid_.clear();
@@ -990,8 +1020,8 @@ void Modem::cpinResult(const Result& r, const Pending& p) {
     if (have && st == at::PinState::Ready) {
         sim_retries_ = 0;
         sim_failure_retries_ = 0;
-        if (booting || state_ == ModemState::NoSim) {
-            if (state_ == ModemState::NoSim) setState(ModemState::Booting);
+        if (booting || state_ == ModemState::NoSim || simError()) {
+            if (!booting) setState(ModemState::Booting);
             pushSimInit();
         }
         return;
@@ -999,7 +1029,7 @@ void Modem::cpinResult(const Result& r, const Pending& p) {
     if (have) {
         switch (st) {
             case at::PinState::SimPin:
-                fail(ErrorReason::SimPinRequired);  // D14: no PIN entry
+                fail(ErrorReason::SimPinRequired);  // awaiting explicit user PIN
                 return;
             case at::PinState::SimPuk:
                 fail(ErrorReason::SimPukRequired);
@@ -1177,16 +1207,16 @@ void Modem::storeAndDelete(const AssembledSms& m, bool undecodable, const std::s
     if (undecodable) s.raw_pdu_hex = raw;
     s.dedup_key = m.dedup_key;
 
-    if (!d_.sms.store(s)) {
+    const bool durable = d_.sms.store(s);
+    if (!durable) {
         // Not durable: leave every part on the SIM. The next sweep reads it again (D14).
         ModemEvent e;
         e.type = ModemEvent::Type::SmsStoreFailed;
         e.value = m.sim_indices.empty() ? 0 : m.sim_indices.front();
         emit(e);
         log("sms store failed; kept on SIM");
-        return;
     }
-    for (uint16_t idx : m.sim_indices) {
+    if (durable) for (uint16_t idx : m.sim_indices) {
         if (std::find(deletes_.begin(), deletes_.end(), idx) != deletes_.end()) continue;
         Command c = make(Cmd::Cmgd);
         c.text = "AT+CMGD=" + std::to_string(idx);  // one index, never a <delflag> (D14)
@@ -1195,6 +1225,8 @@ void Modem::storeAndDelete(const AssembledSms& m, bool undecodable, const std::s
     }
     ModemEvent e;
     e.type = ModemEvent::Type::SmsReceived;
+    e.sms_durable = durable;
+    e.sms_dedup_key = s.dedup_key;
     e.number = s.sender_alnum ? s.sender : displayNumber(s.sender);
     e.sender_alnum = s.sender_alnum;
     e.text = sanitizeForDisplay(s.text);
@@ -1211,7 +1243,7 @@ bool Modem::sendSms(std::string_view number, std::string_view text, uint32_t cli
     now_ = d_.clock.nowMs();
     if (state_ != ModemState::Idle && !inCall()) return false;
     std::string n;
-    if (!validateDialNumber(number, n)) return false;
+    if (!validateDialNumber(number, n) || n.find_first_of("*#") != std::string::npos) return false;
     std::vector<SubmitPart> parts;
     SubmitOptions opt;
     opt.max_parts = cfg_.sms_max_parts;
@@ -1302,10 +1334,34 @@ void Modem::endCall(CallEndReason why, int32_t seconds) {
 
 bool Modem::isEmergencyNumber(std::string_view n) { return n == "112"; }  // D24: 112 is kept
 
+bool Modem::simService(SimAction action,std::string_view code,std::string_view next){
+    now_=d_.clock.nowMs();
+    if(inCall()||powering_off_||state_==ModemState::Off||state_==ModemState::Booting||state_==ModemState::NoSim||(state_==ModemState::Error&&!simError()))return false;
+    if(action==SimAction::Info){
+        if(queued(Cmd::SimAttempts)||queued(Cmd::SimProvider)||queued(Cmd::SimUnlock))return false;
+        if(!push(make(Cmd::SimAttempts)))return false;
+        if(!simError())push(make(Cmd::SimProvider));
+    }else if(action==SimAction::Pin||action==SimAction::Puk){
+        const bool puk=action==SimAction::Puk;
+        if(!simError()||error_!=(puk?ErrorReason::SimPukRequired:ErrorReason::SimPinRequired)||
+           !simDigits(code,puk?8:4,8)||(puk&&!simDigits(next,4,8))||queued(Cmd::SimUnlock)||queued(Cmd::CpinQuery))return false;
+        auto c=make(Cmd::SimUnlock);c.text="AT+CPIN=\""+std::string(code)+"\"";
+        if(puk)c.text+=",\""+std::string(next)+"\"";
+        if(!push(std::move(c)))return false;
+    }else if(action==SimAction::Ussd){
+        if(state_!=ModemState::Idle||!registered_||!validUssd(code)||queued(Cmd::Ussd))return false;
+        auto c=make(Cmd::Ussd);c.text="AT+CUSD=1,\""+std::string(code)+"\"";if(!push(std::move(c)))return false;
+    }else if(action==SimAction::Cancel){
+        if(state_!=ModemState::Idle||queued(Cmd::UssdCancel))return false;
+        if(!push(make(Cmd::UssdCancel)))return false;
+    }else return false;
+    pump();return true;
+}
+
 bool Modem::dial(std::string_view number) {
     now_ = d_.clock.nowMs();
     std::string n;
-    if (!validateDialNumber(number, n)) return false;  // docs/13 §9: no ';' or CR can reach the ATD line
+    if (!validateDialNumber(number, n) || n.find_first_of("*#") != std::string::npos) return false;  // docs/13 §9: no ';' or CR can reach the ATD line
     // 112 also goes out unregistered, without a SIM or with a SIM that is locked or failed (limited service; whether
     // the network accepts a call without a usable SIM is the network's decision). Everything else needs a
     // registered, idle modem.

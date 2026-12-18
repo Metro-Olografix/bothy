@@ -10,6 +10,7 @@
 #pragma once
 
 #include <cstdint>
+#include "motion/MotionPolicy.h"
 #include <string>
 
 namespace handheld {
@@ -24,6 +25,8 @@ bool begin();
 // From the UI task, every loop: drains service results into the client.
 void loop();
 bool running();
+void setLoraTxAllowed(bool allowed);
+void setRadioAvailability(bool lora,bool gnss);
 handheld::ServiceClient& client();
 
 // Network settings kept below the core's UserConfig (D8, D24, D25): the Reticulum hub reached over LTE, the
@@ -35,7 +38,7 @@ struct NetSettings {
     std::string lora_ifac_name, lora_ifac_pass;
     std::string hub_ifac_name, hub_ifac_pass;
     bool stamps_enforced = false;
-    bool ratchets_enforced = false;
+    bool ratchets_enforced = true;
     bool operator==(const NetSettings& o) const {
         return hub_host == o.hub_host && hub_port == o.hub_port && lora_ifac_name == o.lora_ifac_name &&
                lora_ifac_pass == o.lora_ifac_pass && hub_ifac_name == o.hub_ifac_name &&
@@ -56,6 +59,10 @@ struct Gnss {
     bool powered = false;  // receiver rail on (D38: on demand, src/power/GnssPolicy.h)
 };
 Gnss gnss();
+void fallLocation(bool enabled);
+void navigationLocation(bool enabled);
+bothy::motion::Fix navigationFix();
+bothy::motion::Fix lastFallFix();
 bool hubConnected();                          // the TCP interface to the hub is connected (updated by the service task)
 // D29: an IP uplink (Wi-Fi or LTE) is active. A change of uplink calls reconnectHub(): a TCP connection is bound to
 // the link it was opened on, so the hub opens a new one over the new default netif.

@@ -8,10 +8,15 @@
 // Deferred scope (Wi-Fi, messenger gateway, D1) and features with nothing behind them yet (notes, GNSS) were removed;
 // git history keeps the earlier designs (docs/15).
 #pragma once
+#include "../modem/SimServices.h"
 
 #include <cstdint>
 #include <string>
 #include <vector>
+#include "../net/NetworkConfig.h"
+#include "I18n.h"
+#include "Notifications.h"
+#include "../motion/MotionPolicy.h"
 
 namespace bothy::model {
 
@@ -44,6 +49,8 @@ struct Message {
     Via via = Via::LoRa;
     uint16_t audio_ms = 0;      // voice note length (D21), 0 = text only
     bool audio_played = false;  // incoming voice note listened to
+    uint64_t sms_key = 0;       // SIM/SD identifier for an incoming SMS
+    bool sms_durable = true;
 };
 
 struct Conversation {
@@ -83,6 +90,7 @@ struct Call {
     std::string name;
     int64_t started = 0;  // unix seconds when it became Active
     bool muted = false;
+    bool preparing = false;  // local confirmed emergency request, waiting for modem
     uint8_t volume = 3;   // AT+CLVL step, 0..5 (range to confirm on hardware, docs/09 Q5)
 };
 
@@ -110,6 +118,12 @@ struct Status {
     bool lora_ok = false;  // SX1262 up and in continuous RX
 
     ModemState modem = ModemState::Off;
+    // 0 unknown/ready, 1 PIN, 2 PUK, 3 SIM failure; never hold credentials here.
+    uint8_t sim_lock=0,sim_result=0;
+    int16_t sim_pin_left=-1,sim_puk_left=-1;
+    int8_t ussd_mode=-1;
+    bool sim_busy=false,ussd_busy=false;
+    std::string sim_provider,ussd_text;
     std::string operator_name;  // "TIM"
     std::string rat;            // "4G", "2G"
     int8_t signal_bars = -1;    // 0..4, -1 unknown
@@ -119,6 +133,8 @@ struct Status {
 
     WifiState wifi = WifiState::Off;  // D29
     std::string wifi_ssid;            // connected (or being joined) network
+    std::string wifi_ip;
+    bool ntp_running=false, ntp_synced=false;
     int8_t wifi_rssi = 0;             // dBm while connected
     Uplink uplink = Uplink::None;     // the link the hub uses
 
@@ -269,6 +285,7 @@ enum class UplinkPriority : uint8_t { WifiFirst, LteFirst, WifiOnly, LteOnly };
 struct WifiNetwork {
     std::string ssid;
     std::string password;  // plaintext until phase C (D13), like the identity
+    net::IPv4Config ip; // DHCP by default, stored per SSID
 };
 
 // When the LTE data link is up (D25; rules in src/net/DataPolicy.h, same order as net::DataMode).
@@ -284,8 +301,13 @@ struct Ifac {
 };
 
 struct Settings {
+    i18n::Language language = i18n::Language::English;
     // Mesh
     std::string display_name = "Bothy";
+    // Empty overrides inherit the device name; existing explicit names are never overwritten.
+    std::string lxmf_name,rrc_name,bt_name,espnow_name;
+    const std::string& nameFor(const std::string& overrideName)const{return overrideName.empty()?display_name:overrideName;}
+    bool lora_power=true,gnss_on=true;
     bool lora_tx = true;  // false = RX only (privacy mode, docs/13 §10)
     // Owner decision D9: +22 dBm by default (the SX1262 maximum, above the EU 868.0-868.6 MHz limit); the user can
     // lower it here. Frequency, bandwidth, SF and CR are the network's and are not editable (D9/D16).
@@ -299,8 +321,8 @@ struct Settings {
     bool propagation = true;     // use a propagation node (automatic choice) for sync and offline delivery
 
     // LTE interface (D24, D25)
-    bool modem_power = true;  // kill switch (docs/13 §9); also ends 112 and Reticulum over LTE
-    LteData lte_data = LteData::OnDemand;
+    bool modem_power = false;  // kill switch (docs/13 §9); also ends 112 and Reticulum over LTE
+    LteData lte_data = LteData::Off;
     uint16_t lte_sync_min = 0;  // On demand: a timed session (announce + sync) every N minutes, 0 = none
     std::string hub_host;       // Reticulum transport node reached over TCP; empty = no TCP interface
     uint16_t hub_port = 4242;   // RNS TCPServerInterface's usual port
@@ -313,7 +335,7 @@ struct Settings {
     // Advanced network policy (D8): defaults until the owner's network answers
     Ifac lora_ifac, hub_ifac;
     bool stamps_enforced = false;    // drop announces / path requests without a valid RNS 1.6 stamp
-    bool ratchets_enforced = false;  // refuse opportunistic LXMF not encrypted to a ratchet
+    bool ratchets_enforced = true;  // refuse opportunistic LXMF not encrypted to a ratchet
 
     // Privacy
     // Radio silence (D25): one switch that stops every transmission (LoRa RX only, LTE data off) without touching the
@@ -321,22 +343,42 @@ struct Settings {
     // radio_silence ? Off : lte_data.
     bool radio_silence = false;
     bool mic = true;  // ES8311 mic path (voice notes, D21); the call mic is wired to the modem
-    LockPreview lock_preview = LockPreview::Count;
+    LockPreview lock_preview = LockPreview::Hidden;
+    bool mute_audio=false;
+    uint8_t audio_volume=100; // Master local playback; preserves existing gain on upgrade.
     bool banners = false;  // pop-up banner for new messages; off = a buzz only (less distraction)
 
     // Security
-    uint16_t auto_lock_s = 60;  // 0 = never
+    uint16_t auto_lock_s = 60;  // maximum 5 minutes on device
 
-    // Display
+    // Clock / display
+    bool ntp_enabled = true;
+    std::string ntp_server = "pool.ntp.org";
+    bool step_counter=true, motion_wake=true, fall_detection=false;
+    std::string emergency_lxmf;
+    bool fall_sms=true, fall_lxmf=true;
+    std::string emergency_contact; // single explicitly configured number; never shown while locked
+    uint8_t side_action=0; // 0 lock/PIN, 1 home when unlocked, 2 no shortcut when unlocked
+    uint8_t timezone_idx = 10;  // Central Europe; indices match the core timezone table
+    bool custom_wallpaper = false;  // reload the fixed SD path at boot
+    uint8_t builtin_wallpaper = 0; // 0 original, 1 Radio dish, 2 Cyberdeck
+    uint8_t font_size = 1; // 0 compact, 1 standard, 2 large
+    uint8_t font_pack = 0;         // 0 Open Sans, 1 Atkinson, 2 DejaVu Mono, 3 ProgCleanCo
+    bool show_shortcuts = true;
+    bool bluetooth_on = false;
+    bool key_sound=true;
+    bool touch_feedback = true;   // immediate tactile acknowledgement of a touch
     uint8_t frontlight = 0;  // 0..3
     bool kbd_backlight = false;
+    bool display_inverted = false;
 
     // Touch keys left (heart), centre (circle), right (send): defaults as on LilyGO's product photo.
     KeyAction touch_keys[3] = {KeyAction::Back, KeyAction::Home, KeyAction::Action};
 
     // What is in effect once radio silence is applied.
-    bool loraTransmits() const { return lora_tx && !radio_silence; }
+    bool loraTransmits() const { return lora_power && lora_tx && !radio_silence; }
     LteData lteData() const { return radio_silence ? LteData::Off : lte_data; }
+    bool modemOn() const { return modem_power && !radio_silence; }
     bool wifiOn() const { return wifi_on && !radio_silence; }
 };
 
@@ -351,7 +393,13 @@ struct Features {
     bool lora_rx_only = true;  // LoRa "RX only" exists below the UI (not in the firmware's core yet)
 };
 
+struct MotionStatus {
+    bool available=false, counting=false, waking=false, fall_ready=false, stationary=false;
+    uint32_t steps=0, wake_event=0, fall_event=0;
+    std::string result;
+};
 struct Model {
+    MotionStatus motion;
     Features features;
     Status status;
     Settings settings;

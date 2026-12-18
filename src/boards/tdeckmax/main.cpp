@@ -1,3 +1,6 @@
+#include "ui/assets/assets.h"
+#include "ui/I18n.h"
+#include <Preferences.h>
 // Bothy on the T-Deck Max.
 //
 // Boot order (AGENTS.md: the XL9555 comes before LoRa, touch, keyboard and modem):
@@ -32,12 +35,14 @@
 #include "BootScreen.h"
 #include "EpdFlush.h"
 #include "InputQueue.h"
+#include "PointerQueue.h"
 #include "TouchKeyFilter.h"
 #include "Shell.h"
 #include "Theme.h"
 #include "app/EpdPanel.h"
 #include "app/FirmwareBackend.h"
 #include "app/DataLink.h"
+#include "app/BluetoothChat.h"
 #include "app/Mesh.h"
 #include "app/PowerLog.h"
 #include "app/PowerManager.h"
@@ -46,8 +51,10 @@
 #include "config/BoardConfig.h"
 #include "entropy/EspEntropySource.h"
 #include "hal/Keyboard.h"
+#include "hal/SideButton.h"
 #include "hal/Haptics.h"
 #include "hal/Touch.h"
+#include "hal/Motion.h"
 #include "hal/Xl9555.h"
 #include "voice/AudioDevice.h"
 #include "voice/VoiceWorker.h"
@@ -56,7 +63,7 @@
 SET_LOOP_TASK_STACK_SIZE(16384);  // ratspeak's UI loop size: ServiceClient copies history windows on this stack
 
 #ifndef BOTHY_VERSION
-#define BOTHY_VERSION "0.1.0-dev"
+#define BOTHY_VERSION "0.1.0-v4.10-internal"
 #endif
 
 bool bothyMemoForeground();  // FirmwareBackend.cpp: a voice note view is recording or playing
@@ -77,7 +84,8 @@ namespace {
 constexpr uint32_t kUiBusyMs = 2000, kUiQuietMs = 250;
 SemaphoreHandle_t uiWake = nullptr;
 uint32_t uiBusyUntil = 0;
-volatile bool touchMasked = false, bootMasked = false;
+volatile bool touchMasked = false, bootMasked = false, imuMasked=false;
+bool imuReady=false;
 uint32_t uiPasses = 0;   // diagnostics (console `power`): passes since the last look
 uint8_t uiBusyWhy = 0;   // and why the loop kept its short pace: 1 input, 2 voice note, 4 touch down, 8 panel,
                          // 16 touch INT low, 32 BOOT down
@@ -95,6 +103,7 @@ void IRAM_ATTR onTouchInt() {
     touchMasked = true;
     uiWakeFromIsr();
 }
+void IRAM_ATTR onImuInt(){bothy::fw::pm::maskFromIsr(IMU_INT);imuMasked=true;uiWakeFromIsr();}
 void IRAM_ATTR onBootInt() {
     bothy::fw::pm::maskFromIsr(BOOT_BUTTON);
     bootMasked = true;
@@ -106,6 +115,7 @@ void rearmUiWakePins() {
         touchMasked = false;
         bothy::fw::pm::rearm(TOUCH_INT);
     }
+    if(imuMasked && digitalRead(IMU_INT)==LOW){imuMasked=false;bothy::fw::pm::rearm(IMU_INT);}
     if (bootMasked && digitalRead(BOOT_BUTTON) == HIGH) {
         bootMasked = false;
         bothy::fw::pm::rearm(BOOT_BUTTON);
@@ -122,7 +132,10 @@ bothy::hal::Xl9555 expander;
 bothy::hal::Keyboard keyboard;
 bothy::hal::Touch touch;
 bothy::hal::Haptics haptics;
-bothy::hal::TouchReport lastTouch;  // pointer state for LVGL
+bothy::hal::TouchReport lastTouch;  // current physical pointer state
+bothy::ui::PointerQueue pointerQueue;
+bool renderSoon=false;
+void touchClick();
 bothy::ui::InputQueue input;  // keyboard + touch keys in press order: shell first, then LVGL (src/ui/InputQueue.h)
 bothy::entropy::EspEntropySource entropySource;
 bothy::entropy::Entropy entropy(entropySource);
@@ -200,10 +213,13 @@ void keypadRead(lv_indev_drv_t*, lv_indev_data_t* data) {
 // Touch (hal/Touch, CST66xx): screen coordinates to LVGL's pointer; the three touch keys to the shell.
 // Raw coordinates are used as-is (controller resolution 240 x 320 = the panel): orientation and the key-id order
 // (heart / circle / send, docs/09 Q9) are logged on every press until the owner confirms them.
-void pointerRead(lv_indev_drv_t*, lv_indev_data_t* data) {
-    data->point.x = lv_coord_t(lastTouch.x < kW ? lastTouch.x : kW - 1);
-    data->point.y = lv_coord_t(lastTouch.y < kH ? lastTouch.y : kH - 1);
-    data->state = lastTouch.down ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
+void pointerRead(lv_indev_drv_t*,lv_indev_data_t* data) {
+    bool more=false;
+    const auto sample=pointerQueue.read(more);
+    data->point.x=lv_coord_t(sample.x<kW?sample.x:kW-1);
+    data->point.y=lv_coord_t(sample.y<kH?sample.y:kH-1);
+    data->state=sample.down?LV_INDEV_STATE_PRESSED:LV_INDEV_STATE_RELEASED;
+    data->continue_reading=more;
 }
 
 void pollTouch() {
@@ -224,23 +240,39 @@ void pollTouch() {
             if (was != r.key_down)
                 Serial.printf("[touch] key id %u %s%s\n", unsigned(r.key_id), r.key_down ? "down" : "up",
                               r.key_down && !act ? " (ignored: same press)" : "");
-            if (act) input.touch(id);  // in line with typed keys
+            if (act) { bothy::ui::shell::userInput(); touchClick(); input.touch(id); }
             continue;
         }
         keys.other(now);  // an empty or a screen report: no key is held
-        if (r.down && !lastTouch.down) Serial.printf("[touch] down at %u,%u\n", unsigned(r.x), unsigned(r.y));
-        lastTouch = r;
+        if (r.down!=lastTouch.down || (r.down && (r.x!=lastTouch.x || r.y!=lastTouch.y))) {
+            bothy::ui::shell::userInput();
+            if(r.down&&!lastTouch.down) touchClick();
+        }
+        bothy::ui::shell::pointerSample(r.x,r.y,r.down);
+        pointerQueue.push(r.x,r.y,r.down);
+        lastTouch=r;
     }
     // Missed release report: nothing waiting and no report for 300 ms means the finger is gone. Checked after
     // reading, never before (a stalled loop must not forget a key that is still being reported).
-    if (!any && keys.idle(millis())) lastTouch.down = false;
+    if (!any && lastTouch.down && keys.idle(millis())) {
+        lastTouch.down=false;bothy::ui::shell::pointerSample(lastTouch.x,lastTouch.y,false);pointerQueue.push(lastTouch.x,lastTouch.y,false);
+        bothy::ui::shell::userInput();
+    }
 }
 
 void pollKeyboard() {
+    namespace shell=bothy::ui::shell;
+    static uint32_t seen=0;
+    bool any=false;
     while (const uint32_t k = keyboard.poll()) {
-        uiBusy();
+        any=true;uiBusy();
+        const bool silenced=shell::running()&&shell::backend().silenceAlert();
+        if(!silenced)touchClick();
+        if(silenced&&shell::model().call.state==bothy::model::CallState::Incoming)continue;
         input.key(k);
     }
+    const uint32_t seq=keyboard.pressSequence();
+    if(seq!=seen){seen=seq;uiBusy();if(!any&&shell::running())shell::backend().silenceAlert();}
 }
 
 // The shell sees every key first (back, shortcuts, PIN, send), then LVGL, and only after LVGL has taken the keys
@@ -258,6 +290,7 @@ void pumpInput() {
 
 // Amplifier for the ES8311 speaker path (voice/AudioDevice.cpp): XL9555 P06. P12 stays LOW (ES8311 route, the safe
 // default); a cellular call switches it to the modem (app/Telephony) and is not mixed with voice notes.
+bool bothyKeyHeld(char c){return keyboard.held(c);}
 void bothyAudioSpeaker(bool on) { bothy::fw::phone::speaker(expander, on); }
 // LoRa antenna (D37, Settings > Interfaces > LoRa): XL9555 P04 drives the SKY13453 RF switch, HIGH = internal,
 // LOW = external SMA (docs/01 "XL9555 pins", TDeckMaxBoard.h BOARD_XL9555_04_LORA_SEL). Logged once at boot (loadSettings) and then on every change.
@@ -299,7 +332,16 @@ void bothyShutdown(bool off, bool ready) {
 // drv2605.txt:324-325): the loop asks until then.
 namespace {
 bool hapticPlaying = false;
+bool alertVibrating=false;
+void touchClick() {
+    // Uniform local feedback, never interrupts an incoming notification effect.
+    if(bothy::ui::shell::menuAudioAllowed()&&bothy::ui::shell::model().settings.key_sound)bothy::ui::shell::backend().gameSound(4);
+    if(!hapticPlaying && !alertVibrating && bothy::ui::shell::running() &&
+       bothy::ui::shell::model().settings.touch_feedback)
+        hapticPlaying=haptics.play(bothy::hal::Haptics::StrongClick);
 }
+}
+void bothyAlertVibration(bool on){alertVibrating=on;hapticPlaying=false;if(on)haptics.pulse(true);else haptics.stop();}
 void bothyHaptic(uint8_t effect) { hapticPlaying = haptics.play(effect) || hapticPlaying; }
 void bothyAudioSlotEnergy(double& left, double& right);  // DIAG, voice/AudioDevice.cpp
 
@@ -349,6 +391,7 @@ void audioTest() {
 }
 
 // Bring-up console on USB serial: mesh commands (app/Mesh.h). Lines up to 200 characters.
+#if BOTHY_ENABLE_DEV_CONSOLE
 void pollConsole() {
     static char line[201];
     static size_t len = 0;
@@ -426,7 +469,7 @@ void pollConsole() {
                 const bool lora = !std::strcmp(which, "lora"), hub = !std::strcmp(which, "hub");
                 const bool off = n == 2 && !std::strcmp(name, "off");
                 if ((!lora && !hub) || (n != 3 && !off)) {
-                    Serial.println("[rns] usage: ifac <lora|hub> <network_name> <passphrase> | ifac <lora|hub> off");
+                    Serial.println(TR("[rns] usage: ifac <lora|hub> <network_name> <passphrase> | ifac <lora|hub> off"));
                 } else {
                     auto& st = bothy::ui::shell::model().settings;
                     bothy::model::Ifac& f = lora ? st.lora_ifac : st.hub_ifac;
@@ -442,7 +485,7 @@ void pollConsole() {
                 char host[128];
                 unsigned port = 0;
                 if (std::sscanf(line + 4, "%127s %u", host, &port) != 2 || !port || port > 65535) {
-                    Serial.println("[lte] usage: hub <host> <port>");
+                    Serial.println(TR("[lte] usage: hub <host> <port>"));
                 } else {
                     auto& st = bothy::ui::shell::model().settings;
                     st.hub_host = host;
@@ -518,7 +561,7 @@ void pollConsole() {
                 while (*p == ' ') ++p;
                 pass = p;
                 if (ssid.empty() || ssid.size() > 32 || pass.size() > 63 || (!pass.empty() && pass.size() < 8)) {
-                    Serial.println("[wifi] usage: wifi add \"<name>\" <password> (name 1-32, password 8-63 or none)");
+                    Serial.println(TR("[wifi] usage: wifi add \"<name>\" <password> (name 1-32, password 8-63 or none)"));
                 } else {
                     auto& st = bothy::ui::shell::model().settings;
                     auto& nets = st.wifi_networks;
@@ -559,7 +602,7 @@ void pollConsole() {
                 Serial.printf("[lte] data link state %d (0 down, 1 starting, 2 up, 3 failed)\n",
                               int(bothy::fw::datalink::state()));
             } else if (!bothy::fw::mesh::command(line) && !bothy::fw::rrc::command(line)) {
-                Serial.println("[con] commands: mesh, announce, nodes, prop, send <hex> <text>, rrc, hub, ifac, wifi [scan|on|off|add \"<name>\" <password>], gps, lte, lte up, lte down, apn [name], audio, haptic, inbox, read");
+                Serial.println(TR("[con] commands: mesh, announce, nodes, prop, send <hex> <text>, rrc, hub, ifac, wifi [scan|on|off|add \"<name>\" <password>], gps, lte, lte up, lte down, apn [name], audio, haptic, inbox, read"));
             }
             len = 0;
         } else if (len < sizeof(line) - 1) {
@@ -567,15 +610,21 @@ void pollConsole() {
         }
     }
 }
+#endif
 
-void requestFullRefresh() { panel.requestFull(millis()); }
-void typing() { panel.typing(millis()); }
+void requestFullRefresh() { renderSoon=true;panel.requestFull(millis()); }
+void typing() { renderSoon=true;panel.typing(millis()); }
+void interaction() { renderSoon=true;panel.interaction(millis()); }
 void keepMemoAlive() {
     if (::bothyMemoForeground()) handheld::voice::VoiceWorker::keepInputAlive();
 }
 
 // LVGL and the panel, before the other peripherals so the boot screen can show their progress.
 bool startDisplay() {
+    if (!bothy_ink_assets_init()) {
+        Serial.println("[ui] native bitmap asset integrity/allocation failure");
+        return false;
+    }
     lv_init();
 
     static lv_disp_draw_buf_t draw_buf;
@@ -628,10 +677,12 @@ void startShell() {
 
     bothy::ui::shell::Hooks hooks;
     hooks.request_full_refresh = requestFullRefresh;
+        hooks.arcade=[](bool on){panel.arcade(on);};
     hooks.typing = typing;
+    hooks.interaction = interaction;
     bothy::ui::shell::Options so;
-    // D13: no boot passphrase and no lock with real effect until phase C, so the device starts unlocked.
-    so.start_locked = false;
+    // Require local passcode on every boot; enrollment is shown on first use.
+    so.start_locked = true;
     so.auto_lock = true;
     so.version = "bothyOS " BOTHY_VERSION;
     bothy::ui::shell::start(backend, keypad, hooks, so);
@@ -660,9 +711,19 @@ void setup() {
     delay(50);  // rails settle before the devices behind them are touched
     chargerHiz(false);     // a bench run cut short by a reset would leave the USB input off (no charging)
     bothyAudioCodecOff();  // a restart without a power cycle leaves the codec as the last voice note left it
+    // Reserve controller resources before display, mesh and modem allocate their
+    // persistent tasks. Never start discovery at boot or override radio silence.
+    {Preferences prefs;if(prefs.begin("bothy_ui",true)){
+        const bool prepareBt=prefs.getBool("bt_on",false)&&!prefs.getBool("silence",false);prefs.end();
+        if(prepareBt){bothy::fw::pm::hold(bothy::fw::pm::Hold::Bluetooth,true);bothy::fw::btchat::prepare();bothy::fw::pm::hold(bothy::fw::pm::Hold::Bluetooth,false);}
+    }}
     panel.begin();  // starts the refresh task: the UI loop never waits for the panel (D33)
     const bool ui = startDisplay();
 
+    // Read the UI language before the first boot frame; the backend loads it again.
+    {Preferences prefs;if(prefs.begin("bothy_ui",true)){
+        bothy::i18n::select(bothy::i18n::valid(prefs.getUChar("language",0)));bothy::ui::displayInverted=prefs.getBool("invert",false);prefs.end();
+    }else bothy::i18n::select(bothy::i18n::Language::English);}
     using bothy::ui::boot::StageResult;
     static const char* const kStages[] = {"I/O expander", "Keyboard & touch", "Mesh (LoRa, Reticulum)", "Modem"};
     if (ui) {
@@ -689,6 +750,9 @@ void setup() {
     // controller: nothing would release the line.
     if (touch.ready()) bothy::fw::pm::wakeAttach(TOUCH_INT, false, onTouchInt);
     haptics.begin(expander);
+    imuReady=bothy::hal::motion::begin();
+    if(!imuReady){delay(100);imuReady=bothy::hal::motion::begin();}
+    if(imuReady)bothy::fw::pm::wakeAttach(IMU_INT,true,onImuInt);
     end(1, kbd, "keyboard not found");
 
     begin(2);
@@ -711,33 +775,24 @@ void setup() {
     }
 }
 
-// The two side buttons are RST (hardware reset, not readable) and BOOT (GPIO0, docs/01 "BOOT button GPIO0";
-// TDeckMaxBoard.h BOARD_BOOT_PIN 0), found 2026-12-08. After boot GPIO0 is an ordinary input with the button to
-// ground: a short press scrolls the page down, a hold of 600 ms scrolls it up (touch drags are slow on e-paper).
+// BOOT/GPIO0 is the only programmable mechanical side key, active low
+// after boot (LilyGO pin map, BOARD_BOOT_PIN; docs/01). RST and charger QON
+// are hardware controls. The bootloader strap and wake interrupt stay intact.
+// A stable press toggles the lock screen; a hold never repeats.
 void pollBootButton(uint32_t now) {
-    static bool init = false, down = false, longDone = false;
-    static uint32_t since = 0, lastChange = 0;
+    static bool init = false;
+    static bothy::hal::SideButton button;
     if (!init) {
         pinMode(BOOT_BUTTON, INPUT_PULLUP);
         bothy::fw::pm::wakeAttach(BOOT_BUTTON, false, onBootInt);
         init = true;
     }
-    const bool pressed = digitalRead(0) == LOW;
-    if (pressed != down && now - lastChange >= 30) {  // 30 ms debounce
-        lastChange = now;
-        down = pressed;
-        if (pressed) {
-            since = now;
-            longDone = false;
-        } else if (!longDone && bothy::ui::shell::running()) {
-            bothy::ui::shell::scrollPage(+1);
-        }
+    const bool pressed = digitalRead(BOOT_BUTTON) == LOW;
+    if (button.sample(pressed, now) && bothy::ui::shell::running()) {
+        if(!bothy::ui::shell::backend().silenceAlert())touchClick();
+        bothy::ui::shell::sideButton(now);
     }
-    if (down) uiBusy();  // the hold is timed by this loop
-    if (down && !longDone && now - since >= 600) {
-        longDone = true;
-        if (bothy::ui::shell::running()) bothy::ui::shell::scrollPage(-1);
-    }
+    if (pressed || button.settling()) uiBusy();
 }
 
 // Charger REG09 bit 5 = BATFET_DIS on both the SY6970 and the BQ25896 (XPowersLib PowersSY6970.tpp:846,
@@ -752,7 +807,8 @@ bool chargerBatfet(bool off) {
         const uint8_t v = uint8_t(Wire.read());
         Wire.beginTransmission(addr);
         Wire.write(0x09);
-        Wire.write(off ? uint8_t(v | 0x20) : uint8_t(v & ~0x20));
+        // REG09 BATFET_DLY bit 3: immediate cut, rather than delayed shipping mode.
+        Wire.write(off ? uint8_t((v | 0x20) & ~0x08) : uint8_t(v & ~0x20));
         if (Wire.endTransmission() == 0) return true;
     }
     return false;
@@ -761,16 +817,22 @@ bool chargerBatfet(bool off) {
 // Charger REG0B bits 7:5 = VBUS status, 0 = no input (XPowersLib PowersSY6970.tpp:421-425 getBusStatus,
 // BUS_STATE_NOINPUT first in its enum). True if USB powers the device, or if the charger cannot be read (then
 // cutting the battery is not attempted).
-bool bothyOnUsb() {
+// -1 unknown (fail closed), 0 on battery, 1 valid external power.
+int bothyUsbStatus(bool diag) {
     const bothy::hal::I2cGuard i2c;
     for (const uint8_t addr : {uint8_t(CHARGER_ADDR_SY6970), uint8_t(CHARGER_ADDR_BQ25896)}) {
         Wire.beginTransmission(addr);
         Wire.write(0x0B);
         if (Wire.endTransmission(false) != 0 || Wire.requestFrom(addr, uint8_t(1)) != 1) continue;
-        return ((uint8_t(Wire.read()) >> 5) & 0x07) != 0;
+        const uint8_t status=uint8_t(Wire.read());
+        const uint8_t vbus=(status>>5)&7;
+        if(diag)Serial.printf("[pwr] charger 0x%02x REG0B=0x%02x vbus=%u pg=%u\n",unsigned(addr),unsigned(status),unsigned(vbus),unsigned((status>>2)&1));
+        return (status&0x04)&&vbus!=0&&vbus!=7;
     }
-    return true;
+    if(diag)Serial.println("[pwr] charger REG0B unavailable");
+    return -1;
 }
+bool bothyOnUsb(){return bothyUsbStatus(false)!=0;}
 
 // Charger REG00 bit 7 = EN_HIZ on the SY6970 and the BQ25896 (XPowersLib PowersSY6970.tpp:677-685 enterHizMode /
 // exitHizMode, POWERS_PPM_REG_00H 0x00): the USB input is disconnected, so the device runs from the battery with
@@ -904,7 +966,8 @@ void pollBench(uint32_t now) {
 }
 
 void runShutdown(uint32_t now) {
-    if (!shutdownKind || int32_t(now - shutdownAt) < 0 || !panel.idle(now)) return;
+    if (!shutdownKind || int32_t(now - shutdownAt) < 0) return;
+    if(!panel.idle(now)){if(now-shutdownAt<15000)return;Serial.println("[pwr] panel busy after shutdown deadline; proceeding");}
     const bool off = shutdownKind == 2;
     shutdownKind = 0;
     bothy::fw::powerlog::flush();  // D38: the rows still in RAM reach the card before the power goes
@@ -924,7 +987,7 @@ void runShutdown(uint32_t now) {
     delay(20);
     Serial.flush();
     if (!chargerBatfet(true)) Serial.println("[pwr] charger not answering");
-    delay(3000);
+    delay(11000);
     // Still here (USB plugged in meanwhile): undo, so unplugging USB later does not cut the power without warning,
     // and restart: the mesh was quiesced for the power off.
     chargerBatfet(false);
@@ -941,7 +1004,9 @@ void loop() {
     mark(0);
     runShutdown(now);
     pollBootButton(now);
+#if defined(BOTHY_ENABLE_DEV_CONSOLE) && BOTHY_ENABLE_DEV_CONSOLE
     pollConsole();
+#endif
     pollBench(now);
     if (now > 60000) bothy::fw::pm::hold(bothy::fw::pm::Hold::Boot, false);
     if (hapticPlaying && !haptics.busy()) hapticPlaying = false;  // busy() puts the driver back in standby
@@ -953,11 +1018,13 @@ void loop() {
     pumpInput();
     mark(3);
     if (bothy::ui::shell::running()) bothy::ui::shell::tick(now);
+    if(imuReady&&!bothy::hal::motion::reading().ready){bothy::fw::pm::wakeDetach(IMU_INT);imuReady=false;imuMasked=false;}
     mark(4);
     lv_timer_handler();
+    if(renderSoon) { renderSoon=false;lv_refr_now(nullptr); }
     keepMemoAlive();  // a thread redraw can take ~0.5 s; the panel's refresh no longer holds the loop (D33)
     mark(5);
-    panel.tick(now);
+    panel.tick(millis());
     mark(6);
     if (::bothyMemoForeground() && t[6] - t[0] > 1500)
         Serial.printf("[memo] UI loop %lu ms: console %lu, mesh %lu, input %lu, shell %lu, lvgl %lu, panel %lu\n",
@@ -969,9 +1036,9 @@ void loop() {
     const uint8_t why = uint8_t((int32_t(uiBusyUntil - end) > 0 ? 1 : 0) | (::bothyMemoForeground() ? 2 : 0) |
                                 (lastTouch.down ? 4 : 0) | (!panel.idle(end) ? 8 : 0) | (touchMasked ? 16 : 0) |
                                 (bootMasked ? 32 : 0));
-    const bool busy = why != 0;
+    const bool busy = why != 0 || keyboard.held('s') || keyboard.held('a') || keyboard.held('d');
     ++uiPasses;
     uiBusyWhy |= why;
-    const uint32_t wait = busy ? 5 : kUiQuietMs;
+    const uint32_t wait = (busy || (bothy::ui::shell::running()&&bothy::ui::shell::backend().alertActive())) ? 5 : (bothy::ui::shell::quietMode()?250:kUiQuietMs);
     if (uiWake ? xSemaphoreTake(uiWake, pdMS_TO_TICKS(wait)) == pdTRUE : (delay(wait), false)) uiBusy();
 }

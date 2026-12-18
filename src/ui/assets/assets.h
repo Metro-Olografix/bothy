@@ -7,7 +7,14 @@
 extern "C" {
 #endif
 
+bool bothy_ink_assets_init(void); // must succeed before LVGL starts
+
 LV_IMG_DECLARE(img_bothy_house);     // 192x161, images/logo.jpg
+LV_IMG_DECLARE(img_bothy_house_thumb);
+LV_IMG_DECLARE(img_bothy_radio_dish);
+LV_IMG_DECLARE(img_bothy_radio_dish_thumb);
+LV_IMG_DECLARE(img_bothy_cyberdeck);
+LV_IMG_DECLARE(img_bothy_cyberdeck_thumb);
 LV_IMG_DECLARE(img_bothy_wordmark);  // 168x40, "bothyOS" from images/logo-lettering.jpg
 
 #ifdef __cplusplus

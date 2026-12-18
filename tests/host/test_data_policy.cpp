@@ -146,4 +146,18 @@ TEST(wraparound) {
     CHECK(p.step(in, t0 + DataPolicy::kLingerMs + 1) == A::Down);
 }
 
+TEST(foreground_stream_demand_without_hub_and_release) {
+    DataPolicy p;auto in=base();in.hub_set=false;in.utility_active=true;
+    CHECK(p.step(in,0)==A::Up);
+    in.link=LinkState::Up;CHECK(p.step(in,3600000)==A::None);
+    in.utility_active=false;CHECK(p.step(in,3600001)==A::Down);
+}
+TEST(foreground_stream_demand_never_overrides_off_or_registration) {
+    DataPolicy p;auto in=base();in.hub_set=false;in.utility_active=true;
+    in.mode=DataMode::Off;CHECK(p.step(in,0)==A::None);
+    in.link=LinkState::Up;CHECK(p.step(in,1)==A::Down);
+    in.link=LinkState::Down;in.mode=DataMode::OnDemand;in.registered=false;
+    CHECK(p.step(in,2)==A::None);
+    in.registered=true;CHECK(p.step(in,3)==A::Up);
+}
 int main() { return bothy_test::runAll(); }

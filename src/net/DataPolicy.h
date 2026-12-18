@@ -29,6 +29,7 @@ struct DataInputs {
     bool hub_set = false;     // a Reticulum hub is configured: without it On demand has nothing to reach
     uint32_t queued = 0;      // outbound LXMF messages not yet sent
     bool sync_busy = false;   // a propagation sync is running
+    bool utility_active = false; // explicit foreground IP operation
 };
 
 class DataPolicy {
@@ -127,7 +128,7 @@ private:
             case DataMode::Always: return true;
             case DataMode::OnDemand: break;
         }
-        if (hold_) return true;
+        if (hold_ || in.utility_active) return true;
         if (!in.hub_set) return false;
         if (until_valid_ && int32_t(until_ - now) > 0) {
             down_sent_ = false;

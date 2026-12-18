@@ -1,3 +1,4 @@
+#include "I18n.h"
 #include "BootScreen.h"
 
 #include <initializer_list>
@@ -125,7 +126,7 @@ void show(const char* const* labels, uint8_t count, const char* version) {
     }
 
     s.status = makeLabel(s.screen, theme::kFontBody, kStatusY);
-    lv_label_set_text(s.status, "Starting...");
+    lv_label_set_text(s.status, TR("Starting..."));
     s.warn = makeLabel(s.screen, theme::kFontSmall, kWarnY);
 
     lv_obj_t* ver = lv_label_create(s.screen);
@@ -139,7 +140,7 @@ void show(const char* const* labels, uint8_t count, const char* version) {
 void stageBegin(uint8_t index) {
     if (!valid(index)) return;
     styleBox(s.boxes[index], StageState::Running);
-    lv_label_set_text_fmt(s.status, "%s...", s.labels[index]);
+    lv_label_set_text_fmt(s.status, "%s...", TR(s.labels[index]));
 }
 
 void stageEnd(uint8_t index, StageResult result, const char* detail) {
@@ -151,18 +152,18 @@ void stageEnd(uint8_t index, StageResult result, const char* detail) {
     styleBox(s.boxes[index], StageState::Failed);
     ++s.failed;
     if (detail && *detail) {
-        lv_label_set_text_fmt(s.warn, LV_SYMBOL_WARNING " %s: %s", s.labels[index], detail);
+        lv_label_set_text_fmt(s.warn, TR(LV_SYMBOL_WARNING " %s: %s"), TR(s.labels[index]), TR(detail));
     } else {
-        lv_label_set_text_fmt(s.warn, LV_SYMBOL_WARNING " %s failed", s.labels[index]);
+        lv_label_set_text_fmt(s.warn, TR(LV_SYMBOL_WARNING " %s failed"), TR(s.labels[index]));
     }
 }
 
 void finish() {
     if (!s.screen) return;
     if (s.failed == 0) {
-        lv_label_set_text(s.status, "Ready");
+        lv_label_set_text(s.status, TR("Ready"));
     } else {
-        lv_label_set_text_fmt(s.status, "Ready, %u warning%s", unsigned(s.failed), s.failed == 1 ? "" : "s");
+        lv_label_set_text_fmt(s.status, TR("Ready, warnings: %u"), unsigned(s.failed));
     }
 }
 

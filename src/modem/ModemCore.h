@@ -10,10 +10,11 @@
 //   - events               ← ModemEventSink (copied into the UI queue by the firmware)
 // ModemTransport::write() must not call back into onBytes() synchronously.
 //
-// What it never does (owner decisions, docs/16): enter a SIM PIN (D14), write AT+CNMP (D15), delete SMS in bulk
+// What it never does (owner decisions, docs/16): automatically enter a SIM PIN, write AT+CNMP (D15), delete SMS in bulk
 // (AT+CMGD=1,4) or delete one that was not stored first (D14). AUTO_SAVE settings (AT+CMGF, AT+CNMI, AT+CLIP,
 // AT+CTZU: NV writes per manual V1.09 §1.4) are read first and written only when they differ.
 #pragma once
+#include "SimServices.h"
 
 #include <cstdint>
 #include <deque>
@@ -128,6 +129,7 @@ public:
     bool setMute(bool mute);
     bool setVolume(uint8_t level);  // clamped to the AT+CLVL=? range
     bool sendSms(std::string_view number, std::string_view utf8_text, uint32_t client_id);
+    bool simService(SimAction action,std::string_view code={},std::string_view next={});
     void acknowledgeSimChange();    // store the current SIM digest as the trusted one
     // Keep the modem awake (DTR LOW, no CSCLK sleep) while another CMUX channel is in use: the data DLCI's AT
     // commands and PPP. With DTR HIGH the A7682E ignores UART input on every DLCI but still sends URCs (measured
@@ -146,7 +148,7 @@ private:
     enum class Cmd : uint8_t {
         // markers (no AT text): run when they reach the head of the queue
         MarkSimCheck, MarkInitDone, MarkSweep,
-        Probe, EchoOff, Cmee, Cgmm, CpinQuery, Ccid, Cimi,
+        Probe, EchoOff, Cmee, Cgmm, CpinQuery, Ccid, Cimi, SimAttempts, SimProvider, SimUnlock, Ussd, UssdCancel,
         CmgfQuery, CmgfSet, CnmiQuery, CnmiSet, ClipQuery, ClipSet, CtzuQuery, CtzuSet, CscbQuery,
         Ctzr, Csdvc, Cfgri, Curcd, Csclk, CregSet, CeregSet, CpmsQuery, ClvlRange,
         CregQuery, CeregQuery, CopsFormat, CopsQuery, Csq, Cclk,

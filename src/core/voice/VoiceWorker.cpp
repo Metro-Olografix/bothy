@@ -9,6 +9,7 @@
 #include "config/Config.h"
 #include <Arduino.h>
 #include <esp_heap_caps.h>
+#include <esp_attr.h>
 #include <esp_timer.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
@@ -32,10 +33,10 @@ constexpr size_t FreeFloor=ResourceBudget::CardInternalFree, LargestFloor=Resour
 constexpr size_t FreeFloor=ResourceBudget::LargeInternalFree, LargestFloor=ResourceBudget::LargeLargestBlock;
 #endif
 #ifdef BOTHY_TDECKMAX
-// Bothy: the voice task's 32 KB stack is reserved once, in internal RAM. Allocated per take, it needed one free 33 KB
-// block; with Wi-Fi up (D29) the internal heap had ~90 KB free but no block that large, and every voice note stopped
-// at once with "Not enough memory" (measured 2026-12-09). One take runs at a time (prepareUse drains the last one).
-StackType_t voiceStack[StackBytes];
+// The voice worker only handles codec/I2S and memory queues; the service
+// owner persists encoded memo data. Its large reserved stack can live in
+// PSRAM like the EPD and keyboard stacks. Keep the TCB, DMA, and Impl internal.
+EXT_RAM_BSS_ATTR StackType_t voiceStack[StackBytes];
 StaticTask_t voiceTcb;
 #endif
 portMUX_TYPE memoryMux=portMUX_INITIALIZER_UNLOCKED;

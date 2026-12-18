@@ -159,10 +159,11 @@ void FakeBackend::rrcSaveHub(const std::string& hub, bool saved) {
 }
 
 void FakeBackend::rrcNickname(const std::string& nick) {
-    if (nick.empty() || nick.size() > 32) {
+    if (!bothy::ui::usbconfig::name(nick)) {
         m_->rrc.notice = "Check the entered value";
     } else {
-        m_->rrc.nickname = nick;
+        m_->settings.rrc_name=nick;
+        m_->rrc.nickname = m_->settings.nameFor(nick);
     }
     emit(Change::Rrc);
 }

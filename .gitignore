@@ -27,3 +27,8 @@ sdkconfig.tdeckmax*
 third_party/
 tests/*/build*/
 sdkconfig.test_*
+
+# Bosch sensor firmware (RAM image fetched separately)
+/src/boards/tdeckmax/hal/bosch/BHI260AP.fw.h
+
+/src/boards/tdeckmax/hal/bosch/BHI260AP.packed.h

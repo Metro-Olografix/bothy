@@ -1,0 +1,85 @@
+gruppo,id,etichetta,glifo,lato_px,byte,percorso_png,percorso_pbm
+app,sms,SMS,U+E100,48,288,app_48/sms.png,app_48/sms.pbm
+app,btchat,Chat BT,U+E101,48,288,app_48/btchat.png,app_48/btchat.pbm
+app,phone,Telefono,U+E102,48,288,app_48/phone.png,app_48/phone.pbm
+app,contacts,Contatti,U+E103,48,288,app_48/contacts.png,app_48/contacts.pbm
+app,lora,LoRa,U+E104,48,288,app_48/lora.png,app_48/lora.pbm
+app,settings,Impostazioni,U+E105,48,288,app_48/settings.png,app_48/settings.pbm
+app,messaging,Messaggi,U+E106,48,288,app_48/messaging.png,app_48/messaging.pbm
+app,office,Ufficio,U+E107,48,288,app_48/office.png,app_48/office.pbm
+app,media,Media,U+E108,48,288,app_48/media.png,app_48/media.pbm
+app,tools,Strumenti,U+E109,48,288,app_48/tools.png,app_48/tools.pbm
+app,library,Biblioteca,U+E10A,48,288,app_48/library.png,app_48/library.pbm
+app,calc,Calcolatrice,U+E10B,48,288,app_48/calc.png,app_48/calc.pbm
+app,calendar,Calendario,U+E10C,48,288,app_48/calendar.png,app_48/calendar.pbm
+app,tasks,Attività,U+E10D,48,288,app_48/tasks.png,app_48/tasks.pbm
+app,games,Giochi,U+E10E,48,288,app_48/games.png,app_48/games.pbm
+app,steps,Contapassi,U+E10F,48,288,app_48/steps.png,app_48/steps.pbm
+app,player,Lettore,U+E110,48,288,app_48/player.png,app_48/player.pbm
+app,stream,Radio web,U+E111,48,288,app_48/stream.png,app_48/stream.pbm
+app,notes,Note,U+E112,48,288,app_48/notes.png,app_48/notes.pbm
+app,files,File,U+E113,48,288,app_48/files.png,app_48/files.pbm
+app,navigation,Navigazione,U+E114,48,288,app_48/navigation.png,app_48/navigation.pbm
+app,ssh,SSH,U+E115,48,288,app_48/ssh.png,app_48/ssh.pbm
+app,rss,RSS,U+E116,48,288,app_48/rss.png,app_48/rss.pbm
+app,espnow,ESP-NOW,U+E117,48,288,app_48/espnow.png,app_48/espnow.pbm
+app,lxmf,LXMF diretto,U+E118,48,288,app_48/lxmf.png,app_48/lxmf.pbm
+app,rrc,Chat RRC,U+E119,48,288,app_48/rrc.png,app_48/rrc.pbm
+app,mesh,Nodo LXMF,U+E11A,48,288,app_48/mesh.png,app_48/mesh.pbm
+app,trail,Trail,U+E11B,48,288,app_48/trail.png,app_48/trail.pbm
+app,rebound,Rebound,U+E11C,48,288,app_48/rebound.png,app_48/rebound.pbm
+app,stack,Stack,U+E11D,48,288,app_48/stack.png,app_48/stack.pbm
+quick,lte,LTE,U+E120,32,128,quick_32/lte.png,quick_32/lte.pbm
+quick,lte_off,LTE spento,U+E121,32,128,quick_32/lte_off.png,quick_32/lte_off.pbm
+quick,wifi,Wi-Fi,U+E122,32,128,quick_32/wifi.png,quick_32/wifi.pbm
+quick,wifi_off,Wi-Fi spento,U+E123,32,128,quick_32/wifi_off.png,quick_32/wifi_off.pbm
+quick,lora,LoRa,U+E124,32,128,quick_32/lora.png,quick_32/lora.pbm
+quick,lora_off,LoRa spenta,U+E125,32,128,quick_32/lora_off.png,quick_32/lora_off.pbm
+quick,gnss,GNSS,U+E126,32,128,quick_32/gnss.png,quick_32/gnss.pbm
+quick,gnss_off,GNSS spento,U+E127,32,128,quick_32/gnss_off.png,quick_32/gnss_off.pbm
+quick,bluetooth,Bluetooth,U+E128,32,128,quick_32/bluetooth.png,quick_32/bluetooth.pbm
+quick,bluetooth_off,Bluetooth spento,U+E129,32,128,quick_32/bluetooth_off.png,quick_32/bluetooth_off.pbm
+quick,sd,microSD,U+E12A,32,128,quick_32/sd.png,quick_32/sd.pbm
+quick,sd_off,microSD assente,U+E12B,32,128,quick_32/sd_off.png,quick_32/sd_off.pbm
+quick,audio,Audio,U+E12C,32,128,quick_32/audio.png,quick_32/audio.pbm
+quick,audio_off,Silenzioso,U+E12D,32,128,quick_32/audio_off.png,quick_32/audio_off.pbm
+quick,lte_unavailable,LTE non disponibile,U+E140,32,128,quick_32/lte_unavailable.png,quick_32/lte_unavailable.pbm
+status,lte,LTE,U+E120,16,32,status_16/lte.png,status_16/lte.pbm
+status,lte_off,LTE spento,U+E121,16,32,status_16/lte_off.png,status_16/lte_off.pbm
+status,wifi,Wi-Fi,U+E122,16,32,status_16/wifi.png,status_16/wifi.pbm
+status,wifi_off,Wi-Fi spento,U+E123,16,32,status_16/wifi_off.png,status_16/wifi_off.pbm
+status,lora,LoRa,U+E124,16,32,status_16/lora.png,status_16/lora.pbm
+status,lora_off,LoRa spenta,U+E125,16,32,status_16/lora_off.png,status_16/lora_off.pbm
+status,gnss,GNSS,U+E126,16,32,status_16/gnss.png,status_16/gnss.pbm
+status,gnss_off,GNSS spento,U+E127,16,32,status_16/gnss_off.png,status_16/gnss_off.pbm
+status,bluetooth,Bluetooth,U+E128,16,32,status_16/bluetooth.png,status_16/bluetooth.pbm
+status,bluetooth_off,Bluetooth spento,U+E129,16,32,status_16/bluetooth_off.png,status_16/bluetooth_off.pbm
+status,sd,microSD,U+E12A,16,32,status_16/sd.png,status_16/sd.pbm
+status,sd_off,microSD assente,U+E12B,16,32,status_16/sd_off.png,status_16/sd_off.pbm
+status,audio,Audio,U+E12C,16,32,status_16/audio.png,status_16/audio.pbm
+status,audio_off,Silenzioso,U+E12D,16,32,status_16/audio_off.png,status_16/audio_off.pbm
+status,lte_1,LTE 1/4,U+E131,16,32,status_16/lte_1.png,status_16/lte_1.pbm
+status,lte_2,LTE 2/4,U+E132,16,32,status_16/lte_2.png,status_16/lte_2.pbm
+status,lte_3,LTE 3/4,U+E133,16,32,status_16/lte_3.png,status_16/lte_3.pbm
+extra,battery_empty,Batteria scarica,,16,32,extra_16/battery_empty.png,extra_16/battery_empty.pbm
+extra,battery_quarter,Batteria 1/4,,16,32,extra_16/battery_quarter.png,extra_16/battery_quarter.pbm
+extra,battery_half,Batteria 2/4,,16,32,extra_16/battery_half.png,extra_16/battery_half.pbm
+extra,battery_three,Batteria 3/4,,16,32,extra_16/battery_three.png,extra_16/battery_three.pbm
+extra,battery_full,Batteria piena,,16,32,extra_16/battery_full.png,extra_16/battery_full.pbm
+extra,charging,Ricarica,,16,32,extra_16/charging.png,extra_16/charging.pbm
+extra,bell,Suoneria,,16,32,extra_16/bell.png,extra_16/bell.pbm
+extra,bell_off,Suoneria spenta,,16,32,extra_16/bell_off.png,extra_16/bell_off.pbm
+extra,call,Chiamata,,16,32,extra_16/call.png,extra_16/call.pbm
+extra,call_in,In entrata,,16,32,extra_16/call_in.png,extra_16/call_in.pbm
+extra,call_out,In uscita,,16,32,extra_16/call_out.png,extra_16/call_out.pbm
+extra,call_missed,Persa,,16,32,extra_16/call_missed.png,extra_16/call_missed.pbm
+extra,wifi_weak,Wi-Fi debole,,16,32,extra_16/wifi_weak.png,extra_16/wifi_weak.pbm
+extra,wifi_mid,Wi-Fi medio,,16,32,extra_16/wifi_mid.png,extra_16/wifi_mid.pbm
+extra,lock,Bloccato,,16,32,extra_16/lock.png,extra_16/lock.pbm
+extra,unlock,Sbloccato,,16,32,extra_16/unlock.png,extra_16/unlock.pbm
+extra,power,Accensione,,16,32,extra_16/power.png,extra_16/power.pbm
+extra,mic,Microfono,,16,32,extra_16/mic.png,extra_16/mic.pbm
+extra,mic_off,Microfono spento,,16,32,extra_16/mic_off.png,extra_16/mic_off.pbm
+extra,play,Riproduci,,16,32,extra_16/play.png,extra_16/play.pbm
+extra,pause,Pausa,,16,32,extra_16/pause.png,extra_16/pause.pbm
+extra,stop,Stop,,16,32,extra_16/stop.png,extra_16/stop.pbm

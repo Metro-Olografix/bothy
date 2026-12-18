@@ -126,6 +126,7 @@ struct Status {
     uint32_t preferenceRevision = 0;
     uint32_t preferenceRecordRevision = 0;
     Code preferenceResult = Code::Ok;
+    bool preferencesReady = false;
 };
 inline const char* phaseName(Phase phase) {
     switch (phase) {

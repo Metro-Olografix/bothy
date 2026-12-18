@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <esp_netif.h>
+#include <esp_wifi.h>
 
 #include "Text.h"
 
@@ -50,6 +51,13 @@ void begin(size_t i, uint32_t now) {
     st = State::Connecting;
     joined = nets[i].ssid;
     WiFi.disconnect();
+    const auto& ip=nets[i].ip;
+    auto parse=[](const std::string& v){ IPAddress a(uint32_t(0)); if(!v.empty())a.fromString(v.c_str());return a; };
+    const IPAddress zero(uint32_t(0));
+    // NetworkInterface::config: zero IP clears static settings and restarts DHCP.
+    const bool ok=ip.manual ? ip.valid() && WiFi.STA.config(parse(ip.address),parse(ip.gateway),parse(ip.mask),parse(ip.dns),parse(ip.dns2))
+                            : WiFi.STA.config(zero,zero,zero,zero,zero);
+    if(!ok){ Serial.println("[wifi] IP configuration failed"); attemptAt=now-kJoinTimeoutMs;return; }
     WiFi.begin(nets[i].ssid.c_str(), nets[i].password.empty() ? nullptr : nets[i].password.c_str());
     Serial.printf("[wifi] joining saved network %u of %u\n", unsigned(i + 1), unsigned(nets.size()));  // no names
 }
@@ -58,20 +66,23 @@ void begin(size_t i, uint32_t now) {
 
 void setNetworks(const std::vector<Network>& n) {
     bool same = n.size() == nets.size();
-    for (size_t i = 0; same && i < n.size(); ++i) same = n[i].ssid == nets[i].ssid && n[i].password == nets[i].password;
+    for (size_t i = 0; same && i < n.size(); ++i) same = n[i].ssid == nets[i].ssid && n[i].password == nets[i].password && nets[i].ip == n[i].ip;
     if (same) return;
+    // If the connected profile changes, restart with the new IP/credentials.
+    bool keep=false;
+    for(const auto& old:nets) if(old.ssid==joined)
+        for(const auto& x:n) if(x.ssid==joined && x.password==old.password && x.ip==old.ip)keep=true;
     nets = n;
     // Start over: the first network is the one the user put on top.
     triedInRound = 0;
     waitingRound = false;
     if (st == State::Connecting || st == State::NoNetwork) {
+        WiFi.disconnect();
         st = State::NoNetwork;
         attemptAt = 0;
     }
     if (st == State::Connected) {
-        bool still = false;
-        for (const auto& x : nets) still |= x.ssid == joined;
-        if (!still) {
+        if (!keep) {
             WiFi.disconnect();
             st = State::NoNetwork;
         }
@@ -96,7 +107,7 @@ void setAllowed(bool on) {
 
 void poll(uint32_t now) {
     if (!allowed) return;
-    const bool linked = WiFi.status() == WL_CONNECTED && WiFi.localIP() != IPAddress(uint32_t(0));
+    const bool linked = (st==State::Connecting || st==State::Connected) && WiFi.status() == WL_CONNECTED && WiFi.localIP() != IPAddress(uint32_t(0)) && WiFi.SSID().c_str()==joined;
     if (linked) {
         if (st != State::Connected) {
             st = State::Connected;
@@ -138,12 +149,23 @@ void poll(uint32_t now) {
 
 State state() { return st; }
 std::string ssid() { return st == State::Connected || st == State::Connecting ? joined : std::string(); }
+std::string address() { return st==State::Connected ? WiFi.localIP().toString().c_str() : ""; }
 int8_t rssi() { return st == State::Connected ? int8_t(WiFi.RSSI()) : 0; }
 esp_netif_obj* netif() { return radioOn || allowed ? reinterpret_cast<esp_netif_obj*>(WiFi.STA.netif()) : nullptr; }
 bool dns(uint32_t out[2]) {
     out[0] = dnsAddr[0];
     out[1] = dnsAddr[1];
     return dnsAddr[0] != 0;
+}
+
+bool cancelScan() {
+    if (!scanning) return false;
+    esp_wifi_scan_stop();
+    WiFi.scanDelete();
+    scanning = false;
+    scanTurnedRadioOn = false;
+    if (!allowed) radio(false);
+    return true;
 }
 
 bool startScan() {

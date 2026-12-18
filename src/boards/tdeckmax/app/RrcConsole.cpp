@@ -1,3 +1,4 @@
+#include "ui/I18n.h"
 // RRC console — see RrcConsole.h. Uses only ServiceClient's RRC requests (src/core/runtime/RrcClient.inc).
 #include "app/RrcConsole.h"
 
@@ -120,7 +121,7 @@ bool command(const char* line) {
         const bool save = arg[0] == 's';
         core::Command c = bound(save ? core::Action::SaveHub : core::Action::Connect);
         if (!parseHub(arg + (save ? 5 : 8), c.hub)) {
-            Serial.println("[rrc] usage: rrc connect|save <32-hex hub destination>");
+            Serial.println(TR("[rrc] usage: rrc connect|save <32-hex hub destination>"));
             return true;
         }
         submit(save ? "save" : "connect", c);
@@ -136,12 +137,12 @@ bool command(const char* line) {
                 for (size_t i = 0; i < n; ++i) Serial.printf("[rrc]   %s  %s\n", rows[i].name, rows[i].topic);
             });
         if (!s.directoryPending) submit("list", bound(core::Action::Directory));
-        Serial.println("[rrc] directory requested; run `rrc list` again for the hub's answer");
+        Serial.println(TR("[rrc] directory requested; run `rrc list` again for the hub's answer"));
     } else if (!std::strncmp(arg, "join ", 5) || !std::strncmp(arg, "leave ", 6)) {
         const bool join = arg[0] == 'j';
         const char* room = arg + (join ? 5 : 6);
         if (!*room || std::strlen(room) > 64) {
-            Serial.println("[rrc] usage: rrc join|leave <room>");
+            Serial.println(TR("[rrc] usage: rrc join|leave <room>"));
             return true;
         }
         submit(join ? "join" : "leave", bound(join ? core::Action::Join : core::Action::Leave, room));
@@ -149,7 +150,7 @@ bool command(const char* line) {
         const char* room = arg + 4;
         const char* sp = std::strchr(room, ' ');
         if (!sp || sp == room || sp - room > 64 || !sp[1]) {
-            Serial.println("[rrc] usage: rrc say <room> <text>");
+            Serial.println(TR("[rrc] usage: rrc say <room> <text>"));
             return true;
         }
         const std::string name(room, sp - room);
@@ -158,8 +159,8 @@ bool command(const char* line) {
     } else if (!std::strcmp(arg, "off")) {
         submit("off", bound(core::Action::Disconnect));
     } else {
-        Serial.println("[rrc] commands: rrc, rrc hubs, rrc connect <hex>, rrc save <hex>, rrc nick <name>, rrc list, "
-                       "rrc join <room>, rrc leave <room>, rrc rooms, rrc say <room> <text>, rrc off");
+        Serial.println(TR("[rrc] commands: rrc, rrc hubs, rrc connect <hex>, rrc save <hex>, rrc nick <name>, rrc list, "
+                       "rrc join <room>, rrc leave <room>, rrc rooms, rrc say <room> <text>, rrc off"));
     }
     return true;
 }

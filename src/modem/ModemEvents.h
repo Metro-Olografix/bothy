@@ -27,7 +27,7 @@ enum class ModemState : uint8_t {
 enum class ErrorReason : uint8_t {
     None,
     BootTimeout,     // the modem never answered "AT" after the PWRKEY pulse
-    SimPinRequired,  // D14: no PIN entry path; the owner disables the SIM PIN
+    SimPinRequired,  // explicit user entry only
     SimPukRequired,
     SimFailure,      // +CPIN or +CME ERROR other than "not inserted"
     InitFailed,      // a mandatory init command was refused (e.g. AT+CMGF=0)
@@ -75,8 +75,9 @@ struct ModemEvent {
         Signal,        // value = rssi 0..31 / 99 (AT+CSQ), value2 = approx dBm (0 if unknown)
         Operator,      // text = operator name (AT+COPS?)
         NetworkTime,   // utc, tz_quarters, time_source
+        SimService,    // id = action/result kind, flag = success, value/value2 and sanitized text
         SimChecked,    // sim_first_seen / sim_changed
-        SmsReceived,   // stored on SD; number (sender), sender_alnum, text, utc, tz_quarters, value = parts
+        SmsReceived,   // stored on SD or retained on SIM (sms_durable=false); number (sender), sender_alnum, text, utc, tz_quarters, value = parts
                        // present, value2 = parts total, flag = incomplete; warning = SmsUndecodable when the PDU
                        // failed validation (text empty, raw PDU kept in the store)
         SmsStoreFailed,// value = SIM index still holding it (it is retried at the next sweep)
@@ -106,6 +107,8 @@ struct ModemEvent {
     int32_t value = 0;
     int32_t value2 = 0;
     uint32_t id = 0;
+    bool sms_durable = true;   // false: display from SIM; never delete until durable
+    uint64_t sms_dedup_key = 0;  // matches the incoming SD journal record
     int64_t utc = 0;
     int16_t tz_quarters = 0;
     std::string number;

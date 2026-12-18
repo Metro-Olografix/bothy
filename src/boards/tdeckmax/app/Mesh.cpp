@@ -104,7 +104,7 @@ NetSettings loadNet() {
         ns.hub_ifac_name = p.getString("h_net", "").c_str();
         ns.hub_ifac_pass = p.getString("h_pass", "").c_str();
         ns.stamps_enforced = p.getBool("stamps", false);
-        ns.ratchets_enforced = p.getBool("ratchets", false);
+        ns.ratchets_enforced = p.getBool("ratchets", true);
         p.end();
     }
     return ns;
@@ -230,6 +230,13 @@ GPSManager gps;
 bothy::power::GnssPolicy gnssPolicy;
 // Service task -> UI task: low byte satellites (int8, -1 = off), bit 8 = fix, bit 9 = powered.
 std::atomic<uint16_t> gnssState{0x00FF};
+std::atomic<bool> fallLocationWanted{false};
+std::mutex fallFixLock;
+bothy::motion::Fix fallFix;
+std::atomic<bool> navWanted{false};
+bothy::motion::Fix navFix;uint32_t navFixAt=0;
+bool fallSampling=false,fallLocationWas=false;
+uint32_t fallWindowStart=0,fallNext=0;
 // UI task (console) -> service task: hold the receiver on for this many ms (0 = no request).
 std::atomic<uint32_t> gnssHoldMs{0};
 std::atomic<bool> gnssRelease{false};  // console `gps off`
@@ -245,6 +252,7 @@ const char* posixTz() {
     return "CET-1CEST,M3.5.0,M10.5.0/3";  // Timezones.h "Paris"
 }
 
+std::atomic<bool> loraAllowed{true},gnssAllowed{true};
 bool radioOnline = false;
 bool started = false;
 volatile bool announceRequested = false;  // set by the console (UI task), served by the service task
@@ -375,6 +383,14 @@ void networkPoll() {
     }
     static uint32_t lastRns = 0;
     const uint32_t now = millis();
+    // Service owns the radio interface; no UI-task SX1262 calls.
+    static bool loraWas=loraIface.isOnline();
+    const bool allowed=loraAllowed.load();
+    if(allowed!=loraWas){
+        loraWas=allowed;
+        if(!allowed){loraIface.stop();radio.sleep();}
+        else if(radioOnline&&userConfig.settings().loraEnabled)loraIface.start();
+    }
     // ratspeak: protocol/radio no more often than every 10 ms. A frame waiting in the radio (DIO1 woke this
     // task) is served on this pass.
     if (now - lastRns >= 10 || radio.packetAvailable) {
@@ -414,17 +430,23 @@ void networkPoll() {
         if (const uint32_t hold = gnssHoldMs.exchange(0)) gnssPolicy.hold(now, hold);
         bothy::power::GnssInputs in;
         in.time_enabled = us.gpsTimeEnabled;
-        in.location_enabled = us.gpsLocationEnabled;
+        const bool fallWanted=fallLocationWanted.load();
+        if(fallWanted&&!fallLocationWas){fallNext=now;fallSampling=false;}
+        if(!fallWanted&&fallLocationWas){fallSampling=false;std::lock_guard<std::mutex> g(fallFixLock);fallFix={};}
+        fallLocationWas=fallWanted;
+        if(fallWanted&&!fallSampling&&int32_t(now-fallNext)>=0){fallSampling=true;fallWindowStart=now;}
+        if(fallSampling&&now-fallWindowStart>=90000){fallSampling=false;fallNext=now+10*60000;}
+        in.location_enabled = us.gpsLocationEnabled || fallSampling || navWanted.load();
         in.clock_synced = handheld::ClockConfidence::synchronized();
         in.gnss_syncs = gps.timeSyncCount();
         if (gnssRelease.exchange(false)) gnssPolicy.release(in, now);
-        const bool want = gnssPolicy.step(in, now);
+        const bool want = gnssAllowed.load() && gnssPolicy.step(in, now);
         if (want && !gps.isRunning()) {
             Serial.printf("[gps] on: %s\n", bothy::power::GnssPolicy::name(gnssPolicy.why()));
             gps.setPowerControl(bothyGnssPower);
             gps.setPosixTZ(posixTz());
             gps.setTimeEnabled(us.gpsTimeEnabled);
-            gps.setLocationEnabled(us.gpsLocationEnabled);
+            gps.setLocationEnabled(in.location_enabled);
             gps.begin();
         } else if (!want && gps.isRunning()) {
             gps.stop();
@@ -434,11 +456,19 @@ void networkPoll() {
         } else if (!want && !gnssPowerChecked) {
             bothyGnssPower(false);  // the safe defaults power it at boot; nothing wants it
         }
+        if(gps.isRunning()) gps.setLocationEnabled(in.location_enabled);
         gnssPowerChecked = true;
         gnssWhy.store(uint8_t(gnssPolicy.why()));
         gnssNextMin.store(gnssPolicy.msUntilNextWindow(now) / 60000);
     }
-    if (gps.isRunning()) gps.loop();
+    if (gps.isRunning()) {
+        gps.setPosixTZ(posixTz()); gps.loop();
+        if((fallLocationWanted.load()||navWanted.load())&&gps.hasLocationFix()&&gps.fixAgeMs()<2000&&gps.fixQuality()>0){
+            bothy::motion::Fix f{gps.latitude(),gps.longitude(),handheld::ClockConfidence::synchronized()?int64_t(time(nullptr))-gps.fixAgeMs()/1000:0,true};
+            if(bothy::motion::validFix(f)){std::lock_guard<std::mutex> g(fallFixLock);if(fallLocationWanted.load())fallFix=f;if(navWanted.load()){navFix=f;navFixAt=millis();}}
+            if(fallSampling){fallSampling=false;fallNext=millis()+10*60000;}
+        }
+    }
     // Light sleep and the pace of this task (docs/03 plan steps 3-4). The GNSS UART loses bytes in light sleep and
     // fills its buffer in ~65 ms, so the receiver keeps the chip awake and the pace short. So does everything that
     // moves forward one pass at a time: a frame on its way out or half received (TX completion is polled; the
@@ -581,8 +611,17 @@ bool begin() {
         return false;
     }
     applyRadio(userConfig.settings(), "committed");
+    // Read the persistent gate before the interface can send its first announce.
+    { Preferences p;
+      if (p.begin("bothy_ui", true)) {
+          loraAllowed=p.getBool("lora_power",true);gnssAllowed=p.getBool("gnss_on",true);
+          loraIface.setTxAllowed(loraAllowed.load()&&p.getBool("loratx", true) && !p.getBool("silence", false));
+          p.end();
+      }
+    }
     protocolRuntime.pump().attachLoRa(&loraIface);
-    if (radioOnline && userConfig.settings().loraEnabled) loraIface.start();
+    if (radioOnline && userConfig.settings().loraEnabled && loraAllowed.load()) loraIface.start();
+    else if(radioOnline)radio.sleep();
     current = loadNet();
     applyHub(current);
     applyPolicy(current);
@@ -633,10 +672,16 @@ void setNetSettings(const NetSettings& ns) {
 }
 
 const char* posixTimezone() { return posixTz(); }
+void setRadioAvailability(bool lora,bool gnss){loraAllowed=lora;gnssAllowed=gnss;}
+void setLoraTxAllowed(bool allowed) { loraIface.setTxAllowed(allowed); }
 bool hubConfigured() { return hubSet; }
 void setUplinkUp(bool up) { uplinkUp = up; }
 void reconnectHub() { hubReconnect = true; }
 bool hubConnected() { return hubUp; }
+void fallLocation(bool enabled) {fallLocationWanted.store(enabled);}
+bothy::motion::Fix lastFallFix(){std::lock_guard<std::mutex> g(fallFixLock);return fallLocationWanted.load()?fallFix:bothy::motion::Fix{};}
+void navigationLocation(bool enabled){navWanted=enabled;if(!enabled){std::lock_guard<std::mutex> g(fallFixLock);navFix={};navFixAt=0;}}
+bothy::motion::Fix navigationFix(){std::lock_guard<std::mutex> g(fallFixLock);return navWanted.load()&&gnssAllowed.load()&&millis()-navFixAt<5000?navFix:bothy::motion::Fix{};}
 Gnss gnss() {
     const uint16_t v = gnssState.load();
     return {int8_t(uint8_t(v & 0xFF)), (v & 0x100) != 0, (v & 0x200) != 0};

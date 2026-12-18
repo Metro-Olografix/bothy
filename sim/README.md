@@ -41,7 +41,7 @@ Needs a C++17 compiler, CMake ≥ 3.16 and SDL2 development files (`dnf install 
 ```bash
 cmake -S sim -B sim/build
 cmake --build sim/build -j
-./sim/build/bothy_sim                 # window, 2x scale; lock-screen PIN is 1234
+./sim/build/bothy_sim                 # window, 2x scale; demo passcode is 123456 (simulator only)
 ./sim/build/bothy_sim --no-lock --demo
 ./sim/build/bothy_sim --scale 3 --fail storage --fail lora="SX1262 busy timeout"
 ctest --test-dir sim/build            # host tests (refresh policy, text helpers)
@@ -62,7 +62,7 @@ Offline: after `scripts/fetch-references.sh`, add
 | `--no-lock` | never auto-lock |
 | `--cellular` | cellular calls and SMS on (off by default, D24) |
 | `--emergency` | the 112 call on while cellular is off (off by default, D39) |
-| `--pin DIGITS` | lock-screen PIN (default `1234`) |
+| `--pin DIGITS` | demo passcode (default `123456`) |
 | `--fresh` | first-boot state: no conversations, contacts or call log |
 | `--demo` | an LXMF message, an SMS and an incoming call during the first minute (the SMS and the call are ignored unless `--cellular`, as on the device) |
 | `--event MS:NAME[=ARG]` | run an event MS ms after the shell starts; repeatable (see below) |
@@ -85,8 +85,8 @@ the battery is charging (the `charge` event), as on USB on the device.
 | letters on the face or app list | **M**essages, **P**hone, **C**ontacts, **R** Mesh, **S**ettings, **L**ock; s**Y**nc (propagation node) on the app list |
 | Ctrl+1 … Ctrl+9 | incoming SMS, incoming call, incoming LXMF, incoming voice note, remote hang-up, announce heard, battery 8 %, pull/insert the SIM+SD tray, public warning |
 | F4 | keyboard mic key: start / send a voice note in an LXMF conversation (D21) |
-| F5 / F6 / F7 / F8 / F9 | reboot / outline the last refreshed area (red partial, blue full) / full refresh / screenshot / lock |
-| PageDown / PageUp | the device's BOOT button: short press = page down, hold = page up |
+| F5 / F6 / F7 / F8 / F9 | reboot / outline the last refreshed area (red partial, blue full) / full refresh / screenshot / side-key lock or PIN |
+| PageDown / PageUp | simulator page scrolling |
 | Ctrl+Q | quit |
 
 ### Scripted events (`--event`)
@@ -94,13 +94,13 @@ the battery is charging (the `charge` event), as on USB on the device.
 Times count from the moment the shell starts (after the boot screen). Names: `sms`, `call`, `lxmf`, `alert` (public warning, D19),
 `memo` (incoming voice note), `rrc` (a line in a joined RRC room, D31; scripted hub in `FakeRrc.cpp`), `rrc_connect`
 (connect to the scripted hub; never at boot, D32), `rrc_drop` (RRC connection lost, back after 3 s), `hangup`, `announce`, `battery=N`, `charge`, `tray`, plus input: `tap=X,Y`, `type=TEXT`,
-`key=enter|esc|tab|up|down|left|right|bksp`, `touch=left|center|right`, `scroll=down|up`, `lock`, `open=APP`
+`key=enter|esc|tab|up|down|left|right|bksp`, `touch=left|center|right`, `scroll=down|up`, `sidebutton`, `lock`, `open=APP`
 (`messages`, `phone`, `contacts`, `mesh`, `settings`). Example: a headless tour that unlocks,
 opens Messages and receives a call, with one BMP per panel refresh:
 
 ```bash
 ./sim/build/bothy_sim --headless --instant --run-ms 20000 --snap-dir /tmp/snaps \
-  --event 500:type=1234 --event 700:key=enter --event 2000:key=m --event 5000:call
+  --event 500:type=123456 --event 700:key=enter --event 2000:key=m --event 5000:call
 ```
 
 ### What the fake backend does (`FakeBackend.cpp`)

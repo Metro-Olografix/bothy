@@ -1,3 +1,4 @@
+#include "PasscodePolicy.h"
 #include "FakeBackend.h"
 #include "Shell.h"
 
@@ -7,6 +8,8 @@
 #include <ctime>
 
 #include "Text.h"
+#include "ClockSettings.h"
+#include <cstdlib>
 
 using namespace bothy::model;
 using bothy::ui::Alert;
@@ -28,7 +31,14 @@ const char* const kPn = "e0e1e2e3e4e5e6e7e8e9eaebecedeeef";
 
 }  // namespace
 
-int64_t FakeBackend::now() { return static_cast<int64_t>(std::time(nullptr)); }
+int64_t FakeBackend::now() { return static_cast<int64_t>(std::time(nullptr)) + clock_offset_; }
+
+bool FakeBackend::setClock(int64_t epoch) {
+    if (epoch < 1700000000 || epoch > 2145916799) return false;
+    clock_offset_ = epoch - static_cast<int64_t>(std::time(nullptr));
+    emit(Change::Status);
+    return true;
+}
 
 void FakeBackend::after(uint32_t ms, std::function<void()> fn) {
     timers_.push_back({now_ms_ + ms, timer_seq_++, std::move(fn)});
@@ -41,14 +51,20 @@ void FakeBackend::emit(Change::What what, uint32_t conv, uint32_t msg, bool inco
 // ---------------------------------------------------------------- load
 
 void FakeBackend::load(Model& m) {
+    m.motion.available=true;m.motion.counting=true;m.motion.waking=true;m.motion.fall_ready=true;m.motion.steps=1243;
     m_ = &m;
+    m.settings.font_pack = cfg_.font_pack;
+    m.settings.font_size = cfg_.font_size;
+    m.settings.language=cfg_.language;
     m.features.cellular = cfg_.cellular;
+    m.settings.modem_power = cfg_.cellular || cfg_.emergency_call;
+    setenv("TZ", bothy::clock::zone(m.settings.timezone_idx)->posix, 1); tzset();
     m.features.emergency_call = cfg_.emergency_call;
     const int64_t t = now();
     Status& st = m.status;
     st.storage_ok = boot_.storage_ok;
     st.lora_ok = boot_.lora_ok;
-    st.modem = boot_.modem_ok ? ModemState::Registering : ModemState::Error;
+    st.modem = !m.settings.modemOn() ? ModemState::Off : boot_.modem_ok ? ModemState::Registering : ModemState::Error;
     st.battery_pct = 87;
     st.gnss_sats = 7;  // the simulated receiver has a fix
     st.gnss_fix = true;
@@ -191,6 +207,33 @@ void FakeBackend::poll(Model&, uint32_t now_ms, std::vector<Change>& out) {
 
 // ---------------------------------------------------------------- security
 
+bool FakeBackend::requestPasscode(bothy::ui::PasscodeAction action,const std::string& current,const std::string& next) {
+    if (!Backend::requestPasscode(action,current,next)) return false;
+    auth_requested_at_=now_ms_; auth_delayed_=true; return true;
+}
+bothy::ui::PasscodeResult FakeBackend::takePasscodeResult() {
+    if (auth_delayed_ && now_ms_-auth_requested_at_<cfg_.auth_delay_ms) return bothy::ui::PasscodeResult::Pending;
+    auth_delayed_=false; return Backend::takePasscodeResult();
+}
+bool FakeBackend::enrollPasscode(const std::string& pin) {
+    if (!cfg_.pin.empty() || !bothy::security::validPasscode(pin)) return false;
+    cfg_.pin = pin; return true;
+}
+bool FakeBackend::changePasscode(const std::string& current, const std::string& next) {
+    if (!unlock(current) || !bothy::security::validPasscode(next)) return false;
+    cfg_.pin = next; return true;
+}
+void FakeBackend::emergencyContactCall() {
+    if(!m_->features.cellular || !bothy::net::validEmergencyContact(m_->settings.emergency_contact) || m_->call.state!=CallState::Idle)return;
+    auto before=m_->status.modem;m_->status.modem=ModemState::Idle;dial(m_->settings.emergency_contact);m_->status.modem=before;
+}
+void FakeBackend::emergencyCall() {
+    if (!m_->features.emergency_call || m_->call.state != CallState::Idle) return;
+    const auto before = m_->status.modem;
+    m_->status.modem = ModemState::Idle;
+    dial("112");
+    m_->status.modem = before;
+}
 bool FakeBackend::unlock(const std::string& pin) {
     const bool ok = pin == cfg_.pin;
     std::printf("[sec] %u ms: unlock %s\n", unsigned(now_ms_), ok ? "ok" : "rejected");
@@ -384,6 +427,10 @@ void FakeBackend::setMute(bool mute) {
     emit(Change::Call);
 }
 
+void FakeBackend::setMasterVolume(uint8_t percent) {
+    applied_.audio_volume = m_->settings.audio_volume = std::min<uint8_t>(percent,100);
+}
+
 void FakeBackend::setVolume(uint8_t step) {
     m_->call.volume = step;
     std::printf("[modem] %u ms: AT+CLVL=%u\n", unsigned(now_ms_), unsigned(step));
@@ -506,12 +553,12 @@ void FakeBackend::modemOn() {
     st.modem = ModemState::Booting;
     emit(Change::Status);
     after(1500, [this] {
-        if (!m_->settings.modem_power) return;
+        if (!m_->settings.modemOn()) return;
         m_->status.modem = ModemState::Registering;
         emit(Change::Status);
     });
     after(4500, [this] {
-        if (!m_->settings.modem_power || tray_out_) return;
+        if (!m_->settings.modemOn() || tray_out_) return;
         m_->status.modem = ModemState::Idle;
         m_->status.operator_name = "TIM";
         m_->status.rat = "4G";
@@ -523,11 +570,14 @@ void FakeBackend::modemOn() {
 void FakeBackend::saveSettings(const Settings& s) {
     const Settings old = applied_;
     applied_ = s;
+    cfg_.language=s.language;
+    if (const auto* z = bothy::clock::zone(s.timezone_idx)) { setenv("TZ", z->posix, 1); tzset(); }
     Status& st = m_->status;
+    st.lora_ok=boot_.lora_ok&&s.lora_power;
     std::printf("[cfg] %u ms: settings saved\n", unsigned(now_ms_));
 
-    if (old.modem_power != s.modem_power) {
-        if (!s.modem_power) {
+    if (old.modemOn() != s.modemOn()) {
+        if (!s.modemOn()) {
             if (m_->call.state != CallState::Idle) endCall(false);
             st.modem = ModemState::Off;
             st.signal_bars = -1;
@@ -616,7 +666,7 @@ void FakeBackend::pollWifi(bool allowed) {
         if (st.wifi != WifiState::Off) {
             ++wifi_gen_;
             st.wifi = WifiState::Off;
-            st.wifi_ssid.clear();
+            st.wifi_ssid.clear();st.wifi_ip.clear();
             std::printf("[wifi] %u ms: off\n", unsigned(now_ms_));
             emit(Change::Status);
         }
@@ -626,13 +676,14 @@ void FakeBackend::pollWifi(bool allowed) {
         if (st.wifi != WifiState::NoNetwork) {
             ++wifi_gen_;
             st.wifi = WifiState::NoNetwork;
-            st.wifi_ssid.clear();
+            st.wifi_ssid.clear();st.wifi_ip.clear();
             emit(Change::Status);
         }
         return;
     }
-    if ((st.wifi == WifiState::Connected || st.wifi == WifiState::Connecting) && st.wifi_ssid == net->ssid) return;
-    st.wifi = WifiState::Connecting;
+    if ((st.wifi == WifiState::Connected || st.wifi == WifiState::Connecting) && st.wifi_ssid == net->ssid && wifi_ip_config_==net->ip) return;
+    st.wifi = WifiState::Connecting;st.wifi_ip.clear();
+    wifi_ip_config_=net->ip;
     st.wifi_ssid = net->ssid;
     emit(Change::Status);
     std::printf("[wifi] %u ms: joining a saved network\n", unsigned(now_ms_));
@@ -640,7 +691,8 @@ void FakeBackend::pollWifi(bool allowed) {
         if (g != wifi_gen_ || m_->status.wifi != WifiState::Connecting) return;
         m_->status.wifi = WifiState::Connected;
         m_->status.wifi_rssi = rssi;
-        std::printf("[wifi] %u ms: connected (DHCP)\n", unsigned(now_ms_));
+        m_->status.wifi_ip=wifi_ip_config_.manual?wifi_ip_config_.address:"192.168.10.100";
+        std::printf("[wifi] %u ms: connected (simulated IP)\n", unsigned(now_ms_));
         emit(Change::Status);
     });
 }
@@ -686,6 +738,12 @@ void FakeBackend::pollData(uint32_t now_ms) {
 
     // The hub follows the active uplink: a change means a new TCP connection over the other link.
     const auto active = Uplink(uint8_t(link.active));
+    const bool ntp=s.ntp_enabled && !s.radio_silence && active!=Uplink::None && bothy::net::validNtpServer(s.ntp_server);
+    if(st.ntp_running!=ntp || (ntp&&(ntp_host_sim_!=s.ntp_server||active!=st.uplink))){
+        st.ntp_running=ntp;st.ntp_synced=false;ntp_host_sim_=s.ntp_server;const auto g=++ntp_gen_;
+        emit(Change::Status);
+        if(ntp)after(1000,[this,g]{if(g==ntp_gen_){m_->status.ntp_synced=true;emit(Change::Status);}});
+    }
     if (active != st.uplink) {
         st.uplink = active;
         st.hub_up = false;
@@ -717,6 +775,7 @@ void FakeBackend::restart() {
 // The simulated battery path is cut once the off picture is drawn; the window keeps showing it (as e-paper does).
 // With the "charge" event active the device is on USB, where cutting the battery cannot switch it off.
 void FakeBackend::powerOff() {
+    ++powerOffCount_;
     std::printf("[pwr] %u ms: power off requested\n", unsigned(now_ms_));
     after(2500, [this] {
         if (m_->status.charging) {
@@ -729,6 +788,7 @@ void FakeBackend::powerOff() {
 }
 
 void FakeBackend::alert(Alert a) {
+    if(a==Alert::IncomingCall)ringing_=true;
     const char* what = a == Alert::Message ? "message" : a == Alert::MissedCall ? "missed call"
                      : a == Alert::PublicWarning ? "public warning" : "low battery";
     std::printf("[haptic] %u ms: buzz (%s)\n", unsigned(now_ms_), what);
@@ -841,13 +901,13 @@ bool FakeBackend::inject(const std::string& name, const std::string& arg) {
         if (tray_out_) {
             if (m_->call.state != CallState::Idle) endCall(false);
             st.storage_ok = false;
-            if (m_->settings.modem_power) st.modem = ModemState::NoSim;
+            if (m_->settings.modemOn()) st.modem = ModemState::NoSim;
             st.signal_bars = -1;
             std::printf("[sd] tray removed: SD unmounted, SIM gone\n");
         } else {
             st.storage_ok = boot_.storage_ok;
             std::printf("[sd] tray inserted\n");
-            if (m_->settings.modem_power && boot_.modem_ok) modemOn();
+            if (m_->settings.modemOn() && boot_.modem_ok) modemOn();
         }
         emit(Change::Status);
     } else {

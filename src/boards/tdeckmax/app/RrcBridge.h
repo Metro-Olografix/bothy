@@ -12,6 +12,7 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -25,7 +26,7 @@ public:
     void poll(model::Model& m, uint32_t now_ms, std::vector<ui::Change>& out);
 
     void connect(const std::string& hub);
-    void saveHub(const std::string& hub, bool saved);
+    void saveHub(const std::string& hub, bool saved,std::function<void(bool)> done={});
     void nickname(const std::string& nick);
     void directory();
     void join(const std::string& room, bool join);

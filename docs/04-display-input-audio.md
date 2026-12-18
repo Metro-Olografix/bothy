@@ -59,8 +59,9 @@ The physical order of the controller's key ids 0..2 is Q9.
 ## Side buttons: RST and BOOT (confirmed 2026-12-08)
 
 The two side buttons are **RST** (chip reset, not readable) and **BOOT** (GPIO0). There are no volume keys. After
-boot GPIO0 is an ordinary input (active LOW, internal pull-up): Bothy pages the screen with it, short press = down,
-hold 600 ms = up, also inside a modal list (`shell::scrollPage`).
+boot GPIO0 is an ordinary input (active LOW, internal pull-up): the V3.4 proposal assigns one action per debounced press: lock if unlocked, show PIN entry if locked.
+The saved frontlight and keyboard-light values are temporarily suppressed on the locked face and restored on PIN entry.
+Long hold does not repeat; the strap behaviour at reset is unchanged.
 
 ## Keyboard: TCA8418 (I2C 0x34, INT GPIO15, RST XL9555 P11, backlight PWM GPIO42)
 

@@ -3,19 +3,11 @@
 // Hardware-independent (no LVGL, no Arduino) so that the same logic drives the GxEPD2 flush on the device and the
 // panel model in the desktop simulator, and can be unit-tested on the host.
 //
-// Rules (docs/04-display-input-audio.md, AGENTS.md "E-paper"):
-//  - Never refresh per change: wait until the frame has been stable for `settle_ms`, then push the union of all
-//    changed areas in one refresh.
-//  - The panel is busy for ~700 ms (partial) / ~1100 ms (full) — GxEPD2 GDEQ031T10 wait budgets. Changes that arrive
-//    while it is busy are accumulated and pushed when it is free.
-//  - Typing streams (owner, D33, 2026-12-09; it replaced the word-at-a-time hold of 2026-12-08): while keys go into a
-//    text field the settle time drops to `typing_settle_ms`, so the panel shows what was typed as soon as it is free
-//    again. Keys typed during a refresh are batched into the next one: text appears a few letters at a time, every
-//    ~0.75 s, and the panel never refreshes more often than it can. The periodic full refresh (`full_every_n_partials`)
-//    waits until typing has been idle for `typing_idle_ms`, so a 1.2 s flash never lands in the middle of a sentence;
-//    so does the full refresh a big changed area would get (it is often only the status bar and the text field).
-//  - Use a full refresh (clears ghosting) when most of the screen changed, when explicitly requested, or after
-//    `full_every_n_partials` partial refreshes.
+// Direct interactive dispatch: input-related changes launch as soon as the
+// panel is free. Background updates retain a short coalescing interval.
+// Explicit hygiene refreshes (lock, boot, warnings, manual cleanup) win.
+// Large interactive changes use the vendor partial waveform, not full flashes.
+// A bounded hard wear limit prevents indefinitely suppressing full refreshes.
 #pragma once
 
 #include <cstdint>
@@ -43,11 +35,13 @@ public:
     struct Config {
         int16_t width = 240;
         int16_t height = 320;
-        uint32_t settle_ms = 150;         // quiet time after the last change before refreshing
-        uint32_t max_defer_ms = 1500;     // refresh anyway if changes keep coming for this long
+        uint32_t settle_ms = 25;         // quiet time after the last change before refreshing
+        uint32_t max_defer_ms = 200;     // refresh anyway if changes keep coming for this long
         uint8_t full_area_percent = 60;   // changed area above this → full refresh
         uint16_t full_every_n_partials = 30;
-        uint32_t typing_settle_ms = 30;   // settle time while typing (the next frame is at most one LVGL period away)
+        uint16_t hard_full_after_partials = 60; // even continuous input cannot postpone forever
+        uint32_t interaction_ms = 900;        // recent touch/navigation, not just text input
+        uint32_t typing_settle_ms = 0;   // settle time while typing (the next frame is at most one LVGL period away)
         uint32_t typing_idle_ms = 2500;   // no key for this long = no longer typing (the wear full refresh may run)
     };
 
@@ -60,6 +54,13 @@ public:
     void requestFull(uint32_t now_ms);
     // A key was typed into a text field: refresh as soon as the panel is free, and hold the wear full refresh.
     void typing(uint32_t now_ms);
+    void interaction(uint32_t now_ms);
+    void arcade(bool on){arcade_=on;}
+    // When the panel is free, compare desired against last dispatched pixels.
+    // A canceled press/release or superseded redraw need not refresh at all.
+    Rect pendingArea() const { return dirty_; }
+    void reconcile(const Rect& actual);
+    bool explicitFullPending() const { return full_requested_; }
     bool typingActive(uint32_t now_ms) const { return typing_ && now_ms - typing_last_ms_ < cfg_.typing_idle_ms; }
 
     // Call regularly. Returns the refresh to start now, or kind == None.
@@ -81,7 +82,11 @@ private:
     uint16_t partials_since_full_ = 0;
     uint32_t partial_total_ = 0;
     uint32_t full_total_ = 0;
+    bool arcade_=false;
     bool typing_ = false;
+    bool interacting_ = false;
+    bool urgent_pending_ = false;
+    uint32_t interaction_last_ms_=0;
     uint32_t typing_last_ms_ = 0;
 };
 

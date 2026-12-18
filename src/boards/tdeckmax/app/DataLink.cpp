@@ -17,6 +17,9 @@ struct Driver {
 esp_netif_t* netif = nullptr;
 Driver driver{};
 Writer writer;
+portMUX_TYPE trafficLock=portMUX_INITIALIZER_UNLOCKED;
+utility::Bytes traffic;
+void account(size_t n,bool rx){portENTER_CRITICAL(&trafficLock);auto& v=rx?traffic.rx:traffic.tx;v=utility::saturatingAdd(v,n);portEXIT_CRITICAL(&trafficLock);}
 std::atomic<State> st{State::Down};
 std::atomic<bool> closingNow{false};  // stop() asked for the close, lwIP has not reported it yet
 std::atomic<uint32_t> ip{0};
@@ -26,6 +29,7 @@ std::atomic<uint32_t> linkDns[2] = {{0}, {0}};  // what this link uses (IPCP, be
 esp_err_t transmit(void*, void* buffer, size_t len) {
     if ((st.load() == State::Down && !closingNow.load()) || !writer) return ESP_FAIL;
     writer(static_cast<const uint8_t*>(buffer), len);
+    account(len,false);
     return ESP_OK;
 }
 
@@ -96,6 +100,7 @@ void onPpp(void*, esp_event_base_t, int32_t id, void* data) {
 
 }  // namespace
 
+utility::Bytes takeTraffic(){portENTER_CRITICAL(&trafficLock);auto b=traffic;traffic={};portEXIT_CRITICAL(&trafficLock);return b;}
 bool init() {
     if (netif) return true;
     esp_err_t e = esp_netif_init();
@@ -121,7 +126,7 @@ void start(Writer toModem) {
 }
 
 void input(const uint8_t* data, size_t len) {
-    if (netif && (st.load() != State::Down || closingNow.load())) esp_netif_receive(netif, const_cast<uint8_t*>(data), len, nullptr);
+    if (netif && (st.load() != State::Down || closingNow.load())) {account(len,true);esp_netif_receive(netif, const_cast<uint8_t*>(data), len, nullptr);}
 }
 
 void stop() {

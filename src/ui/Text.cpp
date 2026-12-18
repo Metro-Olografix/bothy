@@ -1,3 +1,4 @@
+#include "I18n.h"
 #include "Text.h"
 
 #include <cstdio>
@@ -96,15 +97,6 @@ int gsmSeptets(int32_t cp) {
     return gsmBasicNonAscii(cp) ? 1 : 0;
 }
 
-const char* foldLatin1(int32_t cp) {
-    static const char* const k[64] = {
-        "A", "A", "A", "A", "A", "A", "AE", "C", "E", "E", "E", "E", "I", "I", "I", "I",   // C0–CF
-        "D", "N", "O", "O", "O", "O", "O", "x", "O", "U", "U", "U", "U", "Y", "Th", "ss",   // D0–DF
-        "a", "a", "a", "a", "a", "a", "ae", "c", "e", "e", "e", "e", "i", "i", "i", "i",   // E0–EF
-        "d", "n", "o", "o", "o", "o", "o", "/", "o", "u", "u", "u", "u", "y", "th", "y",   // F0–FF
-    };
-    return (cp >= 0xC0 && cp <= 0xFF) ? k[cp - 0xC0] : nullptr;
-}
 
 }  // namespace
 
@@ -139,7 +131,10 @@ std::string foldForFont(const std::string& in) {
         if (cp >= 0x20 && cp < 0x7F) out += char(cp);
         else if (cp == '\n') out += '\n';
         else if (cp >= 0xF000 && cp <= 0xF8FF) put(out, cp);  // LVGL symbols (FontAwesome private use area)
-        else if (const char* f = foldLatin1(cp)) out += f;
+        else if ((cp >= 0xA0 && cp <= 0xFF) || cp == 0x20AC ||
+                 cp == 0x2013 || cp == 0x2014 || cp == 0x2018 || cp == 0x2019 ||
+                 cp == 0x201C || cp == 0x201D || cp == 0x2022 || cp == 0x2026)
+            put(out, cp);  // native bitmap strikes include these keyboard symbols
         else {
             switch (cp) {
                 case 0xA0: out += ' '; break;
@@ -207,22 +202,20 @@ std::string shortTime(int64_t t, int64_t now) {
             return buf;
         }
         if (now - t < 6 * 86400 && now >= t) {
-            std::strftime(buf, sizeof buf, "%a", &tm);
-            return buf;
+            return i18n::weekday(tm.tm_wday,true);
         }
     }
-    std::strftime(buf, sizeof buf, "%d %b", &tm);
-    return buf;
+    return i18n::date(tm,false);
 }
 
 std::string ago(int64_t t, int64_t now) {
     if (t <= 0 || now <= 0) return "--";
     const int64_t d = now - t;
     char buf[16];
-    if (d < 60) return "now";
+    if (d < 60) return TR("now");
     if (d < 3600) std::snprintf(buf, sizeof buf, "%d min", int(d / 60));
     else if (d < 86400) std::snprintf(buf, sizeof buf, "%d h", int(d / 3600));
-    else std::snprintf(buf, sizeof buf, "%d d", int(d / 86400));
+    else std::snprintf(buf, sizeof buf, TR("%d d"), int(d / 86400));
     return buf;
 }
 

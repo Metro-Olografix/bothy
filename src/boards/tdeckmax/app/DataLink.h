@@ -10,6 +10,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include "ui/DataUsage.h"
 
 struct esp_netif_obj;
 
@@ -19,6 +20,7 @@ enum class State : uint8_t { Down, Starting, Up, Failed };
 
 using Writer = std::function<void(const uint8_t*, size_t)>;
 
+utility::Bytes takeTraffic();
 bool init();                       // esp_netif + event loop + the PPP netif; once, from the modem task
 void start(Writer toModem);        // the data DLCI answered CONNECT: run PPP over it
 void input(const uint8_t* data, size_t len);  // bytes from the data DLCI while PPP runs

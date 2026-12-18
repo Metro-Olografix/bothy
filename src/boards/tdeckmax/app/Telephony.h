@@ -7,6 +7,7 @@
 // Board glue (docs/01, docs/02): modem rail XL9555 P00, PWRKEY P10, call audio P12 + P06. SMS are stored on the SD
 // card under SD_PATH_SMS before the core deletes them from the SIM (D14); without a card they stay on the SIM.
 #pragma once
+#include "modem/SimServices.h"
 
 #include <cstdint>
 #include <string>
@@ -43,6 +44,7 @@ bool hangUp();
 bool dtmf(char digit);
 bool setMute(bool mute);
 bool setVolume(uint8_t level);
+bool simService(modem::SimAction action,const std::string& code={},const std::string& next={});
 bool sendSms(const std::string& number, const std::string& text, uint32_t client_id);
 bool setPower(bool on);  // kill switch (docs/13 §9): AT+CPOF + rail off / power up again
 

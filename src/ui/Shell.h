@@ -21,6 +21,8 @@ struct Hooks {
     // A key is about to go into a focused text field: the panel refreshes as soon as it is free and holds the wear
     // full refresh until typing stops (EpdRefreshPolicy::typing, D33).
     void (*typing)() = nullptr;
+    void (*arcade)(bool) = nullptr;
+    void (*interaction)() = nullptr; // dispatch navigation/touch frames without debounce
 };
 
 struct Options {
@@ -32,6 +34,7 @@ struct Options {
 void start(Backend& be, lv_indev_t* keypad, const Hooks& hooks, const Options& opt);
 void stop();  // delete every screen and app state (simulator reboot)
 bool running();
+bool quietMode();
 void tick(uint32_t now_ms);
 
 // Input from the host, before LVGL. Returns true if the key was consumed.
@@ -46,9 +49,13 @@ constexpr uint32_t kKeyMic = 0xE000;
 //   send (right)  = the screen's main action (send, call, answer, unlock)
 enum class TouchKey : uint8_t { Left, Center, Right };
 void touchKey(TouchKey k);
-void activity();  // any touch: resets the auto-lock timer
-// Scroll the page on screen by about one screenful: dir > 0 = down (further into the list), dir < 0 = up. Used by
-// the BOOT button on the device (touch drags are slow on e-paper) and PageDown/PageUp in the simulator.
+void activity();
+void userInput(); // physical or touch interaction, including non-text actions
+void keyboardTyping(); // local touch keyboard; same refresh batching as physical typing  // any touch: resets the auto-lock timer
+// Physical BOOT side key: one debounced press locks or requests PIN entry.
+void sideButton();
+void sideButton(uint32_t now_ms);
+// Scroll a page by one screenful (capacitive shortcuts and simulator PageUp/PageDown).
 void scrollPage(int dir);
 
 // ---- for apps
@@ -61,6 +68,7 @@ void openApp(const char* id);
 void home();
 void back();
 void lock();
+bool requestPasscodeChange(const std::string& current,const std::string& next);
 void openConversation(uint32_t conv);
 void openContact(uint32_t contact);
 void compose(model::Kind kind, const std::string& address, const std::string& title);
@@ -69,6 +77,9 @@ void toast(const std::string& title, const std::string& text);
 void sync();  // "sync now": asks to enable on-demand data first if it is off
 const char* version();
 void requestFullRefresh();
+bool menuAudioAllowed();
+void pointerSample(int x,int y,bool down);
+void arcadeMode(bool on);
 void settingsChanged();
 // The power menu (app list > Power): restart or power off. powerOffFailed() brings the UI back after the backend
 // could not cut the power (USB connected) and says why.

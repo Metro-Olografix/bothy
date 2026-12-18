@@ -1,3 +1,4 @@
+#include "../I18n.h"
 // Contacts: one person can have a phone number (SMS, calls) and an LXMF address (mesh).
 #include <algorithm>
 #include <cctype>
@@ -19,7 +20,7 @@ enum PageKind { kList, kDetail, kEdit };
 class Contacts final : public PagedApp {
 public:
     const char* id() const override { return "contacts"; }
-    const char* name() const override { return "Contacts"; }
+    const char* name() const override { return TR("Contacts"); }
     const char* icon() const override { return LV_SYMBOL_LIST; }
     char shortcut() const override { return 'c'; }
 
@@ -46,7 +47,7 @@ protected:
 
 private:
     void buildList(lv_obj_t* pg) {
-        w::header(pg, "Contacts", "+ Add", [this] { push(kEdit, 0); });
+        w::header(pg, TR("Contacts"), TR("+ Add"), [this] { push(kEdit, 0); });
         body_ = w::scrollBody(pg);
         std::vector<const Contact*> list;
         for (const auto& c : shell::model().contacts) list.push_back(&c);
@@ -57,29 +58,29 @@ private:
             const uint32_t id = c->id;
             w::row(body_, c->name, sub, "", [this, id] { push(kDetail, id); });
         }
-        if (list.empty()) w::label(body_, "No contacts yet.", theme::kFontSmall);
+        if (list.empty()) w::label(body_, TR("No contacts yet."), theme::kFontSmall);
     }
 
     void buildDetail(lv_obj_t* pg, uint32_t id) {
         const Contact* c = shell::model().contact(id);
         if (!c) {
-            w::header(pg, "Contact");
+            w::header(pg, TR("Contact"));
             return;
         }
-        w::header(pg, c->name, "Edit", [this, id] { push(kEdit, id); });
+        w::header(pg, c->name, TR("Edit"), [this, id] { push(kEdit, id); });
         body_ = w::scrollBody(pg);
         const Contact ct = *c;
         if (!ct.phone.empty() && shell::model().features.cellular) {
-            w::section(body_, "Phone");
+            w::section(body_, TR("Phone"));
             w::label(body_, ct.phone, theme::kFontTitle);
             lv_obj_t* r = w::buttonRow(body_);
-            w::button(r, LV_SYMBOL_CALL " Call", [ct] { shell::dial(ct.phone); }, true);
+            w::button(r, TR(LV_SYMBOL_CALL " Call"), [ct] { shell::dial(ct.phone); }, true);
             w::button(r, "SMS", [ct] { shell::compose(Kind::Sms, ct.phone, ct.name); });
         }
         if (!ct.lxmf.empty()) {
-            w::section(body_, "LXMF (mesh)");
+            w::section(body_, TR("LXMF (mesh)"));
             w::label(body_, ct.lxmf, theme::kFontSmall);
-            w::button(w::buttonRow(body_), LV_SYMBOL_ENVELOPE " Message", [ct] {
+            w::button(w::buttonRow(body_), TR(LV_SYMBOL_ENVELOPE " Message"), [ct] {
                 shell::compose(Kind::Lxmf, ct.lxmf, ct.name);
             });
         }
@@ -88,18 +89,18 @@ private:
     void buildEdit(lv_obj_t* pg, uint32_t id) {
         editing_ = id;
         const Contact* c = id ? shell::model().contact(id) : nullptr;
-        w::header(pg, c ? "Edit contact" : "New contact", "Save", [this] { save(); });
+        w::header(pg, c ? TR("Edit contact") : TR("New contact"), TR("Save"), [this] { save(); });
         body_ = w::scrollBody(pg);
         lv_obj_set_style_pad_hor(body_, 4, 0);
-        w::section(body_, "Name");
-        name_ = w::textarea(body_, "Name", true);
+        w::section(body_, TR("Name"));
+        name_ = w::textarea(body_, TR("Name"), true);
         lv_textarea_set_max_length(name_, 40);
-        w::section(body_, "Phone");
+        w::section(body_, TR("Phone"));
         phone_ = w::textarea(body_, "+39 ...", true);
         lv_textarea_set_accepted_chars(phone_, "+0123456789 ");
         lv_textarea_set_max_length(phone_, 24);
-        w::section(body_, "LXMF address (32 hex digits)");
-        lxmf_ = w::textarea(body_, "optional", true);
+        w::section(body_, TR("LXMF address (32 hex digits)"));
+        lxmf_ = w::textarea(body_, TR("optional"), true);
         lv_textarea_set_accepted_chars(lxmf_, "0123456789abcdefABCDEF");
         lv_textarea_set_max_length(lxmf_, 32);
         if (c) {
@@ -117,13 +118,13 @@ private:
         c.name = lv_textarea_get_text(name_);
         c.phone = lv_textarea_get_text(phone_);
         c.lxmf = lv_textarea_get_text(lxmf_);
-        for (auto& ch : c.lxmf) ch = char(std::tolower(ch));
+        for (auto& ch : c.lxmf) ch = char(std::tolower(static_cast<unsigned char>(ch)));
         if (c.name.empty() || (c.phone.empty() && c.lxmf.empty())) {
-            shell::toast("Contact not saved", "It needs a name and a phone number or LXMF address");
+            shell::toast(TR("Contact not saved"), TR("It needs a name and a phone number or LXMF address"));
             return;
         }
-        if (!c.lxmf.empty() && c.lxmf.size() != 32) {
-            shell::toast("Contact not saved", "An LXMF address has 32 hex digits");
+        if (!c.lxmf.empty() && (c.lxmf.size() != 32 || c.lxmf.find_first_not_of("0123456789abcdef") != std::string::npos)) {
+            shell::toast(TR("Contact not saved"), TR("An LXMF address has 32 hex digits"));
             return;
         }
         Model& m = shell::model();

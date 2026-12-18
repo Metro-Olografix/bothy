@@ -25,10 +25,12 @@ README, `docs/A7682E_vs_A7670G.md`; LilyGO wiki T-Deck Max page; Meck `variants/
   - "3 x touch button" (capacitive buttons below the screen; Meck describes them as part of the touch panel).
   - "QWIIC slot, power button, antenna mode switch" listed as added features in the comparison sheet. **The power
     button is on the +Z long side (`08`), confirmed by the owner 2026-12-08**; it is the charger's QON input and
-    nothing else: schematic p.1 shows `KEY1` (TS35CA) between SY6970 pin 12 (QON) and ground, with no net to the
+    nothing else: the public SY6970 schematic `hardware/T-Deck Max A7670G V0.1.PDF`, p.1 (rechecked 2026-12-17), shows `KEY1` (TS35CA) between SY6970 pin 12 (QON) and ground, with no net to the
     ESP32 or the XL9555 (read 2026-12-10). The SY6970 has no register that reports QON, and its INT pin is not
     connected, so **the firmware cannot read this button** (owner asked for "power button locks the screen",
-    2026-12-10: not possible without a wire from QON to a free GPIO).
+    2026-12-10: not possible through the documented connections). The older A7682E 2025-09-11 schematic uses BQ25896 with QON
+    unconnected; the owner's observed SY6970 is consistent with the newer charger topology, but the exact PCB
+    revision still needs physical confirmation.
     **QWIIC pins are not documented in pinmap.md** — check the schematic if needed.
 - Dimensions: T-Deck Pro wiki gives **120 × 66 × 13.5 mm**; case STLs measure 120.15 × 65.85 mm, ~13 mm stack.
 - Battery: README says **3.7 V 1400 mAh**; Max wiki says **1500 mAh**. The BQ27220 reports a design capacity of
@@ -199,8 +201,8 @@ microphone on GPIO17 and transmits on GPIO40 (LilyGO's mapping); the microphone 
 ### Other
 
 - BOOT button GPIO0. RST button on the back. **Confirmed on the device 2026-12-08:** these are the two side buttons
-  (no volume keys). RST is a hardware reset; BOOT is readable after boot (active LOW) and Bothy uses it to scroll pages
-  (short press = down, hold 600 ms = up).
+  (no volume keys). RST is a hardware reset; BOOT is readable after boot (active LOW) and the V3.4 proposal uses it to lock or show the PIN screen
+  (one action per debounced press, no auto-repeat).
 - Battery: charger **SY6970 (0x6A)** on newer boards, **BQ25896 (0x6B)** on older ones ("now deprecated");
   fuel gauge **BQ27220 (0x55)**. Detect charger by I2C address at runtime. The owner's unit has the **SY6970**.
 - LTR-553ALS light sensor existed on the Pro (marked obsolete); it is **not** in the Max I2C table.

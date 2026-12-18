@@ -30,6 +30,7 @@ Entropy::Status Entropy::collect(uint8_t* out, size_t len) {
 }
 
 Entropy::Status Entropy::seed(const uint8_t* personalization, size_t pers_len) {
+    std::lock_guard<std::recursive_mutex> g(mtx_);
     if (health_failed_) return Status::HealthFailure;
     if (!src_.open()) return Status::SourceUnavailable;
     // Seed = samples_per_seed bytes (>= security_bits of claimed entropy); nonce = half that again (§8.6.7).
@@ -61,6 +62,7 @@ Entropy::Status Entropy::seed(const uint8_t* personalization, size_t pers_len) {
 }
 
 Entropy::Status Entropy::reseed() {
+    std::lock_guard<std::recursive_mutex> g(mtx_);
     if (health_failed_) return Status::HealthFailure;
     if (!drbg_.instantiated()) return Status::NotSeeded;
     if (!src_.open()) return Status::SourceUnavailable;
@@ -80,6 +82,7 @@ Entropy::Status Entropy::reseed() {
 }
 
 Entropy::Status Entropy::fill(uint8_t* out, size_t len) {
+    std::lock_guard<std::recursive_mutex> g(mtx_);
     if (health_failed_) return Status::HealthFailure;
     if (!drbg_.instantiated()) return Status::NotSeeded;
     size_t done = 0;

@@ -8,6 +8,8 @@
 //   - pins from BoardConfig.h (TDeckMaxBoard.h:86-90, data direction per LilyGO's examples, docs/09 Q7);
 //   - the speaker needs XL9555 P12 LOW (ES8311 route, the default) and P06 HIGH (amplifier): bothyAudioSpeaker().
 #include "voice/AudioDevice.h"
+#include "audio/MasterVolume.h"
+#include "ui/MasterVolume.h"
 
 #include <Arduino.h>
 #include <Wire.h>
@@ -24,6 +26,11 @@
 // Provided by the firmware (main.cpp): amplifier on/off through the XL9555 (P06), only while playing.
 void bothyAudioSpeaker(bool on);
 
+namespace { std::atomic<uint8_t> masterVolume{100}; }
+void bothy::fw::audio::setMasterVolume(uint8_t percent) {
+    masterVolume.store(bothy::audio::volumeClamp(percent), std::memory_order_relaxed);
+}
+
 namespace handheld::voice {
 namespace {
 
@@ -31,8 +38,8 @@ constexpr uint32_t kRate = 16000;
 constexpr size_t kMicSlot = 0;  // left; DIAG slotEnergy decides
 constexpr size_t TxDescriptors = 4, TxSamples = 160;
 // DMA EOF permits descriptor reuse while its tail can still be in the TX FIFO; one extra block covers it.
-constexpr size_t TxDrainBytes = (TxDescriptors + 1) * TxSamples * sizeof(int16_t);
-constexpr uint32_t TxPendingSamples = TxDrainBytes / (2 * sizeof(int16_t));  // 16 kHz output -> 8 kHz input
+constexpr size_t TxDrainBytes = (TxDescriptors + 1) * TxSamples * 2 * sizeof(int16_t);
+constexpr uint32_t TxPendingSamples = TxDrainBytes / (4 * sizeof(int16_t));  // 16 kHz output -> 8 kHz input
 
 i2s_chan_handle_t chan = nullptr;
 bool chanRx = false;
@@ -105,7 +112,7 @@ bool openChannel(bool rx) {
         // RX stereo on purpose: in mono mode the S3 still clocked both slots into the buffer (100 reads of 20 ms took
         // 999 ms on the device, 2026-12-08), so capture reads both slots and keeps the microphone's one.
         .slot_cfg = I2S_STD_PHILIPS_SLOT_DEFAULT_CONFIG(I2S_DATA_BIT_WIDTH_16BIT,
-                                                        rx ? I2S_SLOT_MODE_STEREO : I2S_SLOT_MODE_MONO),
+                                                        I2S_SLOT_MODE_STEREO),
         .gpio_cfg = {.mclk = gpio_num_t(ES8311_MCLK),
                      .bclk = gpio_num_t(ES8311_SCLK),
                      .ws = gpio_num_t(ES8311_LRCK),
@@ -134,7 +141,10 @@ bool openChannel(bool rx) {
 
 }  // namespace
 
+static std::atomic<AudioDevice*> audioOwner{nullptr};
 bool AudioDevice::prepare(uint8_t value, bool record) {
+    AudioDevice* expected=nullptr;
+    if(!audioOwner.compare_exchange_strong(expected,this)&&expected!=this){_error=Code::Busy;return false;}
     _volume = value;
     _capture = false;
     _rate.reset();
@@ -143,15 +153,16 @@ bool AudioDevice::prepare(uint8_t value, bool record) {
     {
         const bothy::hal::I2cGuard i2c;
         Wire.beginTransmission(ES8311_I2C_ADDR);
-        if (Wire.endTransmission() != 0) return false;
+        if (Wire.endTransmission() != 0) {audioOwner.store(nullptr);return false;}
     }
     if (record) {
         _ready = true;
-        return capture(true);
+        if(capture(true))return true;end();return false;
     }
     _tx = openChannel(false);
     _ready = _tx && codec(false);
     if (_ready) _error = Code::Ok;
+    else end();
     return _ready;
 }
 
@@ -200,7 +211,7 @@ size_t AudioDevice::read(int16_t* pcm, size_t samples) {
     if (!inputHealthy()) return 0;
     // 20 ms at 16 kHz = 320 stereo frames = 1280 bytes, exactly _io. Keep slot kMicSlot, in place.
     size_t bytes = 0;
-    if (i2s_channel_read(chan, _io, sizeof _io, &bytes, pdMS_TO_TICKS(40)) != ESP_OK) return 0;
+    if (i2s_channel_read(chan, _io, sizeof _io, &bytes, 40) != ESP_OK) return 0;
     if (bytes != sizeof _io || !inputHealthy()) return 0;
     ++readsOk;
     for (size_t k = 0; k < 320; ++k) {
@@ -215,9 +226,10 @@ size_t AudioDevice::read(int16_t* pcm, size_t samples) {
 
 size_t AudioDevice::write(const int16_t* pcm, size_t samples) {
     if (!_ready || _capture || !chan || chanRx || samples != 160) return 0;
-    _rate.up(pcm, _io, samples, _volume);
+    _rate.up(pcm, _io, samples, bothy::audio::volumeScale(_volume,masterVolume.load(std::memory_order_relaxed)));
+    for(int k=319;k>=0;--k){const auto v=_io[k];_io[k*2]=v;_io[k*2+1]=v;}
     size_t bytes = 0;
-    if (i2s_channel_write(chan, _io, 640, &bytes, pdMS_TO_TICKS(40)) != ESP_OK || bytes != 640) return 0;
+    if (i2s_channel_write(chan, _io, sizeof _io, &bytes, 80) != ESP_OK || bytes != sizeof _io) return 0;
     _writtenSamples += samples;
     _playedSamples = _writtenSamples > TxPendingSamples ? _writtenSamples - TxPendingSamples : 0;
     return samples;
@@ -231,14 +243,14 @@ bool AudioDevice::drain(bool (*cancelled)(void*), void* context) {
     size_t remaining = TxDrainBytes;
     const uint32_t started = millis();
     while (remaining) {
-        if ((cancelled && cancelled(context)) || millis() - started >= 100) return false;
+        if ((cancelled && cancelled(context)) || millis() - started >= 250) return false;
         size_t written = 0;
-        const size_t count = std::min(remaining, TxSamples * sizeof(int16_t));
-        if (i2s_channel_write(chan, _io, count, &written, 0) != ESP_OK || written > count ||
-            written % (2 * sizeof(int16_t)))
+        const size_t count = std::min(remaining, TxSamples * 2 * sizeof(int16_t));
+        auto err=i2s_channel_write(chan, _io, count, &written, 40);
+        if ((err!=ESP_OK&&err!=ESP_ERR_TIMEOUT) || written > count || written % (4 * sizeof(int16_t)))
             return false;
         remaining -= written;
-        const auto pending = uint32_t(remaining / (2 * sizeof(int16_t)));
+        const auto pending = uint32_t(remaining / (4 * sizeof(int16_t)));
         _playedSamples = _writtenSamples > pending ? _writtenSamples - pending : 0;
         if (!written) delay(1);
     }
@@ -257,6 +269,7 @@ void AudioDevice::flush() {
 }
 
 void AudioDevice::end() {
+    if(audioOwner.load()!=this)return;
     reg(0x31, 0x60);
     reg(0x0e, 0x6a);
     bothyAudioSpeaker(false);
@@ -266,6 +279,7 @@ void AudioDevice::end() {
     _events = nullptr;
     std::memset(_io, 0, sizeof _io);
     _rate.reset();
+    audioOwner.store(nullptr);
 }
 
 }  // namespace handheld::voice

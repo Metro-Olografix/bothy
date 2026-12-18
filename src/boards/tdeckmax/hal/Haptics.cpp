@@ -58,6 +58,14 @@ bool Haptics::play(uint8_t effect) {
     return w(kMode, 0x00) && w(kWaveSeq1, effect) && w(kWaveSeq2, 0) && w(kGo, 1);
 }
 
+// TI DRV2605L SLOS854D sec. 8.5.8.2.1: mode 5, RTP_INPUT 0x02.
+// Moderate positive amplitude; zero and standby on every stop.
+bool Haptics::pulse(bool on){
+    if(!ready_)return false;
+    if(!on){stop();return true;}
+    return w(kGo,0)&&w(kRtpIn,0)&&w(kMode,5)&&w(kRtpIn,48);
+}
+void Haptics::stop(){if(ready_){w(kRtpIn,0);w(kGo,0);w(kMode,kStandby);}}
 bool Haptics::busy() {
     uint8_t go = 0;
     if (!ready_ || !r(kGo, go)) return false;

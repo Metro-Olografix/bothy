@@ -26,8 +26,10 @@ public:
     // New LVGL frame (1 byte per pixel, 1 = ink) in which only `redrawn` can have changed. Diffs that area against
     // the previous frame and feeds the policy.
     void setFrame(const std::vector<uint8_t>& ink, const bothy::epd::Rect& redrawn, uint32_t now);
+    void arcade(bool on){policy_.arcade(on);}
     void requestFull(uint32_t now) { policy_.requestFull(now); }
     void typing(uint32_t now) { policy_.typing(now); }
+    void interaction(uint32_t now) { policy_.interaction(now); }
     void tick(uint32_t now);
 
     bool busy() const { return active_.kind != bothy::epd::RefreshKind::None; }

@@ -5,7 +5,7 @@
 # ESP-IDF first runs this file in script mode to collect requirements; cache variables such as
 # BOTHY_TARGET are not visible there, so that pass only declares the requirements.
 if(CMAKE_BUILD_EARLY_EXPANSION)
-  idf_component_register(PRIV_REQUIRES framework-arduinoespressif32)
+  idf_component_register(PRIV_REQUIRES framework-arduinoespressif32 esp_psram nvs_flash esp_wifi esp_netif mbedtls bt esp_http_client chmorgan__esp-libhelix-mp3)
   return()
 endif()
 
@@ -16,7 +16,7 @@ endif()
 set(src ${CMAKE_CURRENT_LIST_DIR})
 if(BOTHY_TARGET STREQUAL "tdeckmax")
   file(GLOB_RECURSE bothy_sources
-       ${src}/boards/tdeckmax/*.cpp
+       ${src}/boards/tdeckmax/*.cpp ${src}/boards/tdeckmax/hal/bosch/*.c
        ${src}/core/*.cpp ${src}/core/*.c)
   # Bothy UI and e-paper policy, shared with the simulator: same (non-recursive) globs as sim/CMakeLists.txt.
   file(GLOB bothy_ui_sources
@@ -42,7 +42,7 @@ endif()
 
 idf_component_register(SRCS ${bothy_sources}
                        INCLUDE_DIRS ${bothy_includes} "${CMAKE_CURRENT_LIST_DIR}/../protocol/include"
-                       PRIV_REQUIRES framework-arduinoespressif32)
+                       PRIV_REQUIRES framework-arduinoespressif32 esp_psram nvs_flash esp_wifi esp_netif mbedtls bt esp_http_client chmorgan__esp-libhelix-mp3)
 
 # Rust protocol core built by protocol/build-xtensa-bothy.sh without rsLXST (roadmap A3, D3).
 # Never link ratspeak's own prebuilt archives: they contain LXST code.
@@ -56,4 +56,24 @@ if(BOTHY_TARGET STREQUAL "tdeckmax")
   bothy_codec2_library(bothy_codec2)
   target_compile_definitions(bothy_codec2 PRIVATE BOTHY_CODEC2_VOICE_PROFILE)
   target_link_libraries(${COMPONENT_LIB} PRIVATE bothy_codec2)
+endif()
+
+# V4.6: optimize UI/application code for size without disabling features, checks or debugging symbols.
+if(BOTHY_TARGET STREQUAL "tdeckmax" AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND CMAKE_CXX_COMPILER_VERSION VERSION_GREATER_EQUAL 12)
+  target_compile_options(${COMPONENT_LIB} PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:-Oz>")
+endif()
+
+
+# Generated immutable map arrays can share identical storage. Their addresses
+# are never used as identity; the per-face mutable glyph caches stay distinct.
+if(BOTHY_TARGET STREQUAL "tdeckmax" AND CMAKE_C_COMPILER_ID STREQUAL "GNU")
+  set_source_files_properties("${src}/ui/assets/font_ink.c" PROPERTIES COMPILE_OPTIONS "-fmerge-all-constants")
+endif()
+
+# Pinned SSH-2 dependency; fail the build rather than expose a broken app.
+if(BOTHY_TARGET STREQUAL "tdeckmax")
+  if(NOT BOTHY_SSH2_PROBE_DIR)
+    set(BOTHY_SSH2_PROBE_DIR "${CMAKE_CURRENT_LIST_DIR}/../third_party/libssh2-1.11.1")
+  endif()
+  include("${src}/ssh/libssh2.cmake")
 endif()

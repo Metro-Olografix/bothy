@@ -23,7 +23,7 @@ namespace bothy::fw::pm {
 namespace {
 
 constexpr int kCount = int(Hold::Count);
-const char* const kNames[kCount] = {"boot", "usb", "modem", "gnss", "panel", "light", "audio", "wifi"};
+const char* const kNames[kCount] = {"boot", "usb", "modem", "gnss", "panel", "light", "audio", "wifi", "game", "ble", "alert", "utility", "ssh"};
 
 // The floor is 80 MHz. With both cores idle the chip draws 22.0 mA there against 32.9 mA at 240 MHz and 13.2 mA
 // at 40 MHz, the XTAL (ESP32-S3 datasheet v2.2, table 5-9), but with a 40 MHz floor the chip never slept on this
@@ -97,7 +97,7 @@ void begin() {
     // pull-ups instead: the outputs a peripheral must not see floating, the I2C bus and the wake pins.
     static const uint8_t kKept[] = {
         LORA_CS, LORA_RST, EPD_CS, EPD_DC, EPD_RST, SD_CS, SPI_SCK, SPI_MOSI, MODEM_DTR, EPD_FRONTLIGHT_PWM,
-        KB_BACKLIGHT_PWM, I2C_SDA, I2C_SCL, LORA_IRQ, KB_INT, TOUCH_INT, BOOT_BUTTON, MODEM_RI,
+        KB_BACKLIGHT_PWM, I2C_SDA, I2C_SCL, LORA_IRQ, KB_INT, TOUCH_INT, BOOT_BUTTON, MODEM_RI, IMU_INT,
     };
     for (const uint8_t pin : kKept) gpio_sleep_sel_dis(gpio_num_t(pin));
     esp_sleep_enable_gpio_wakeup();

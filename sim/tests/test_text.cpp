@@ -44,9 +44,9 @@ static void sanitizeLimitsLength() {
 }
 
 static void foldKeepsTextReadable() {
-    CHECK(foldForFont("citt\xc3\xa0 perch\xc3\xa9") == "citta perche");
-    CHECK(foldForFont("\xe2\x80\x9cquote\xe2\x80\x9d \xe2\x80\x94 wait\xe2\x80\xa6") == "\"quote\" - wait...");
-    CHECK(foldForFont("5\xe2\x82\xac") == "5EUR");
+    CHECK(foldForFont("citt\xc3\xa0 perch\xc3\xa9") == "citt\xc3\xa0 perch\xc3\xa9");
+    CHECK(foldForFont("\xe2\x80\x9cquote\xe2\x80\x9d \xe2\x80\x94 wait\xe2\x80\xa6") == "\xe2\x80\x9cquote\xe2\x80\x9d \xe2\x80\x94 wait\xe2\x80\xa6");
+    CHECK(foldForFont("5\xe2\x82\xac") == "5\xe2\x82\xac");
     CHECK(foldForFont("\xf0\x9f\x98\x80!") == "?!");  // emoji: no glyph
     CHECK(foldForFont("\xef\x80\x8c") == "\xef\x80\x8c");  // LVGL symbol (U+F00C) passes through
 }

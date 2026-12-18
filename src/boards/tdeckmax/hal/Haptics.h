@@ -23,6 +23,8 @@ public:
     };
     bool begin(Xl9555& io);
     bool play(uint8_t effect);  // starts the effect and returns at once
+    bool pulse(bool on);
+    void stop();
     bool busy();                // GO still set: the effect is running
     uint8_t deviceId() const { return id_; }  // STATUS[7:5]: 3 = DRV2605, 7 = DRV2605L
     bool ready() const { return ready_; }

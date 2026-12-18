@@ -1,19 +1,21 @@
 #pragma once
-
 #include <Arduino.h>
 #include "hal/ClockConfidence.h"
-#include <esp_sntp.h>
-
+#include <esp_netif_sntp.h>
+#include <atomic>
 namespace handheld {
-
-inline void configureNetworkTime(const char* timezone) {
+// UI owner controls lifetime; callback runs on lwIP task. Keep server storage
+// alive throughout a session (lwIP may retain the supplied string).
+inline std::atomic<bool> ntpSynced{false};
+inline bool configureNetworkTime(const char* server) {
+    ntpSynced.store(false);
+    esp_sntp_config_t config=ESP_NETIF_SNTP_DEFAULT_CONFIG(server);
+    config.wait_for_sync=false;
+    config.sync_cb=[](struct timeval* value){
+        if(value){ ClockConfidence::markSynchronized(value->tv_sec);ntpSynced.store(true); }
+    };
     ClockConfidence::networkSyncStarted();
-    sntp_set_time_sync_notification_cb([](struct timeval* value) {
-        // The lwIP callback follows a successful clock update; it never calls
-        // protocol, storage, or UI owners from the network task.
-        if (value) ClockConfidence::markSynchronized(value->tv_sec);
-    });
-    configTzTime(timezone, "pool.ntp.org", "time.nist.gov");
+    return esp_netif_sntp_init(&config)==ESP_OK;
 }
-
-} // namespace handheld
+inline void stopNetworkTime() { esp_netif_sntp_deinit();ntpSynced.store(false); }
+}

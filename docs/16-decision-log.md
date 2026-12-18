@@ -82,3 +82,58 @@ These rows supersede parts of D5, D6, D9 and D11 above; the old rows are kept as
   owner decides.
 - 2026-12-08: the owner, away from the PC, asked for unsigned commits (`git -c commit.gpgsign=false`) from `d6ad563`
   on. Re-signed the same evening with the owner at the PC (rebase, content unchanged).
+
+## Internal maintenance proposal (pending upstream acceptance)
+
+| Proposal | Topic | Owner request | Implementation |
+|---|---|---|---|
+| V3.2 | Keyboard and monochrome UI | Correct Shift+Mic zero and improve type and interface legibility (hardware feedback, 2026-12-17). | Shared matrix decoder, native bitmap strikes, launcher icon grid, status/header/row styles, date touch keypad; see `23-v3.2-keyboard-and-ink-ui.md`. |
+| V3.3 | Docked virtual keyboard and lock lighting | Owner requests a full on-screen keyboard and extinguished lights on the locked face; upper side button requested, but electrically inaccessible. | Seven pages, minimizable 156/24px dock, temporary lighting override; hardware mapping remains unchanged. See `24-v3.3-docked-keyboard-and-lock-lights.md`. |
+| V3.4 | Physical lock / PIN button | Owner requests a programmable side button for lock and wake to PIN, with saved lighting restored. | BOOT GPIO0, stable 30 ms press/release, no repeat; see `25-v3.4-side-button-lock.md`. |
+| V3.5 | Native ink design and lock wallpaper | Owner requests minimal retro-futuristic UX, typography, icons and local SD artwork after confirming V3.4 button and lighting. | Bitmap strikes, original icons, redesigned face/launcher/settings index and shared controls, strictly bounded 1-bit BMP import. See `26-v3.5-ink-ui.md`. |
+| V3.6 | Restore upstream art and improve monochrome typography | Owner rejects V3.5 wallpaper and tiny font appearance. | Exact upstream house, Open Sans native monochrome strikes, matched pixel metrics and DBS SD-wallpaper conversion. See `27-v3.6-ink-ui.md`. |
+| V3.7 | Field terminal | Owner requests four selectable fonts including ProgCleanCo, two detailed cyberpunk wallpapers, input responsiveness and a distinctive visual identity. | Native font packs, DBS-processed artwork and gallery, inverse rails, functional app tiles, edge queue and urgent partial refresh. See `28-v3.7-field-terminal.md`. |
+| V3.8 | Paper interface | Owner rejects permanent inversions, heavy bars, unsatisfactory icons/menu hierarchy and noisy wallpaper, requests font sizes and larger bold ProgCleanCo. | White-at-rest launcher, flat settings index and local search, twelve font/size profiles, outline icon set and two isolated technical ink illustrations. See `29-v3.8-paper-interface.md`. |
+| V3.9 | Keys, emergency, time and communications | Owner requests automatic configurable NTP, per-network DHCP/static, five-press emergency controls, optional haptic feedback, clean ProgCleanCo, lock/PIN toggle, six communication apps and consolidated Keys settings. | See `30-v3.9-keys-network-emergency.md`; no RF or irreversible hardware changes. |
+| V4.0 | Motion, sleep and arcade | Owner requests eight launcher apps, original arcade games, separate Lock/Sleep, step counter, motion wake, fall SOS with cancel and stored GPS, lower power when still. | See `31-v4.0-motion-games-sleep.md`; experimental SOS opt-in; no RF or irreversible hardware changes. |
+| V4.2 | Ink, motion, BLE and games | Owner reports failed wake/cutoff and requests a reorganized 1-bit interface, native bold, shortcut choice, arcade controls/audio, nearby messaging and time sources. | See `33-v4.2-ink-motion-ble.md`. BLE-only silicon; production approval requires hardware verification. |
+
+| V4.3 | Notifications, arcade scores, quick radio controls and BLE stability | Owner requests persistent top-ten records with initials, customizable alert audio/vibration, locked call screen, mute, new pixel-art icons, status-bar shortcuts and correction of the BT Chat reset. | See `34-v4.3-alerts-arcade-quick-controls.md`; no RF or irreversible hardware changes. Hardware validation pending. |
+
+## D44 — Native icons, SIM services and resilient local audio/power (2026-12-18)
+User-initiated SIM PIN/PUK, attempts/provider and bounded USSD only, no automatic
+PIN or IMS changes. Preserve SIMCom baseband and hardware restrictions. Prefer
+NimBLE host PSRAM allocation with actionable startup error and explicit recovery.
+Synthesized cues and independently-controlled game tracks use a single audio
+worker and corrected stereo I2S framing/drain. Power-only gesture can complete
+with missing midpoint using raw touch; emergency call controls unchanged.
+Requires physical acceptance in docs/35 before any production designation.
+
+| V4.6 (2026-12-18) | Owner requests lossless footprint reduction, guarded game exit, immediate Trail steering, spaced status, authenticated ESP-NOW room, inherited/per-app names and locally approved USB provisioning. | Internal proposal; preserve partition map and RF defaults; see docs/37–39. Hardware validation pending. |
+
+## V4.7 — Recordings, BLE startup, stream and physical keyboard (2026-12-18)
+Owner requests explicit recording prerequisites, correction of recurring BLE
+reset, Wi-Fi/LTE streaming, correct Shift/SYM, and flash-first favorites with
+SD fallback. See docs/40-v4.7-recording-ble-stream-keyboard.md. No changes to
+RF defaults, modem NV, partition map, eFuses or public binary policy.
+
+## V4.8 — Quick Controls volume and flash headroom (2026-12-18)
+Owner requests live local audio volume in Quick Controls and feature-preserving
+footprint reduction to make room for an SSH library. Keep partition layout,
+RF/modem/security settings and all native font/icon pixels unchanged. Qualify
+libssh2 against the existing Mbed TLS, separately from the normal release;
+do not activate an untested network client. See docs/41-v4.8-volume-footprint.md.
+
+## V4.9 — BLE startup, linked Calendar tasks, stream metadata and mobile data (2026-12-18)
+Owner requests durable correction of repeated BT Chat reset, optional Calendar
+event linkage to Tasks, visible ICY metadata and streaming-session traffic,
+lifetime/month/resettable LTE traffic and exact native supplied pixel icons.
+Keep partition map, RF values, modem NV, eFuses, UI features and source-only
+public distribution unchanged. Physical BLE and SIM acceptance remain open.
+See docs/42-v4.9-ble-calendar-traffic-icons.md.
+
+## V4.10 — Full-screen controls, reclassified launcher, system alarms and SSH (2026-12-18)
+Owner requests native +/- volume and frontlight, keyboard toggle, physical
+pixel inversion, Utilities/Media/Tools grouping, persistent high-priority
+alarm with SD fallback/snooze, and an actual SSH-2 client. Implemented in
+the internal V4.10 proposal; see docs/43. Physical acceptance remains pending.

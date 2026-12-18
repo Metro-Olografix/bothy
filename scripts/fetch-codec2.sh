@@ -17,13 +17,22 @@ mkdir -p third_party
 # Pinned: upstream main on 2026-03-17 ("Merge pull request #74 from rafael2k/main"), after release 1.2.0.
 commit=310777b1c6f1af0bc7c72f5b32f80f6fd9136962
 dir=third_party/codec2
-[ -d "$dir/.git" ] || git clone -q https://github.com/drowe67/codec2.git "$dir"
-git -C "$dir" fetch -q origin "$commit" 2>/dev/null || true
-git -C "$dir" checkout -q "$commit"
-test "$(git -C "$dir" rev-parse HEAD)" = "$commit" || { echo "!! codec2 is not at $commit" >&2; exit 1; }
-git -C "$dir" diff --quiet HEAD && test -z "$(git -C "$dir" status --porcelain)" \
-    || { echo "!! $dir has local changes" >&2; exit 1; }
-echo "== codec2 $commit"
+if [[ "${1:-}" == "--local-source" ]]; then
+    # Used only with an owner-supplied extracted archive. Generated codebooks
+    # are still checked against pinned hashes below. No network access.
+    test -f "$dir/src/generate_codebook.c" || { echo "Missing local Codec2 archive" >&2; exit 1; }
+    echo "== codec2 local archive (expected $commit)"
+elif [[ $# == 0 ]]; then
+    [ -d "$dir/.git" ] || git clone -q https://github.com/drowe67/codec2.git "$dir"
+    git -C "$dir" fetch -q origin "$commit" 2>/dev/null || true
+    git -C "$dir" checkout -q "$commit"
+    test "$(git -C "$dir" rev-parse HEAD)" = "$commit" || { echo "!! codec2 is not at $commit" >&2; exit 1; }
+    git -C "$dir" diff --quiet HEAD && test -z "$(git -C "$dir" status --porcelain)" \
+        || { echo "!! $dir has local changes" >&2; exit 1; }
+    echo "== codec2 $commit"
+else
+    echo "Usage: $0 [--local-source]" >&2; exit 2
+fi
 
 # Codebook generation, same tool, names and inputs as upstream src/CMakeLists.txt (lines 7-64, 91-149).
 gen=third_party/codec2-generated

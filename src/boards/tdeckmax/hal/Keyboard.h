@@ -13,6 +13,8 @@
 #pragma once
 
 #include <cstdint>
+#include <atomic>
+#include "hal/KeyboardMap.h"
 
 namespace bothy::hal {
 
@@ -21,6 +23,8 @@ public:
     bool begin();  // Wire must be running and the XL9555 must have released KEY_RST; starts the "kbd" task
     // Next key press as a shell/LVGL key code, or 0 when nothing is pending. Call often (from the UI loop).
     uint32_t poll();
+    bool held(char c) const {return c>='a'&&c<='z'&&(held_.load(std::memory_order_relaxed)&(1u<<(c-'a')));}
+    uint32_t pressSequence()const{return presses_.load();}
     bool present() const { return present_; }
     // Called from the reader task after it queued keys (the UI loop sleeps between passes, docs/03 plan step 3).
     void onKeys(void (*wake)()) { wake_ = wake; }
@@ -32,8 +36,8 @@ private:
     bool bus_ok_ = true;     // the last readChip() could talk to the chip
     void (*wake_)() = nullptr;
     void* queue_ = nullptr;  // QueueHandle_t; null = no task, poll() reads the chip itself
-    bool up_held_ = false;
-    bool caps_ = false;
+    keymap::Decoder decoder_;
+    std::atomic<uint32_t> held_{0},presses_{0};
 };
 
 }  // namespace bothy::hal

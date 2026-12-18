@@ -1,3 +1,4 @@
+#include "../I18n.h"
 // Messages: one list for LXMF peers and SMS threads; LXMF threads also carry voice notes (D21).
 #include <algorithm>
 #include <cstdio>
@@ -21,11 +22,11 @@ constexpr lv_coord_t kBubbleTextW = 172;
 
 const char* deliveryText(Delivery d) {
     switch (d) {
-        case Delivery::Queued: return "queued";
-        case Delivery::Sending: return "sending";
+        case Delivery::Queued: return TR("queued");
+        case Delivery::Sending: return TR("sending");
         case Delivery::Sent: return LV_SYMBOL_OK;
         case Delivery::Delivered: return LV_SYMBOL_OK LV_SYMBOL_OK;
-        case Delivery::Failed: return LV_SYMBOL_WARNING " failed";
+        case Delivery::Failed: return TR(LV_SYMBOL_WARNING " failed");
         case Delivery::Received: return "";
     }
     return "";
@@ -50,7 +51,7 @@ std::string linkLine(const Conversation& c, const Model& m) {
             // The interfaces that can carry it now (D24): LoRa and/or the LTE hub (on demand counts as available).
             const Settings& set = m.settings;
             std::string via;
-            if (m.status.lora_ok) via = m.loraTransmits() ? "LoRa" : "LoRa RX only";
+            if (m.status.lora_ok) via = m.loraTransmits() ? "LoRa" : TR("LoRa RX only");
             if (!set.hub_host.empty()) {
                 const char* ipLink = m.status.uplink == Uplink::Wifi ? "Wi-Fi"
                                      : m.status.uplink == Uplink::Lte ? "LTE"
@@ -60,21 +61,23 @@ std::string linkLine(const Conversation& c, const Model& m) {
                                          : nullptr;
                 if (ipLink) via += std::string(via.empty() ? "" : " + ") + ipLink;
             }
-            return "LXMF " + text::shortHash(c.address) + " · " + (via.empty() ? "no link: sends wait" : via);
+            return "LXMF " + text::shortHash(c.address) + " · " + (via.empty() ? TR("no link: sends wait") : via);
         }
         case Kind::Sms:
-            return "SMS " + c.address + (m.status.modem == ModemState::Idle ? "" : " · modem " + modemText(m.status));
+            return "SMS " + c.address + (m.status.modem == ModemState::Idle ? "" : TR(" · modem ") + modemText(m.status));
     }
     return "";
 }
 
 class Messages final : public PagedApp {
 public:
-    const char* id() const override { return "messages"; }
-    const char* name() const override { return "Messages"; }
+    explicit Messages(Kind k):kind_(k){}
+    const char* id() const override { return kind_==Kind::Sms?"sms":"lxmf"; }
+    const char* name() const override { return kind_==Kind::Sms?"SMS":"LXMF"; }
     const char* icon() const override { return LV_SYMBOL_ENVELOPE; }
-    char shortcut() const override { return 'm'; }
-    uint32_t badge() const override { return shell::model().unreadTotal(); }
+    char shortcut() const override { return kind_==Kind::Sms?'x':'m'; }
+    bool available() const override {return kind_==Kind::Lxmf || shell::model().features.cellular;}
+    uint32_t badge() const override {uint32_t count=0;for(const auto& c:shell::model().conversations)if(c.kind==kind_)count+=c.unread;return count;}
 
     void openItem(uint32_t conv) override {
         reset(kList);
@@ -124,12 +127,12 @@ public:
         lv_obj_clear_flag(box, LV_OBJ_FLAG_SCROLLABLE);
         // No running counter: on e-paper it would refresh the panel every second.
         if (mm.phase == MemoState::Phase::Recording)
-            w::label(box, LV_SYMBOL_AUDIO " Recording voice note (max " + memoLength(kMemoMaxMs) + ")", theme::kFontBody, true);
+            w::label(box, TR(LV_SYMBOL_AUDIO " Recording voice note (max ") + memoLength(kMemoMaxMs) + ")", theme::kFontBody, true);
         else
-            w::label(box, LV_SYMBOL_AUDIO " Voice note " + memoLength(mm.length_ms) + " ready", theme::kFontBody, true);
+            w::label(box, TR(LV_SYMBOL_AUDIO " Voice note ") + memoLength(mm.length_ms) + TR(" ready"), theme::kFontBody, true);
         lv_obj_t* r = w::buttonRow(box);
-        w::button(r, LV_SYMBOL_CLOSE " Discard", [] { shell::backend().stopMemo(false); });
-        lv_obj_t* s = w::button(r, LV_SYMBOL_RIGHT " Send", [] { shell::backend().stopMemo(true); }, true);
+        w::button(r, TR(LV_SYMBOL_CLOSE " Discard"), [] { shell::backend().stopMemo(false); });
+        lv_obj_t* s = w::button(r, TR(LV_SYMBOL_RIGHT " Send"), [] { shell::backend().stopMemo(true); }, true);
         lv_group_focus_obj(s);
     }
 
@@ -137,7 +140,7 @@ public:
         if (top().kind == kThread && k == shell::kKeyMic) {
             const Conversation* c = shell::model().conversation(top().arg);
             if (c && c->kind == Kind::Lxmf) toggleMemo();
-            else shell::toast(LV_SYMBOL_AUDIO " Voice notes", "Only in mesh (LXMF) conversations");
+            else shell::toast(TR(LV_SYMBOL_AUDIO " Voice notes"), TR("Only in mesh (LXMF) conversations"));
             return true;
         }
         if (top().kind == kAddContact && contact_name_ && k == LV_KEY_ENTER) {
@@ -188,14 +191,20 @@ protected:
     }
 
 private:
+    Kind kind_;
     // ------------------------------------------------------------ list
     void buildList(lv_obj_t* pg) {
-        w::header(pg, "Messages", "+ New", [this] { push(kNew); });
+        w::header(pg, name(), TR("+ New"), [this] { push(kNew); });
         body_ = w::scrollBody(pg);
         Model& m = shell::model();
+        if(kind_==Kind::Lxmf){
+            auto* row=w::buttonRow(body_);
+            w::button(row,TR("Announce"),[]{shell::backend().announce();shell::toast(TR("Announce requested"),TR("Uses enabled Reticulum interfaces."));});
+            w::button(row,TR("Node"),[]{shell::openApp("mesh");});
+        }
         std::vector<const Conversation*> convs;
         for (const auto& c : m.conversations)
-            if (c.kind != Kind::Sms || m.features.cellular) convs.push_back(&c);  // D24: SMS hidden while off
+            if (c.kind == kind_) convs.push_back(&c);  // D24: SMS hidden while off
         std::stable_sort(convs.begin(), convs.end(),
                          [](const Conversation* a, const Conversation* b) { return lastTime(*a) > lastTime(*b); });
         const int64_t now = shell::now();
@@ -203,7 +212,7 @@ private:
             std::string preview;
             if (!c->messages.empty()) {
                 const Message& last = c->messages.back();
-                preview = (last.outgoing ? "You: " : "") + last.text;
+                preview = (last.outgoing ? TR("You: ") : "") + last.text;
                 for (auto& ch : preview)
                     if (ch == '\n') ch = ' ';
             }
@@ -214,11 +223,11 @@ private:
             lv_obj_t* t = w::tag(top_line, kindTag(*c));
             lv_obj_move_to_index(t, 0);
             if (c->unread) {
-                lv_obj_t* u = w::tag(top_line, (std::to_string(c->unread) + " new").c_str());
+                lv_obj_t* u = w::tag(top_line, (std::to_string(c->unread) + TR(" new")).c_str());
                 lv_obj_move_to_index(u, lv_obj_get_child_cnt(top_line) - 2);
             }
         }
-        if (convs.empty()) w::label(body_, "No conversations yet. Tap + New.", theme::kFontSmall);
+        if (convs.empty()) w::label(body_, TR("No conversations yet. Tap + New."), theme::kFontSmall);
     }
 
     // ------------------------------------------------------------ thread
@@ -226,8 +235,8 @@ private:
         Model& m = shell::model();
         Conversation* c = m.conversation(conv_id);
         if (!c) {
-            w::header(pg, "Messages");
-            w::label(pg, "Conversation not found.");
+            w::header(pg, name());
+            w::label(pg, TR("Conversation not found."));
             return;
         }
         // Tells the backend which thread is on screen (idempotent for an existing conversation): the firmware loads
@@ -266,7 +275,7 @@ private:
         lv_obj_set_flex_align(bar, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_END);
         lv_obj_clear_flag(bar, LV_OBJ_FLAG_SCROLLABLE);
 
-        compose_ = w::textarea(bar, c->kind == Kind::Sms ? "SMS" : "Message", false);
+        compose_ = w::textarea(bar, c->kind == Kind::Sms ? "SMS" : TR("Message"), false);
         lv_obj_set_flex_grow(compose_, 1);
         lv_obj_set_width(compose_, 10);  // flex grow decides
         lv_obj_set_height(compose_, LV_SIZE_CONTENT);
@@ -294,7 +303,7 @@ private:
         const size_t first = c->messages.size() > 30 ? c->messages.size() - 30 : 0;
         lv_obj_t* last = nullptr;
         for (size_t i = first; i < c->messages.size(); ++i) last = bubble(thread_, c->messages[i], now);
-        if (c->messages.empty()) w::label(thread_, "No messages yet.", theme::kFontSmall);
+        if (c->messages.empty()) w::label(thread_, TR("No messages yet."), theme::kFontSmall);
         if (last) {
             lv_obj_update_layout(thread_);
             lv_obj_scroll_to_view(last, LV_ANIM_OFF);
@@ -329,9 +338,9 @@ private:
         if (msg.audio_ms) {
             const MemoState& mm = shell::model().memo;
             const bool playing = mm.phase == MemoState::Phase::Playing && mm.msg == msg.id;
-            std::string head = std::string(playing ? LV_SYMBOL_STOP " Playing " : LV_SYMBOL_PLAY " Voice note ") +
+            std::string head = std::string(playing ? TR(LV_SYMBOL_STOP " Playing ") : TR(LV_SYMBOL_PLAY " Voice note ")) +
                                memoLength(msg.audio_ms);
-            if (!msg.outgoing && !msg.audio_played) head += " - new";
+            if (!msg.outgoing && !msg.audio_played) head += TR(" - new");
             body = body.empty() ? head : head + "\n" + body;
             lv_obj_add_flag(b, LV_OBJ_FLAG_CLICKABLE);
             const uint32_t conv = thread_conv_, id = msg.id;
@@ -365,7 +374,7 @@ private:
         if (!counter_ || !compose_) return;
         const auto len = text::smsLength(lv_textarea_get_text(compose_));
         if (len.segments <= 1) lv_label_set_text_fmt(counter_, "%d/%d%s", len.units, len.per_segment, len.gsm7 ? "" : " UCS-2");
-        else lv_label_set_text_fmt(counter_, "%d SMS - %d left%s", len.segments, len.left, len.gsm7 ? "" : " - UCS-2");
+        else lv_label_set_text_fmt(counter_, TR("%d SMS - %d left%s"), len.segments, len.left, len.gsm7 ? "" : " - UCS-2");
     }
 
     void send() {
@@ -376,17 +385,25 @@ private:
         const uint32_t conv = top().arg;
         Conversation* c = shell::model().conversation(conv);
         if (!c) return;
+        if (c->kind == Kind::Sms && (!shell::model().settings.modemOn() ||
+                                    shell::model().status.modem != ModemState::Idle)) {
+            shell::toast(TR("SMS not sent"), TR("Enable the mobile modem and wait for registration."));
+            return; // keep the draft
+        }
         auto doSend = [this, conv, txt] {
             shell::backend().sendMessage(conv, txt);
             drafts_.erase(conv);
             if (compose_) lv_textarea_set_text(compose_, "");
             updateCounter();
+            refreshThread();
         };
+        // The modem core limits a single send to eight segments.
+        if (c->kind == Kind::Sms && text::smsLength(txt).segments > 8) { shell::toast(TR("SMS too long"), TR("Maximum eight segments per send.")); return; }
         // Several SMS segments cost money: ask before sending three or more.
         const auto len = text::smsLength(txt);
         if (c->kind == Kind::Sms && len.segments >= 3) {
-            w::confirm("Send " + std::to_string(len.segments) + " SMS?",
-                       "This message is long and goes out as " + std::to_string(len.segments) + " SMS.", "Send",
+            w::confirm(TR("Send ") + std::to_string(len.segments) + " SMS?",
+                       TR("This message is long and goes out as ") + std::to_string(len.segments) + " SMS.", TR("Send"),
                        doSend);
             return;
         }
@@ -395,15 +412,15 @@ private:
 
     // ------------------------------------------------------------ new conversation
     void buildNew(lv_obj_t* pg) {
-        w::header(pg, "New message");
+        w::header(pg, TR("New message"));
         body_ = w::scrollBody(pg);
         Model& m = shell::model();
-        if (m.features.cellular) buildNewSms();
+        if (kind_==Kind::Sms && m.features.cellular) buildNewSms();
         buildNewContacts(m);
     }
 
     void buildNewSms() {
-        w::section(body_, "SMS to a number");
+        w::section(body_, TR("SMS to a number"));
         lv_obj_t* r = lv_obj_create(body_);
         lv_obj_remove_style_all(r);
         lv_obj_set_size(r, LV_PCT(100), LV_SIZE_CONTENT);
@@ -424,36 +441,26 @@ private:
     }
 
     void buildNewContacts(Model& m) {
-        const bool sms = m.features.cellular;
-        w::section(body_, "Contacts");
-        for (const auto& ct : m.contacts) {
-            const Contact c = ct;
-            if (c.lxmf.empty() && !sms) continue;
-            std::string sub;
-            if (!c.lxmf.empty()) sub += "LXMF";
-            if (!c.phone.empty() && sms) sub += std::string(sub.empty() ? "" : " · ") + "SMS " + c.phone;
-            w::row(body_, c.name, sub, "", [c, sms] {
-                if (!c.lxmf.empty() && !c.phone.empty() && sms) {
-                    w::choose(c.name, {{"LXMF over the mesh", [c] { shell::compose(Kind::Lxmf, c.lxmf, c.name); }},
-                                       {"SMS " + c.phone, [c] { shell::compose(Kind::Sms, c.phone, c.name); }}});
-                } else if (!c.lxmf.empty()) {
-                    shell::compose(Kind::Lxmf, c.lxmf, c.name);
-                } else {
-                    shell::compose(Kind::Sms, c.phone, c.name);
-                }
+        const bool sms=kind_==Kind::Sms;
+        w::section(body_,TR("Contacts"));
+        for(const auto& c:m.contacts){
+            if(sms?c.phone.empty():c.lxmf.empty())continue;
+            w::row(body_,c.name,sms?c.phone:text::shortHash(c.lxmf),"",[c,sms]{
+                shell::compose(sms?Kind::Sms:Kind::Lxmf,sms?c.phone:c.lxmf,c.name);
             });
         }
-        w::section(body_, "Heard on the mesh");
+        if(sms)return;
+        w::section(body_, TR("Heard on the mesh"));
         int n = 0;
         for (const auto& a : m.mesh.announces) {
             if (a.propagation_node) continue;
             const Announce an = a;
             w::row(body_, an.name.empty() ? text::shortHash(an.hash) : an.name,
-                   text::shortHash(an.hash) + " · " + std::to_string(an.hops) + " hops", "",
+                   text::shortHash(an.hash) + " · " + std::to_string(an.hops) + TR(" hops"), "",
                    [an] { shell::compose(Kind::Lxmf, an.hash, an.name.empty() ? text::shortHash(an.hash) : an.name); });
             ++n;
         }
-        if (!n) w::label(body_, "No announces heard yet.", theme::kFontSmall);
+        if (!n) w::label(body_, TR("No announces heard yet."), theme::kFontSmall);
     }
 
     // ------------------------------------------------------------ conversation info
@@ -466,26 +473,26 @@ private:
         // Contact: open it, or add this sender.
         if (const Contact* ct = contactFor(*c)) {
             const uint32_t id = ct->id;
-            w::row(body_, ct->name, "In your contacts", LV_SYMBOL_RIGHT, [id] { shell::openContact(id); });
+            w::row(body_, ct->name, TR("In your contacts"), LV_SYMBOL_RIGHT, [id] { shell::openContact(id); });
         } else {
-            w::button(w::buttonRow(body_), LV_SYMBOL_PLUS " Add to contacts", [this, conv_id] { push(kAddContact, conv_id); },
+            w::button(w::buttonRow(body_), TR(LV_SYMBOL_PLUS " Add to contacts"), [this, conv_id] { push(kAddContact, conv_id); },
                       true);
         }
         switch (c->kind) {
             case Kind::Lxmf:
-                w::section(body_, "LXMF destination");
+                w::section(body_, TR("LXMF destination"));
                 w::label(body_, c->address, theme::kFontSmall);
                 w::label(body_,
-                         "End-to-end encrypted by Reticulum. Sent over LoRa; a propagation node keeps messages "
-                         "while the other side is away.",
+                         TR("End-to-end encrypted by Reticulum. Sent over LoRa; a propagation node keeps messages "
+                         "while the other side is away."),
                          theme::kFontSmall);
                 break;
             case Kind::Sms:
-                w::section(body_, "Phone number");
+                w::section(body_, TR("Phone number"));
                 w::label(body_, c->address);
-                w::label(body_, "SMS is not encrypted: the operator can read it.", theme::kFontSmall);
+                w::label(body_, TR("SMS is not encrypted: the operator can read it."), theme::kFontSmall);
                 if (m.features.cellular)
-                    w::button(w::buttonRow(body_), LV_SYMBOL_CALL " Call", [n = c->address] { shell::dial(n); });
+                    w::button(w::buttonRow(body_), TR(LV_SYMBOL_CALL " Call"), [n = c->address] { shell::dial(n); });
                 break;
         }
     }
@@ -499,17 +506,17 @@ private:
     // Name the sender and save them as a contact; the conversation takes the name.
     void buildAddContact(lv_obj_t* pg, uint32_t conv_id) {
         const Conversation* c = shell::model().conversation(conv_id);
-        w::header(pg, "Add to contacts", "Save", [this] { saveContact(); });
+        w::header(pg, TR("Add to contacts"), TR("Save"), [this] { saveContact(); });
         body_ = w::scrollBody(pg);
         if (!c) return;
         lv_obj_set_style_pad_hor(body_, 4, 0);
-        w::section(body_, "Name");
-        contact_name_ = w::textarea(body_, "Name", true);
+        w::section(body_, TR("Name"));
+        contact_name_ = w::textarea(body_, TR("Name"), true);
         lv_textarea_set_max_length(contact_name_, 40);
         // The announced name is a good start; a bare short hash is not a name.
         if (c->title != text::shortHash(c->address) && c->title != c->address)
             lv_textarea_set_text(contact_name_, c->title.c_str());
-        w::section(body_, c->kind == Kind::Lxmf ? "LXMF address" : "Phone");
+        w::section(body_, c->kind == Kind::Lxmf ? TR("LXMF address") : TR("Phone"));
         w::label(body_, c->address, theme::kFontSmall);
         lv_group_focus_obj(contact_name_);
     }
@@ -522,7 +529,7 @@ private:
         Contact k;
         k.name = lv_textarea_get_text(contact_name_);
         if (k.name.empty()) {
-            shell::toast("Contact not saved", "It needs a name");
+            shell::toast(TR("Contact not saved"), TR("It needs a name"));
             return;
         }
         if (contactFor(*c)) {
@@ -538,7 +545,7 @@ private:
         c->title = k.name;
         shell::backend().saveContact(k);
         contact_name_ = nullptr;
-        shell::toast("Contact added", k.name);
+        shell::toast(TR("Contact added"), k.name);
         onBack();
     }
 
@@ -552,6 +559,6 @@ private:
 
 }  // namespace
 
-App* makeMessages() { return new Messages(); }
+App* makeMessages(model::Kind k) { return new Messages(k); }
 
 }  // namespace bothy::ui::apps

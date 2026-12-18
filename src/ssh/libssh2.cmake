@@ -1,0 +1,22 @@
+if(NOT EXISTS "${BOTHY_SSH2_PROBE_DIR}/src/crypto.c" OR
+   NOT EXISTS "${BOTHY_SSH2_PROBE_DIR}/include/libssh2.h")
+  message(FATAL_ERROR "BOTHY_SSH2_PROBE_DIR needs the verified libssh2 1.11.1 source tree")
+endif()
+file(STRINGS "${BOTHY_SSH2_PROBE_DIR}/include/libssh2.h" sshVersion REGEX "^#define LIBSSH2_VERSION[ \t]+")
+if(NOT sshVersion MATCHES "\"1\\.11\\.1\"")
+  message(FATAL_ERROR "SSH library is pinned to 1.11.1")
+endif()
+set(_ssh_names agent bcrypt_pbkdf channel comp chacha cipher-chachapoly crypt crypto global hostkey keepalive kex knownhost mac misc packet pem poly1305 publickey scp session sftp transport userauth userauth_kbd_packet version)
+set(_ssh_sources)
+foreach(name IN LISTS _ssh_names)
+  list(APPEND _ssh_sources "${BOTHY_SSH2_PROBE_DIR}/src/${name}.c")
+endforeach()
+add_library(bothy_ssh2 STATIC ${_ssh_sources})
+target_include_directories(bothy_ssh2 PRIVATE "${CMAKE_CURRENT_LIST_DIR}" "${BOTHY_SSH2_PROBE_DIR}/src" "${BOTHY_SSH2_PROBE_DIR}/include")
+target_link_libraries(bothy_ssh2 PRIVATE idf::mbedtls idf::lwip)
+target_compile_definitions(bothy_ssh2 PRIVATE HAVE_CONFIG_H=1 LIBSSH2_MBEDTLS=1
+  LIBSSH2_NO_RSA_SHA1 LIBSSH2_NO_AES_CBC LIBSSH2_NO_3DES LIBSSH2_NO_RC4 LIBSSH2_NO_BLOWFISH LIBSSH2_NO_CAST LIBSSH2_NO_HMAC_RIPEMD)
+target_compile_options(bothy_ssh2 PRIVATE -Os -fdata-sections -ffunction-sections)
+target_link_libraries(${COMPONENT_LIB} PRIVATE bothy_ssh2)
+
+target_include_directories(${COMPONENT_LIB} PRIVATE "${BOTHY_SSH2_PROBE_DIR}/include")

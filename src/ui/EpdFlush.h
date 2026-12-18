@@ -11,7 +11,8 @@
 
 #include <cstdint>
 
-#include "EpdRefreshPolicy.h"
+#include "../epd/EpdRefreshPolicy.h"
+#include "DisplayPolarity.h"
 
 namespace bothy::ui {
 
@@ -30,7 +31,7 @@ inline epd::Rect copyRedrawnAreas(const lv_color_t* buf, uint8_t* ink, int w, in
         for (int y = y1; y <= y2; ++y) {
             const lv_color_t* src = buf + size_t(y) * w;
             uint8_t* dst = ink + size_t(y) * w;
-            for (int x = x1; x <= x2; ++x) dst[x] = src[x].full ? 0 : 1;  // depth 1: full == 1 is white (paper)
+            for (int x = x1; x <= x2; ++x) dst[x] = physicalInk(src[x].full,displayInverted);  // depth 1: full == 1 is white (paper)
         }
         all.join(epd::Rect{int16_t(x1), int16_t(y1), int16_t(x2), int16_t(y2)});
     }

@@ -21,7 +21,7 @@ using Fn = std::function<void()>;
 
 constexpr lv_coord_t kScreenW = 240;
 constexpr lv_coord_t kScreenH = 320;
-constexpr lv_coord_t kBarH = 18;  // status bar on lv_layer_top(), present on every screen after boot
+constexpr lv_coord_t kBarH = 22;  // status bar on lv_layer_top(), present on every screen after boot
 
 void init();  // create shared styles; call once after theme::init()
 
@@ -46,18 +46,33 @@ lv_obj_t* label(lv_obj_t* parent, const std::string& text, const lv_font_t* font
 lv_obj_t* section(lv_obj_t* parent, const std::string& text);  // small heading inside a body
 // Tappable list row: title (bold line), optional subtitle (second line, dotted), optional right text.
 lv_obj_t* row(lv_obj_t* parent, const std::string& title, const std::string& sub, const std::string& right, Fn fn);
+// Submenu row with a launcher glyph and wrapping detail. A missing glyph falls back to a plain row.
+lv_obj_t* iconRow(lv_obj_t* parent, unsigned glyph, const std::string& title, const std::string& sub,
+                  const std::string& right, Fn fn);
 // Setting row: "Label            [Value]".
 lv_obj_t* valueRow(lv_obj_t* parent, const std::string& label, const std::string& value, Fn fn);
-// Bordered button; `primary` = inverted (black) button.
+// Bordered button; `primary` = heavier outline.
 lv_obj_t* button(lv_obj_t* parent, const std::string& text, Fn fn, bool primary = false);
 // Inverted tag such as "SMS" or "TG"; created inside `parent` (usually a row).
 lv_obj_t* tag(lv_obj_t* parent, const char* text);
 // Text area with the cursor blink turned off (a blinking cursor would refresh the panel twice a second).
 lv_obj_t* textarea(lv_obj_t* parent, const char* placeholder, bool one_line);
 
+// Shared compact, static monochrome keypad style.
+void keypadStyle(lv_obj_t* pad);
+// Persistent local touch keyboard: dock is 24/156 px and resizes the page viewport.
+void keyboardSync();
+void keyboardClose();
+void keyboardAlternative(lv_obj_t* field, lv_obj_t* numeric_pad);
+void keyboardDedicated(lv_obj_t* field); // field already has a full numeric pad
+
 // ---- modal dialogs on lv_layer_top()
 void confirm(const std::string& title, const std::string& body, const char* ok, Fn on_ok,
              const char* cancel = "Cancel");
+struct QuickTile {std::string icon,label;Fn toggle;bool selected=false;};
+void notice(const std::string& title,const std::string& body);
+void quickPanel(const std::string& title,const std::vector<QuickTile>& tiles,
+                uint8_t volume,Fn down,Fn up,uint8_t light,Fn dim,Fn brighten);
 void choose(const std::string& title, const std::vector<std::pair<std::string, Fn>>& options);
 bool modalOpen();
 void closeModal();

@@ -10,3 +10,11 @@ vendor/** linguist-vendored
 src/ui/lvgl/fonts/*.c linguist-generated
 protocol/prebuilt/** linguist-generated
 tests/host/fuzz/corpus/** binary
+
+# Preserve original vendor BDF comment bytes; only their trailing comment space is exempt.
+src/ui/assets/bitmap-fonts/*.bdf whitespace=-blank-at-eol linguist-vendored
+# Keep generated tables collapsible during review. Hand-authored sources stay visible.
+src/ui/assets/font_ink.c linguist-generated
+src/ui/assets/ink-strikes/*.bdf linguist-generated
+src/ui/i18n/Catalog*.inc linguist-generated
+src/boards/tdeckmax/hal/bosch/bhy2* linguist-vendored

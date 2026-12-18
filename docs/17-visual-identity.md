@@ -36,7 +36,7 @@ add accent colours. Bothy has none, and the device cannot show them.
 ## Type
 
 - **Wordmark**: drawn, not typeset. Use the image files and do not retype "bothyOS" in a font.
-- **On the device**: Montserrat (LVGL's built-in font), ASCII only until a Latin-1 font is generated (`src/ui/Text.h`).
+- **On the device (V3.8 internal proposal)**: white-at-rest outline-icon launcher and status rail, four font families in three native text sizes, original house plus isolated line-art radio dish and cyberdeck. See `29-v3.8-paper-interface.md`.
 - **Around the device** (banner, captions, slides): Noto Sans Bold for headings, Noto Sans Regular for body text.
 - **Code and console output**: any monospace.
 
