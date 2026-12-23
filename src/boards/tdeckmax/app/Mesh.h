@@ -10,6 +10,7 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
 #include <string>
 
 namespace handheld {
@@ -45,8 +46,8 @@ struct NetSettings {
     bool operator!=(const NetSettings& o) const { return !(*this == o); }
 };
 const char* posixTimezone();                  // the POSIX TZ string in use (settings, else Central European time)
-NetSettings netSettings();                    // UI task: as stored
-void setNetSettings(const NetSettings& ns);   // UI task: persist and apply live
+NetSettings netSettings();                    // UI task: in force, or the edit being applied
+void setNetSettings(const NetSettings& ns);   // UI task: apply live; saved once the service task accepted it
 bool hubConfigured();
 // GNSS state for the status bar, updated by the service task: satellites in use (-1 = receiver off or silent)
 // and whether the last GGA reported a fix.
@@ -59,7 +60,7 @@ Gnss gnss();
 bool hubConnected();                          // the TCP interface to the hub is connected (updated by the service task)
 // D29: an IP uplink (Wi-Fi or LTE) is active. A change of uplink calls reconnectHub(): a TCP connection is bound to
 // the link it was opened on, so the hub opens a new one over the new default netif.
-void setUplinkUp(bool up);
+void setUplinkUp(bool up);  // call it on every change, also from one uplink to the other
 void reconnectHub();
 
 // Serial console commands for bring-up without the UI (M1 acceptance by hand). Returns true if `line` was one.
@@ -67,5 +68,38 @@ void reconnectHub();
 //   nodes           discovered nodes    send <hex> <t>  LXMF message to a destination hash
 //   hub             hub and TCP state   (hub <host> <port> is handled in main.cpp, through the settings)
 bool command(const char* line);
+
+#if BOTHY_DEBUG_CONSOLE
+// The service-task side of the `dbg` console (app/DebugConsole). Dev env only (src/CMakeLists.txt).
+namespace debug {
+enum class Op : uint8_t {
+    Path,         // dest -> found, hops, iface; RSSI and SNR of the last LoRa frame
+    RequestPath,  // dest; fresh = drop the known path first
+    Delivery,     // dest + counter of an outgoing message -> found, status (LXMFStatus), if the engine still has it
+    Hub,          // host + port: RAM-only hub without an access code; an empty host goes back to the saved one
+};
+struct Call {
+    Op op = Op::Path;
+    uint8_t dest[16] = {};
+    uint32_t counter = 0;
+    bool fresh = false;
+    std::string host;
+    uint16_t port = 0;
+    bool ok = false, found = false;  // answers
+    uint8_t hops = 0, iface = 0, status = 0;
+    int rssi = 0;
+    float snr = 0;
+};
+using Done = std::function<void(const Call&)>;
+// UI task. Runs `call` in the service task through the service mailbox (Operation::Diagnostics), then `done` in the
+// UI task. One call at a time: false = one is still out, or the mailbox is full.
+bool submit(const Call& call, Done done);
+// The saved hub and its access code stay in NVS and in `current` for the whole override: Mesh neither changes nor
+// stores its network settings while one is on (an edit made meanwhile waits for the end of it).
+enum class Override : uint8_t { Off, Pending, On };
+Override hubOverride();
+bool netUnsaved();  // an edit of the network settings is still only in RAM (it waits for the end of the override)
+}  // namespace debug
+#endif
 
 }  // namespace bothy::fw::mesh

@@ -23,7 +23,39 @@ struct Submission {
 };
 enum class Poll : uint8_t { Invalid, Pending, Ready };
 // Explicit rejection and local cancellation must not become network fallback.
-enum class ResourceOutcome : uint8_t { Delivered, NetworkFailure, Rejected, Cancelled };
+// Unconfirmed: every part was sent and only the proof is missing, so the peer may hold the message.
+enum class ResourceOutcome : uint8_t { Delivered, NetworkFailure, Rejected, Cancelled, Unconfirmed };
+// Outcome of a transfer whose Link or timeout ended it; `sentParts` has one bit per part that went out on the
+// interface (a part still in the driver's queue does not count).
+constexpr ResourceOutcome lostTransfer(uint32_t parts, uint32_t sentParts) {
+    return parts && parts < 32 && sentParts == (1u << parts) - 1 ? ResourceOutcome::Unconfirmed
+                                                                : ResourceOutcome::NetworkFailure;
+}
+// The receipt of a Resource frame also names the transfer (1..3, so stale frames are recognised) and the part
+// (0 = advertisement, otherwise index + 1), in the top 6 bits of the row generation.
+constexpr uint32_t GenerationMax = (1u << 26) - 1;
+constexpr uint8_t resourceTag(uint8_t transfer, uint8_t part) { return uint8_t((transfer & 3) << 4 | (part & 15)); }
+constexpr uint32_t receiptGeneration(uint32_t generation, uint8_t tag) { return generation | uint32_t(tag) << 26; }
+constexpr uint32_t receiptOwner(uint32_t tagged) { return tagged & GenerationMax; }
+constexpr uint8_t receiptTag(uint32_t tagged) { return uint8_t(tagged >> 26); }
+
+enum class Phase : uint8_t { Free, Saving, Query, Ready, Reading, Prepared, AwaitProof, Resource, Grace, Settled, Relay, Stamp };
+// True for a message that still needs an interface to send it. Not: storage queries, a copy already on the air whose
+// proof is awaited, a running Resource transfer (counted as a transfer), finished or cancelled messages.
+constexpr bool awaitsSending(Phase phase, LXMFStatus status, bool suppressed, bool uploaded) {
+    if (suppressed || status == LXMFStatus::DELIVERED) return false;
+    switch (phase) {
+    case Phase::Saving: case Phase::Ready: case Phase::Reading: case Phase::Prepared: case Phase::Stamp: return true;
+    case Phase::AwaitProof: return status != LXMFStatus::SENT; // still in the driver's queue
+    case Phase::Relay: return !uploaded;
+    default: return false;
+    }
+}
+// A copy that went out without a proof may have arrived. A later failure (relay, stamp, route) cannot turn that into
+// "failed": the outcome is unknown.
+constexpr LXMFStatus knownOutcome(LXMFStatus status, bool maybeDelivered) {
+    return maybeDelivered && messaging::failedStatus(uint8_t(status)) ? LXMFStatus::UNCONFIRMED : status;
+}
 // Immutable until acknowledge(). Committed remains authoritative when error
 // describes an optional mirror failure or cancellation suppressed network TX.
 struct InitialResult {

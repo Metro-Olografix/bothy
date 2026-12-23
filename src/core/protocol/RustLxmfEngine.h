@@ -6,6 +6,8 @@
 #include "config/Config.h"
 #include "RustIncomingDelivery.h"
 #include "OutgoingContract.h"
+#include "OutgoingTimestamp.h"
+#include "RouteDiscovery.h"
 #include "PropagationNodes.h"
 #include "RustStampWork.h"
 #include "RustPropagationInbox.h"
@@ -58,11 +60,17 @@ public:
     void finishRecordDelete(const handheld::storage::RecordKey&,const handheld::storage::Result&);
     bool beginPeerDelete(const uint8_t peer[16]);
     void finishPeerDelete(const uint8_t peer[16], const handheld::storage::Result&);
+    // Messages that still need an interface to send them (OutgoingContract.h, awaitsSending).
     int queuedCount() const;
+    // Counts every message, voice note and retry accepted since boot; never goes back.
+    uint32_t submittedCount() const { return _submitted; }
+    // The timestamp for a new message or voice note: never used before by this identity, also across reboots.
+    bool nextTimestamp(double& seconds);  // false: the mark could not be saved, send nothing
     void loop();
     // A separately committed memo enters the existing recovery/delivery owner.
     // Never resubmit its body through create-message admission.
-    void storedMessage();
+    // `accepted`: a voice note or a retry was just accepted (counted in submittedCount).
+    void storedMessage(bool accepted = false);
     // The memo owner retains this storage ticket and calls storedMessage only
     // after durable admission. Existing receipt owners retire on admission.
     handheld::storage::Submission requestRetry(const handheld::storage::RecordKey&,uint32_t revision);
@@ -73,7 +81,7 @@ public:
     const RustPropagationInbox& inbox() const { return _inbox; }
     void onLinkSetupFailure(const uint8_t peer[16], const rs_handheld_route_t& failedRoute);
     void onResourceOutcome(Ticket, handheld::outgoing::ResourceOutcome);
-    handheld::TxOffer offerResource(Ticket, uint8_t iface, const uint8_t* raw, size_t length, uint64_t bornMs);
+    handheld::TxOffer offerResource(Ticket, uint8_t iface, const uint8_t* raw, size_t length, uint64_t bornMs, uint8_t tag);
     uint64_t resourceSendBinding(Ticket, uint8_t iface, const uint8_t linkId[16]) const;
     static bool receiptHook(void*, handheld::TxReceipt, handheld::TxReceiptEvent);
 
@@ -91,7 +99,7 @@ private:
     friend class RustPropagationInbox;
     static constexpr uint8_t RowCount = 20, ReceiptBase = 128, ProofAttempts = 3;
     static_assert(ReceiptBase + RowCount * 4 <= UINT8_MAX, "Outgoing receipt namespace overlaps invalid handle");
-    enum class Phase : uint8_t { Free, Saving, Query, Ready, Reading, Prepared, AwaitProof, Resource, Grace, Settled, Relay, Stamp };
+    using Phase = handheld::outgoing::Phase;
     enum Flag : uint16_t { Acknowledged = 1, Suppressed = 2, InitialSuppressed = 4,
         PreferLink = 8, ViaLink = 16, Rediscover = 32, Deleted = 64, DeletePending = 128,
         Recovered = 256, Notify = 512, BlockedRecord = 1024, ProofGrace = 2048,
@@ -110,6 +118,9 @@ private:
         LXMFStatus desired = LXMFStatus::QUEUED, durable = LXMFStatus::QUEUED;
         handheld::storage::Error error = handheld::storage::Error::None, initialError = handheld::storage::Error::None;
         uint8_t initial = 0, proofCount = 0, discoveryCount = 0, receiptMask = 0, queuedReceipts = 0;
+        bool restored = false; // outlived a failed deletion; recovery takes the record over once this row retires
+        bool waitingUplink = false;  // the lost route's interface is down (RouteDiscovery.h)
+        bool maybeDelivered = false; // a direct copy went out and no proof came
     };
     struct BodyWorkspace {
         uint8_t bytes[handheld::storage::Budget::MaxMessageBody] = {};
@@ -169,7 +180,14 @@ private:
     bool validatesReceipt(const OutgoingRow&, const rs_handheld_local_frame_t&) const;
     bool buildPacketProof(const uint8_t packetHash[32], uint8_t raw[128], size_t& length);
     void requestUnknownSource(const uint8_t source[16]);
-    struct SourceRequest { bool used = false; uint8_t source[16] = {}; unsigned long sentMs = 0; };
+    bool deadRoute(const rs_handheld_route_t&) const;
+    void requestRoute(const uint8_t destination[16]);
+    bool lostInterface(const rs_handheld_route_t&) const;
+    bool relayOption(const OutgoingRow&, uint64_t now) const;
+    void dropDeadPath(const uint8_t destination[16], const rs_handheld_route_t&);
+    void wakeWaiting(uint64_t now);
+    static void restoreSurvivor(OutgoingRow&);
+    struct SourceRequest { bool used = false; uint8_t source[16] = {}; uint64_t sentMs = 0; };
     static constexpr size_t SOURCE_REQUEST_SLOTS = 16;
     static constexpr unsigned long SOURCE_REQUEST_THROTTLE_MS = 30000;
     Deps _d;
@@ -181,7 +199,13 @@ private:
     uint32_t _deletingCounter=0;
     bool _deletingIncoming=false;
     uint32_t _identityGeneration = 0, _statusRevision = 0;
-    uint8_t _cursor = 0;
+    uint8_t _cursor = 0, _relayProbe = 0;
+    handheld::outgoing::TimestampAllocator _timestamps;
+    handheld::outgoing::LostRoutes<rs_handheld_route_t, 8> _lostRoutes;
+    handheld::outgoing::NodeProbe _manualProbe;
+    uint64_t _routeCheckAt = 0;
+    uint32_t _submitted = 0;
+    uint8_t _liveInterfaces = 0;
     bool _propagationWasEnabled = false;
     bool _accepting = false, _recovering = false, _polling = false, _deleting = false, _recoverAgain = false;
     SourceRequest _sourceRequests[SOURCE_REQUEST_SLOTS];

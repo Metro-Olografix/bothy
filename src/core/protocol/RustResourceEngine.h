@@ -50,6 +50,12 @@ public:
     void cancelSend(handheld::outgoing::Ticket);
     void loop();
     void endAll();
+    // A frame of the running transfer (OutgoingContract.h, resourceTag). Older transfers of the same message are not.
+    bool ownsFrame(handheld::outgoing::Ticket ticket, uint8_t tag) const {
+        return _out.active && _out.ticket == ticket && (tag >> 4) == _transfer;
+    }
+    // The interface sent this frame. True once every part went out at least once.
+    bool frameStarted(handheld::outgoing::Ticket, uint8_t tag);
 
 private:
     friend class RustLxmfEngine;
@@ -80,6 +86,7 @@ private:
         uint8_t advRetriesLeft = 0;
         bool reqReceived = false;       // a REQ arrived -> stop re-advertising
         uint8_t pendingParts = 0;       // retained indices, not copies of ciphertext
+        uint8_t sentParts = 0;          // parts that went out on the interface at least once
     };
     struct In {
         bool active = false;
@@ -106,7 +113,8 @@ private:
     bool frameLinkEncrypted(uint8_t ifaceId, const uint8_t linkId[16], const uint8_t key[64],
                             uint8_t packetType, uint8_t context, const uint8_t* plaintext,
                             size_t len, bool retain = false, handheld::TxReceipt reservation = {});
-    bool frameRawPart(uint8_t ifaceId, const uint8_t linkId[16], const uint8_t* part, size_t len);
+    bool frameRawPart(uint8_t ifaceId, const uint8_t linkId[16], const uint8_t* part, size_t len, uint8_t index);
+    uint8_t _transfer = 0;              // 1..3, changes with every outbound transfer
     // Resource delivery proof: PT_PROOF/RESOURCE_PRF, PLAINTEXT on the link (Packet.py:196 —
     // "Resource proofs are not encrypted"; same as packet proofs over links, Packet.py:199).
     bool buildRawProof(const uint8_t linkId[16], const uint8_t* proof, size_t len,

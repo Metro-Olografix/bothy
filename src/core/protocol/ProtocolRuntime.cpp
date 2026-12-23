@@ -9,6 +9,7 @@
 #include "storage/FlashStore.h"
 #include "storage/SDStore.h"
 #include "storage/MessageStore.h"
+#include "storage/StorageLease.h"
 #include "transport/LoRaInterface.h"
 #include <Arduino.h>
 #include <esp_heap_caps.h>
@@ -173,7 +174,7 @@ bool ProtocolRuntime::startEngines(FlashStore* flash, SDStore* sd, MessageStore*
             return false;
         }});
     _memos.begin({store,&_voiceAudio,this,[](void* context,const handheld::storage::RecordKey&) {
-        static_cast<ProtocolRuntime*>(context)->_lxmf.storedMessage();
+        static_cast<ProtocolRuntime*>(context)->_lxmf.storedMessage(true);
     },[](void* context,const handheld::storage::RecordKey& key,uint32_t revision) {
         return static_cast<ProtocolRuntime*>(context)->_lxmf.requestRetry(key,revision);
     }},_destHash,70);
@@ -601,6 +602,9 @@ bool ProtocolRuntime::flushPropagationNodes(bool force) {
     // Announces refresh the same facts for hours; a change is written at most
     // once a minute, and a failed write waits as long.
     if (!force && now < _propagationSaveAt) return false;
+    // The storage worker holds the lease for a whole job (seconds). That is not a failed write: try again soon.
+    handheld::storage::StorageLease lease;
+    if (!lease.held()) { _propagationSaveAt = now + 1000; return false; }
     _propagationSaveAt = now + 60000;
     std::unique_ptr<uint8_t[]> blob(new (std::nothrow) uint8_t[handheld::propagation::Nodes::BlobMax]);
     if (!blob) return false;
@@ -635,6 +639,8 @@ bool ProtocolRuntime::flushRrcHubs(bool force) {
     if (!_propagationFlash || _rrc.hubsRevision() == _rrcHubsSaved) return true;
     const auto now = _clock.nowMs();
     if (!force && now < _rrcHubsSaveAt) return false;
+    handheld::storage::StorageLease lease;
+    if (!lease.held()) { _rrcHubsSaveAt = now + 1000; return false; }
     _rrcHubsSaveAt = now + 60000;
     const size_t max = handheld::rrc::HubStore::blobMax(handheld::rrc::HubCapacity);
     std::unique_ptr<uint8_t[]> blob(new (std::nothrow) uint8_t[max]);
@@ -1075,7 +1081,9 @@ void ProtocolRuntime::configureVoice(const handheld::voice::Settings& settings) 
 handheld::memo::Code ProtocolRuntime::memoCommand(const handheld::memo::Command& command) {
     handheld::assertDeviceOwner();
     handheld::storage::memo::Command context;
-    const auto epoch=RustClock::epochSecs();context.timestamp=epoch?double(epoch):double(_clock.nowMs())/1000.0;
+    // Only a Send that will be accepted takes a timestamp.
+    if(_enginesUp && _memos.canSend(command) && !_lxmf.nextTimestamp(context.timestamp))
+        return handheld::memo::Code::StorageUnavailable;
     const auto& propagation=_propagationNodes.settings();
     if(propagation.enabled) context.policy=propagation.delivery==handheld::propagation::Delivery::Always?
         handheld::messaging::DeliveryPolicy::Always:handheld::messaging::DeliveryPolicy::Auto;

@@ -68,6 +68,7 @@ public:
 
     // Console `lte up` / `lte down`: hold the data link up until released (D25 DataPolicy Manual).
     void consoleData(bool up);
+    void consoleDataStatus();  // `lte`: link, mode, priority and why it would not dial
 
 private:
     model::Conversation* find(uint32_t conv);
@@ -127,6 +128,10 @@ private:
     uint32_t battery_at_ = 0;  // the current call started as an incoming one (for the call log)
     // D25: LTE data on demand.
     net::DataPolicy data_;
+    uint32_t uplink_at_ = 0;  // millis() of the last uplink change
+    void requestSync(bool over_hub);  // Operation::PropagationSync; over_hub = it serves DataPolicy::wantSync()
+    void applyModemPower(bool on);
+    uint32_t sync_asked_at_ = 0;      // the last request for wantSync(), 0 = none
     uint16_t sync_min_ = 0;
     uint8_t sync_status_ = 0;  // last propagation SyncStatus seen
     size_t wifi_nets_ = SIZE_MAX;  // Wi-Fi networks handed to WifiLink

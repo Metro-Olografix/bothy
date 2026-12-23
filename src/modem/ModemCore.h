@@ -108,6 +108,8 @@ public:
     explicit Modem(const ModemDeps& deps, const ModemConfig& cfg = ModemConfig{});
 
     // ---- lifecycle
+    // The last of start() and powerOff() wins: a start() while AT+CPOF is still running boots the modem again after
+    // it, and a powerOff() cancels a boot that is still waiting for that.
     void start();      // Off/Error → Booting (rail on, power sequence, init)
     void powerOff();   // AT+CPOF, then rail off (docs/02); immediate rail off if the modem is not answering
     void restart();    // hard power cycle (rail off, wait, start)
@@ -228,7 +230,9 @@ private:
     void warn(Warning w, int32_t value = 0);
     void log(const char* msg);
     void hardOff();
+    void offDone();            // the power-off ended: rail off, then boot again if start() was called meanwhile
     bool simError() const;     // Error because of the SIM: the modem itself is up and answering
+    void switchOff();
     bool recoverable() const;  // Error that a power cycle may cure (retried with backoff)
     void maybeSleep();
     bool due(uint32_t at) const;
@@ -257,6 +261,8 @@ private:
     uint32_t cpin_retry_at_ = 0;
     bool cpin_retry_ = false;
     bool powering_off_ = false;
+    bool off_after_call_ = false;  // a 112 call took the place of a queued AT+CPOF: off once it ends
+    bool start_after_off_ = false;
 
     // DTR / sleep
     bool dtr_high_ = false;

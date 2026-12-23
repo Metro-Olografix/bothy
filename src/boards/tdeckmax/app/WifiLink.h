@@ -33,7 +33,6 @@ State state();
 std::string ssid();  // connected / being joined
 int8_t rssi();
 esp_netif_obj* netif();                 // the station netif, nullptr before the first start
-bool dns(uint32_t out[2]);              // resolvers DHCP gave on the last connect (network byte order)
 
 bool startScan();                            // async; turns the radio on for the scan if it is off
 bool scanResult(std::vector<ScanResult>& out);  // true once, when a scan finished

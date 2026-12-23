@@ -27,6 +27,14 @@ if(BOTHY_TARGET STREQUAL "tdeckmax")
   # Left out: core/voice/AudioDevice.cpp, ratspeak's board-specific audio. The T-Deck Max has its own
   # (boards/tdeckmax/audio/AudioDevice.cpp). The rest of core/voice is the voice-note pipeline (D21).
   list(FILTER bothy_sources EXCLUDE REGEX "/core/voice/AudioDevice\\.cpp$")
+  # `dbg` console for the end-to-end tests (tools/e2e): the dev env only, see platformio.ini.
+  if(BOTHY_DEBUG_CONSOLE)
+    if("${SDKCONFIG_DEFAULTS}" MATCHES "release")
+      message(FATAL_ERROR "BOTHY_DEBUG_CONSOLE must not be set in a release build")
+    endif()
+  else()
+    list(FILTER bothy_sources EXCLUDE REGEX "/app/DebugConsole\\.cpp$")
+  endif()
   set(bothy_includes "${src}/boards/tdeckmax" "${src}/core" "${src}/.." "${src}" "${src}/ui" "${src}/epd" "${src}/modem")
 elseif(BOTHY_TARGET MATCHES "^test_")
   # Bring-up test envs (roadmap A5, docs/09): one small program each plus the shared helpers.
@@ -43,6 +51,10 @@ endif()
 idf_component_register(SRCS ${bothy_sources}
                        INCLUDE_DIRS ${bothy_includes} "${CMAKE_CURRENT_LIST_DIR}/../protocol/include"
                        PRIV_REQUIRES framework-arduinoespressif32)
+
+if(BOTHY_TARGET STREQUAL "tdeckmax" AND BOTHY_DEBUG_CONSOLE)
+  target_compile_definitions(${COMPONENT_LIB} PRIVATE BOTHY_DEBUG_CONSOLE=1)
+endif()
 
 # Rust protocol core built by protocol/build-xtensa-bothy.sh without rsLXST (roadmap A3, D3).
 # Never link ratspeak's own prebuilt archives: they contain LXST code.

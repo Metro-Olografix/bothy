@@ -189,6 +189,9 @@ void Modem::finish(const Result& r) {
 
 void Modem::start() {
     now_ = d_.clock.nowMs();
+    if (powering_off_) start_after_off_ = true;
+    if (off_after_call_) start_after_off_ = true;  // still off first: a restart must happen
+    if (boot_ == BootPhase::RestartWait) return;  // about to start by itself, after the rail has been off long enough
     if (state_ != ModemState::Off && state_ != ModemState::Error) return;
     queue_.clear();
     pending_ = Pending{};
@@ -238,18 +241,39 @@ void Modem::hardOff() {
     waking_ = false;
     boot_ = BootPhase::None;
     powering_off_ = false;
+    off_after_call_ = false;
     registered_ = false;
     call_ = Call{};
 }
 
+void Modem::offDone() {
+    const bool again = start_after_off_;
+    start_after_off_ = false;
+    if (inCall()) endCall(CallEndReason::LocalHangup);  // the UI must not be left in a call
+    hardOff();
+    setState(ModemState::Off);
+    if (!again) return;
+    boot_ = BootPhase::RestartWait;
+    boot_t_ = now_;
+}
+
 void Modem::powerOff() {
     now_ = d_.clock.nowMs();
-    if (state_ == ModemState::Off) return;
+    start_after_off_ = false;
+    switchOff();
+}
+
+void Modem::switchOff() {
+    off_after_call_ = false;
+    if (state_ == ModemState::Off) {
+        boot_ = BootPhase::None;  // a restart that was waiting
+        return;
+    }
+    if (powering_off_) return;  // AT+CPOF is on its way
     // Parts of concatenated messages stay on the SIM: they are read again at the next boot.
     const bool responsive = state_ != ModemState::Booting && state_ != ModemState::Error;
     if (!responsive) {
-        hardOff();
-        setState(ModemState::Off);
+        offDone();
         return;
     }
     // Fail queued SMS sends so the UI does not wait for them.
@@ -278,6 +302,10 @@ void Modem::restart() {
 }
 
 void Modem::fail(ErrorReason e) {
+    if (powering_off_) {  // it stopped answering while being switched off: cut the rail, do not retry it back on
+        offDone();
+        return;
+    }
     queue_.clear();
     if (call_.audio) callAudio(false);
     call_ = Call{};
@@ -321,6 +349,11 @@ bool Modem::due(uint32_t at) const { return static_cast<int32_t>(now_ - at) >= 0
 
 void Modem::tick() {
     now_ = d_.clock.nowMs();
+
+    if (off_after_call_ && !inCall()) {  // the 112 call that went before the power-off is over
+        switchOff();
+        return;
+    }
 
     // A modem that hung or never booted: power-cycle it and try again (backoff in setState()).
     if (recoverable() && due(error_retry_at_)) {
@@ -486,6 +519,7 @@ void Modem::maybeSleep() {
 uint32_t Modem::msUntilNextWork() {
     now_ = d_.clock.nowMs();
     if (state_ == ModemState::Off && boot_ != BootPhase::RestartWait) return UINT32_MAX;
+    if (off_after_call_ && !inCall()) return 0;
     if (state_ == ModemState::Error) {
         if (!recoverable()) return UINT32_MAX;
         const int32_t d = static_cast<int32_t>(error_retry_at_ - now_);
@@ -958,8 +992,7 @@ void Modem::handle(const Command& c, const Result& r, Pending& p) {
         case Cmd::Clvl:
             return;
         case Cmd::Cpof:
-            hardOff();
-            setState(ModemState::Off);
+            offDone();
             log("power off");
             return;
         case Cmd::MarkSimCheck:
@@ -1313,6 +1346,15 @@ bool Modem::dial(std::string_view number) {
     if (state_ != ModemState::Idle &&
         !(emergency && (state_ == ModemState::Registering || state_ == ModemState::NoSim || simError())))
         return false;
+    if (powering_off_) {
+        // A power-off or restart is under way. 112 goes before an AT+CPOF still in the queue; once it is sent the
+        // modem is going away and no call can be placed.
+        if (!emergency || (pending_.active && pending_.cmd.kind == Cmd::Cpof)) return false;
+        queue_.erase(std::remove_if(queue_.begin(), queue_.end(), [](const Command& c) { return c.kind == Cmd::Cpof; }),
+                     queue_.end());
+        powering_off_ = false;
+        off_after_call_ = true;
+    }
     nosim_before_call_ = state_ == ModemState::NoSim;
     const ErrorReason from_error = simError() ? error_ : ErrorReason::None;
     Command c = make(Cmd::Dial);
@@ -1331,7 +1373,7 @@ bool Modem::dial(std::string_view number) {
 
 bool Modem::answer() {
     now_ = d_.clock.nowMs();
-    if (state_ != ModemState::Incoming || queued(Cmd::Answer)) return false;
+    if (state_ != ModemState::Incoming || powering_off_ || queued(Cmd::Answer)) return false;
     callAudio(true);  // before ATA so the first words are not lost (LilyGO enables audio before ATA)
     if (!push(make(Cmd::Answer), true)) return false;
     pump();

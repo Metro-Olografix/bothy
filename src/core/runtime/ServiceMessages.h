@@ -96,7 +96,8 @@ struct Status {
     uint32_t bandwidth = 0;
     uint32_t paths = 0;
     uint32_t links = 0;
-    int32_t queued = 0;
+    int32_t queued = 0;     // Messages that still need an interface to send them (OutgoingContract.h, awaitsSending).
+    uint32_t submitted = 0; // Messages, voice notes and retries accepted since boot; only grows (wraps).
     int32_t unread = 0;
     int16_t autoPeers = -1;
     uint8_t tcpUp = 0;

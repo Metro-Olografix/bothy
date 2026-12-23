@@ -8,6 +8,8 @@
 #include "radio/BoardRadio.h"
 #include "radio/SX1262Timing.h"
 #include "radio/RadioTimingPolicy.h"
+#include "transport/ChannelGate.h"
+#include "transport/SplitReassembly.h"
 #include "transport/TxLease.h"
 
 // RNode-framed LoRa driver. The raw-frame sink is the RX handoff;
@@ -17,7 +19,7 @@ public:
     LoRaInterface(BoardRadio* radio, const char* name = "LoRaInterface");
     ~LoRaInterface();
 
-    bool start();
+    bool start() { return start(false); }
     void stop();
     void loop();
     // Service only an already-started burst before the owner enters blocking
@@ -70,10 +72,10 @@ public:
     // packet or either half of an active split exchange.
     // Bothy (docs/03 plan step 3): a frame is on its way out or half received. The service task keeps its short
     // pace meanwhile: TX completion is polled, and the radio is deaf until it is seen.
-    bool busy() const { return _txPending || _splitTxPending || _splitRxPending || _txCount != 0; }
+    bool busy() const { return _txPending || _splitTxPending || _split.pending() || _txCount != 0; }
     bool canReconfigure() const {
         return isOnline() && !_maintenance && !_changingOwner && !_notifying &&
-               !_txPending && !_splitTxPending && !_splitRxPending && _txCount == 0;
+               !_txPending && !_splitTxPending && !_split.pending() && _txCount == 0;
     }
     unsigned long splitRxTimeoutMs() const { return _splitRxTimeoutMs; }
     float singleFrameAirtimeMs() const { return _singleFrameAirtimeMs; }
@@ -90,7 +92,18 @@ private:
     }
     handheld::TxOffer send_outgoing(const uint8_t* data, size_t len,
                                    const handheld::TxLease* lease = nullptr);
-    bool transmitNow(const uint8_t* data, size_t len);
+    // Deferred: a packet is arriving or waits to be read. Failed: the radio did not take the frame, try again later.
+    // Refused: this frame can never go out.
+    enum class TxStart : uint8_t { Started, Deferred, Failed, Refused };
+    TxStart transmitNow(const uint8_t* data, size_t len);
+    bool channelClear();
+    void retire(const char* cause);
+    void activeTxFailed();
+    void txStartFailed();
+    void beginRecovery(const char* cause);
+    void pollRecovery();
+    bool start(bool receiving);
+    void pass();
     void pollActiveTx(bool completionOnly, bool drainQueued = true);
     bool drainTx();
     void discardExpired();
@@ -151,14 +164,23 @@ private:
     static constexpr unsigned long SPLIT_RX_TIMEOUT_FLOOR_MS = 5000;
     static constexpr unsigned long SPLIT_RX_TIMEOUT_CEIL_MS =
         handheld::radio_timing::MAX_SPLIT_RX_TIMEOUT_MS;
-    bool _splitRxPending = false;
-    uint8_t _splitRxSeq = 0;
-    std::array<uint8_t, ON_AIR_MTU> _splitRxBuffer{};
-    size_t _splitRxLength = 0;
-    unsigned long _splitRxTimestamp = 0;
+    static_assert(handheld::SplitReassembly::PacketMax == ON_AIR_MTU);
+    handheld::SplitReassembly _split;
     unsigned long _splitRxTimeoutMs = SPLIT_RX_TIMEOUT_FLOOR_MS;
     float _singleFrameAirtimeMs = 0;
     unsigned long _lastTimingRefreshMs = 0;
+
+    // Bothy: TX waits for a frame that is arriving or not yet read (ChannelGate.h).
+    handheld::ChannelGate _gate;
+
+    // Bothy: recovery. One TX timeout only drops that frame; an I/O failure, or this many bursts in a row that
+    // did not start or did not end, resets
+    // and reconfigures the SX1262, again after a growing delay while it does not answer.
+    static constexpr uint8_t TX_FAILURES_BEFORE_RESET = 3;
+    static constexpr uint32_t RECOVERY_MIN_MS = 2000, RECOVERY_MAX_MS = 600000;
+    bool _recovering = false;
+    uint8_t _txFailures = 0;
+    uint32_t _recoverAt = 0, _recoverDelayMs = RECOVERY_MIN_MS;
 
     int _lastRxRssi = 0;
     float _lastRxSnr = 0;

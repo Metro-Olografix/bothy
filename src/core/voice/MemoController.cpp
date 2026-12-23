@@ -122,6 +122,12 @@ Code Controller::command(const Command& command,sm::Command send) {
     default: return Code::Invalid;
     }
 }
+bool Controller::canSend(const Command& command) const {
+    return command.action==Action::Send && _d.store && _d.audio && command.volume<=100 && !command.playOnOpen &&
+        command.view==_status.view && command.generation==_status.generation && !memcmp(command.peer,_status.peer,16) &&
+        _accepting && !_closed && !busy(_status.phase) && !_ticket.valid() && _work==Work::None && !_audioOwned &&
+        command.draftRevision==_draft.revision && !_status.fromMessage && _draft.state==sm::State::Ready;
+}
 Code Controller::play(uint32_t epoch) {
     if(!(_status.capabilities&2)) return Code::PlaybackUnavailable;
     if(!_status.length || _status.length>sm::PlaybackBytes || _status.length%sm::FrameBytes ||

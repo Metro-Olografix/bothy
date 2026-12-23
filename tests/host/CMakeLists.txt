@@ -83,7 +83,7 @@ endif()
 
 enable_testing()
 
-foreach(t line_reader at_parse pdu concat cbs core cmux)
+foreach(t line_reader at_parse pdu concat cbs core cmux data_check)
   add_executable(test_${t} test_${t}.cpp)
   target_compile_options(test_${t} PRIVATE ${WARN} $<$<BOOL:${BOTHY_SANITIZE}>:${SAN}>)
   target_link_libraries(test_${t} PRIVATE bothy_modem)
@@ -148,12 +148,37 @@ target_compile_options(test_propagation_nodes PRIVATE ${WARN} $<$<BOOL:${BOTHY_S
 target_link_options(test_propagation_nodes PRIVATE $<$<BOOL:${BOTHY_SANITIZE}>:${SAN}>)
 add_test(NAME propagation_nodes COMMAND test_propagation_nodes)
 
+# Outgoing LXMF decisions and refused access codes (2026-12-24).
+add_executable(test_outgoing test_outgoing.cpp)
+target_include_directories(test_outgoing PRIVATE ${BOTHY_ROOT}/src/core)
+target_compile_options(test_outgoing PRIVATE ${WARN} $<$<BOOL:${BOTHY_SANITIZE}>:${SAN}>)
+target_link_options(test_outgoing PRIVATE $<$<BOOL:${BOTHY_SANITIZE}>:${SAN}>)
+add_test(NAME outgoing COMMAND test_outgoing)
+add_executable(test_ifac_gate test_ifac_gate.cpp)
+target_include_directories(test_ifac_gate PRIVATE ${BOTHY_ROOT}/src)
+target_compile_options(test_ifac_gate PRIVATE ${WARN} $<$<BOOL:${BOTHY_SANITIZE}>:${SAN}>)
+target_link_options(test_ifac_gate PRIVATE $<$<BOOL:${BOTHY_SANITIZE}>:${SAN}>)
+add_test(NAME ifac_gate COMMAND test_ifac_gate)
+
 # GNSS time from UBX-NAV-TIMEUTC before a fix (src/core/hal/UbxTime.h, 2026-12-09).
 add_executable(test_ubx_time test_ubx_time.cpp)
 target_include_directories(test_ubx_time PRIVATE ${BOTHY_ROOT}/src/core)
 target_compile_options(test_ubx_time PRIVATE ${WARN} $<$<BOOL:${BOTHY_SANITIZE}>:${SAN}>)
 target_link_options(test_ubx_time PRIVATE $<$<BOOL:${BOTHY_SANITIZE}>:${SAN}>)
 add_test(NAME ubx_time COMMAND test_ubx_time)
+
+# LoRa and TCP interfaces of the vendored runtime (src/core/transport) on fake hardware (fakes/, first in the path so
+# that it replaces Arduino, FreeRTOS, NetworkClient, BoardConfig.h and BoardRadio.h).
+add_executable(test_hdlc test_hdlc.cpp)
+add_executable(test_lora_interface test_lora_interface.cpp ${BOTHY_ROOT}/src/core/transport/LoRaInterface.cpp)
+add_executable(test_sx1262 test_sx1262.cpp ${BOTHY_ROOT}/src/core/radio/SX1262.cpp)
+add_executable(test_tcp_interface test_tcp_interface.cpp ${BOTHY_ROOT}/src/core/transport/TCPClientInterface.cpp)
+foreach(t hdlc lora_interface sx1262 tcp_interface)
+  target_include_directories(test_${t} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/fakes ${BOTHY_ROOT}/src/core)
+  target_compile_options(test_${t} PRIVATE ${WARN} $<$<BOOL:${BOTHY_SANITIZE}>:${SAN}>)
+  target_link_options(test_${t} PRIVATE $<$<BOOL:${BOTHY_SANITIZE}>:${SAN}>)
+  add_test(NAME ${t} COMMAND test_${t})
+endforeach()
 
 # Fuzz entry points replayed over the seed corpus and fixed-seed random inputs.
 foreach(t pdu at modem cbm cmux)

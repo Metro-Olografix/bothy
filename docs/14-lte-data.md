@@ -47,6 +47,42 @@ flows with the hub IFAC on (D26).
 **D25 (2026-12-08):** the data link is driven by `src/net/DataPolicy.h` (on demand by default; Settings > Interfaces >
 LTE: Off / On demand / Always on, optional timed sync), the hub is set in the same page and applied live, and
 `lte up` / `lte down` on the console hold / release the link through that policy instead of dialling directly.
+`lte` and `lte up` say why the link will not dial (radio silence, mode off, priority, not registered, no hub; a held
+link needs no hub), and `lte mode off|demand|always` is the Mobile data setting (saved, applied live).
+`modem on|off` is the modem switch of Settings > Interfaces (saved, applied live); `modem` prints the state.
+
+**Review fixes (2026-12-24, host-tested policy; not yet run on the device):**
+
+- *Messages.* On demand follows the core's outbound queue, not the Send button, so console messages and voice notes
+  count too. Only messages that still need a link count (`Status::queued`), not those waiting for a proof. LTE comes up
+  when something is still queued after 15 s. If it is still queued when that session ends, the next one waits 1 min,
+  then 2, 4... up to 1 h. Only a newly accepted message (`Status::submitted`) starts the pauses and the session cap
+  over; a message that leaves the queue and comes back between attempts does not. Attempts are not used up while the
+  modem is not registered.
+- *Session cap.* 5 min from the last request, linger included, and a link that drops and is dialled again is the same
+  session. A resource transfer in progress keeps the link up, within the cap.
+- *Lost sessions.* When the network ends PPP, ESP-IDF 5.5 only posts `IP_EVENT_PPP_LOST_IP`. `DataLink` then reads the
+  phase of lwIP's PPP block (the same event also comes 120 s after an earlier session, from the lost-IP timer) and
+  reports the link as failed, so it is dialled again. Not covered: a session that dies without LCP Terminate. LCP echo
+  is off (`CONFIG_LWIP_ENABLE_LCP_ECHO`).
+- *Cancelling a dial.* The DNS query and `ATD*99#` count as "starting" for the policy. If the link is no longer wanted,
+  the modem's answer is awaited and a CONNECT is closed at once with LCP Terminate, so the DLCI is not left in PPP mode.
+- *Command mode before a dial.* After a session or a dial whose end was not seen, the modem may still be in data mode.
+  The next dial waits until it answers a plain `AT` on the data DLCI (`src/modem/ModemDataCheck.h`). If it is silent:
+  `+++` with 1.5 s of silence around it and `ATH`, then DISC/SABM on that DLCI, then a modem restart (`AT+CPOF` and a
+  boot, at most one in 30 min, never during a call). Nothing is written to NV. **To measure:** which step works on the
+  A7682E, and whether it answers DISC on one DLCI.
+- *DNS.* `CONFIG_ESP_NETIF_SET_DNS_PER_DEFAULT_NETIF=y`: DHCP and PPP store their resolvers with their own interface,
+  and lwIP's global list is copied from the default one. `useUplink` compares both slots and copies again when they
+  differ (DHCP clears the global list when it starts). Wi-Fi's slots are cleared before each join and LTE's are
+  written as a pair, so no backup is left over from another network. A generated `sdkconfig.<env>` older than this
+  option stops the build with an explanation: delete it and build again.
+- *Timed sync.* It also runs when the hub is already connected; before, it waited for a reconnection. It stays pending
+  until the core accepts it (it refuses while a sync runs and for 30 s after one starts): asked every 5 s, and the
+  session stays up for it within the cap.
+- *Modem off and on again quickly.* The last request wins: "on" during `AT+CPOF` boots the modem once the rail has
+  been off for the restart pause, "off" cancels a boot that is waiting. A modem that stops answering during the
+  power-off has its rail cut and stays off.
 
 ## 1. What changes compared to phase 1
 
@@ -183,6 +219,13 @@ Caveats: the same keep-alive/power problem as §5; the interface should only be 
 interface if the network uses it (`13` §8). It is milestone M3 "LTE data link" in `10` since D24 (it was M6 before the deferral). Built 2026-12-08: the TCP client
 connects only while PPP is up; the hub address is set in Settings > Interfaces > LTE (or `hub <host> <port>`) and
 applied live (D25). IFAC on the hub interface: Reticulum > Advanced (16-byte tag, the RNS TCP default).
+
+**Known limit (2026-12-24, owner decision pending):** LCP echo is off, so a PPP session that dies silently (no
+Terminate, no NO CARRIER) is not noticed by PPP itself; the link looks up until the hub connection fails or the
+session ends. Turning the echo on would detect it, at the price of traffic that keeps the modem out of sleep.
+
+**Pending sync (2026-12-24):** a timed or requested sync whose window ran out without coverage gets a new 90 s window
+when the modem registers again, three times at most per request (`src/net/DataPolicy.h`, tested).
 
 ## 7. Wi-Fi
 

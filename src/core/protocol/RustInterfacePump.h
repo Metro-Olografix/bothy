@@ -115,7 +115,11 @@ private:
     void drainOutbound();
     bool sendAllExcept(const uint8_t* data, size_t len, uint8_t excludedIface);
     int32_t interfaceMode(uint8_t ifaceId) const;
-    bool writeLeased(const uint8_t* data, size_t len, const handheld::TxLease& lease);
+    handheld::TxOffer writeLeased(const uint8_t* data, size_t len, const handheld::TxLease& lease);
+    handheld::TxOffer offerLeased(const uint8_t* data, size_t len, const handheld::TxLease& lease);
+    static bool accepted(handheld::TxOffer offer) {
+        return offer == handheld::TxOffer::Started || offer == handheld::TxOffer::Queued;
+    }
     uint8_t liveTargets() const;
     uint32_t syncGeneration(uint8_t ifaceId);
     bool syncInterfaceFacts();

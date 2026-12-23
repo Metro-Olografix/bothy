@@ -93,6 +93,7 @@ public:
     virtual void lxmfFinishPeerDelete(const uint8_t peer[16],
         const handheld::storage::Result&) = 0;
     virtual int lxmfQueuedCount() const = 0;
+    virtual uint32_t lxmfSubmittedCount() const = 0;
     virtual void setMessageCallback(LXMFManager::MessageCallback cb) = 0;
     virtual void setStatusCallback(LXMFManager::StatusCallback cb) = 0;
 

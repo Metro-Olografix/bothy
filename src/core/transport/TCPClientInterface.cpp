@@ -17,15 +17,13 @@ bool TCPClientInterface::retarget(const char* host, uint16_t port) {
     handheld::assertDeviceOwner();
     stop();
     if (!reapConnectTask()) return false;
-    if (_client.connected()) _client.stop();
+    closeSocket();
     const size_t length = host ? strnlen(host, sizeof(_host)) : 0;
     _valid = length > 0 && length < sizeof(_host) && port != 0;
     memset(_host, 0, sizeof(_host));
     if (_valid) memcpy(_host, host, length + 1);
     _port = port;
-    _hubTransportIdKnown = false;
-    _inFrame = _escaped = false;
-    _rxPos = 0;
+    resetSession();
     _reconnectBackoff = 1000;
     _lastAttempt = 0;
     return true;
@@ -47,15 +45,14 @@ TCPClientInterface::~TCPClientInterface() {
                       _host, _port);
         waitForConnectTask();
     }
-    if (_client.connected()) _client.stop();
-
+    closeSocket();
 }
 
 bool TCPClientInterface::start() {
     handheld::assertDeviceOwner();
     if (!_valid) return false;
     _online = true;
-    if (!_linkUp || _linkUp()) tryConnect();  // Bothy: otherwise loop() connects once the link is up
+    if (uplink()) tryConnect();  // Bothy: otherwise loop() connects once the link is up
     return true;
 }
 
@@ -69,10 +66,14 @@ void TCPClientInterface::stop() {
                       _host, _port);
         return;
     }
-    if (_client.connected()) {
-        _client.stop();
-        Serial.printf("[TCP] Disconnected from %s:%d\n", _host, _port);
-    }
+    if (closeSocket()) Serial.printf("[TCP] Disconnected from %s:%d\n", _host, _port);
+}
+
+// Bothy: by descriptor, not by connected(): that turns false when the peer closes its side, with the socket still open.
+bool TCPClientInterface::closeSocket() {
+    const bool open = _client.fd() >= 0;
+    _client.stop();
+    return open;
 }
 
 void TCPClientInterface::waitForConnectTask() {
@@ -122,10 +123,20 @@ void TCPClientInterface::connectTaskFn(void* arg) {
     for (;;) vTaskSuspend(nullptr);
 }
 
+// What belongs to one connection: the partial RX frame and the hub's transport id.
+void TCPClientInterface::resetSession() {
+    _deframer.reset();
+    _hubTransportIdKnown = false;
+}
+
 void TCPClientInterface::tryConnect() {
     if (!reapConnectTask()) return;
     if (_generation == UINT32_MAX) { _online = false; return; }
     ++_generation;
+    // Before the attempt, not when loop() sees it succeed: the pump may send as soon as the socket is connected, and
+    // must not address the previous session's hub.
+    resetSession();
+    _socketUplink = uplink();
     _lastAttempt = millis();
     _connectState = CS_CONNECTING;
     Serial.printf("[TCP] Connecting to %s:%d (async)...\n", _host, _port);
@@ -147,11 +158,6 @@ void TCPClientInterface::loop(unsigned long budgetMs, size_t byteBudget) {
 
     if (_connectState == CS_CONNECTED) {
         _connectState = CS_IDLE;
-        // Reset HDLC frame state and hub discovery for new connection
-        _inFrame = false;
-        _escaped = false;
-        _rxPos = 0;
-        _hubTransportIdKnown = false;
         _lastRxTime = millis();
         _reconnectBackoff = 1000;  // Reset backoff on success
 
@@ -176,9 +182,19 @@ void TCPClientInterface::loop(unsigned long budgetMs, size_t byteBudget) {
     // WiFiClient is not safe to use from the loop while connectTaskFn owns it.
     if (_connectState == CS_CONNECTING) return;
 
-    // Auto-reconnect with exponential backoff (only while the IP link is up; Bothy: LTE PPP)
+    // Bothy: a socket does not outlive its uplink. lwIP aborts the connections of an address that goes away
+    // (tcp_netif_ip_addr_changed), but the uplink can also be given up while its netif is still up (priority change,
+    // LTE released); until the keepalive gave up, the pump would keep sending into it. A connection that completes
+    // after the uplink went away or changed ends here too.
+    if (!uplinkCurrent()) {
+        if (closeSocket()) Serial.println("[TCP] Uplink gone or changed: hub connection closed");
+        _reconnectBackoff = 1000;
+        if (!uplink()) return;
+    }
+
+    // Auto-reconnect with exponential backoff
     if (!_client.connected()) {
-        if (_linkUp && !_linkUp()) return;
+        if (closeSocket()) Serial.printf("[TCP] Connection to %s:%d ended\n", _host, _port);
         if (millis() - _lastAttempt >= _reconnectBackoff) {
             tryConnect();
         }
@@ -190,11 +206,11 @@ void TCPClientInterface::loop(unsigned long budgetMs, size_t byteBudget) {
          (millis() - tcpStart < budgetMs); i++) {
         unsigned long rxStart = millis();
         int len = readFrame(tcpStart, budgetMs, byteBudget);
-        const uint8_t* frame = _rxBuffer;
+        const uint8_t* frame = _deframer.data();
         if (len > 0 && handheld::ifac::hooks.unmask) {
             // Bothy (D8): unmask before anything reads the header (the hub transport id below).
             size_t n = 0;
-            if (!handheld::ifac::hooks.unmask(_ifaceId, _rxBuffer, size_t(len), _clearBuffer, sizeof _clearBuffer, &n) ||
+            if (!handheld::ifac::hooks.unmask(_ifaceId, _deframer.data(), size_t(len), _clearBuffer, sizeof _clearBuffer, &n) ||
                 n == 0) {
                 Serial.printf("[TCP] RX %d bytes dropped: IFAC mismatch\n", len);
                 continue;
@@ -232,22 +248,23 @@ void TCPClientInterface::loop(unsigned long budgetMs, size_t byteBudget) {
     }
 }
 
-bool TCPClientInterface::send_outgoing(const uint8_t* rawData, size_t rawLen) {
+handheld::TxOffer TCPClientInterface::send_outgoing(const uint8_t* rawData, size_t rawLen) {
+    using handheld::TxOffer;
     handheld::assertDeviceOwner();
     struct View { const uint8_t* p; size_t n; const uint8_t* data() const { return p; } size_t size() const { return n; } };
     View data{rawData, rawLen};
-    if (!rawData || rawLen == 0 || rawLen > CLEAR_MTU) return false;
+    if (!rawData || rawLen == 0 || rawLen > CLEAR_MTU) return TxOffer::Rejected;
     if (!_online) {
         Serial.printf("[TCP] TX BLOCKED (offline) %d bytes to %s:%d\n", (int)data.size(), _host, _port);
-        return false;
+        return TxOffer::Blocked;
     }
     if (_connectState == CS_CONNECTING) {
         Serial.printf("[TCP] TX BLOCKED (connecting) %d bytes to %s:%d\n", (int)data.size(), _host, _port);
-        return false;
+        return TxOffer::Blocked;
     }
-    if (!_client.connected()) {
+    if (!uplinkCurrent() || !_client.connected()) {
         Serial.printf("[TCP] TX BLOCKED (disconnected) %d bytes to %s:%d\n", (int)data.size(), _host, _port);
-        return false;
+        return TxOffer::Blocked;
     }
 
     // Wrap Header1 non-announce packets as Header2 for TCP transport
@@ -282,7 +299,7 @@ bool TCPClientInterface::send_outgoing(const uint8_t* rawData, size_t rawLen) {
                 if (new_len > WRAP_BUFFER_SIZE) {
                     Serial.printf("[TCP] H1->H2 wrap too large (%d bytes), dropping\n", (int)new_len);
                     _txDropCount++;
-                    return false;
+                    return TxOffer::Rejected;
                 }
                 _wrapBuffer[0] = new_flags;
                 _wrapBuffer[1] = data.data()[1];  // hops
@@ -307,13 +324,13 @@ bool TCPClientInterface::send_outgoing(const uint8_t* rawData, size_t rawLen) {
     }
 
     if (!_hubTransportIdKnown) {
-        bool accepted = sendFrame(data.data(), data.size());
+        const TxOffer accepted = sendFrame(data.data(), data.size());
         Serial.printf("[TCP] TX %d bytes (hub ID pending) to %s:%d\n",
                       (int)data.size(), _host, _port);
         return accepted;
     } else {
         // Passthrough: announces, correct Header2
-        bool accepted = sendFrame(data.data(), data.size());
+        const TxOffer accepted = sendFrame(data.data(), data.size());
         Serial.printf("[TCP] TX %d bytes (passthrough) to %s:%d\n", (int)data.size(), _host, _port);
         return accepted;
     }
@@ -321,15 +338,19 @@ bool TCPClientInterface::send_outgoing(const uint8_t* rawData, size_t rawLen) {
 
 // HDLC-like framing: [0x7E] [escaped data] [0x7E]
 // Buffered write — single syscall instead of per-byte writes
-bool TCPClientInterface::sendFrame(const uint8_t* data, size_t len) {
-    if (!data || len == 0 || len > WRAP_BUFFER_SIZE) return false;
+handheld::TxOffer TCPClientInterface::sendFrame(const uint8_t* data, size_t len) {
+    using handheld::TxOffer;
+    if (!data || len == 0 || len > WRAP_BUFFER_SIZE) return TxOffer::Rejected;
     if (handheld::ifac::hooks.mask) {
-        // Bothy (D8): IFAC applies to the packet as it goes on the wire, after the hub wrap.
+        // Bothy (D8): IFAC applies to the packet as it goes on the wire, after the hub wrap. The tag rides on top
+        // of the 500-byte MTU (as in Python), but the Rust mask takes no clear packet above 500, so with IFAC on a
+        // Header1 packet of 485-500 bytes is refused once wrapped (+16). Reticulum builds none: its MDU of 464
+        // leaves 483 bytes at most, 499 wrapped, and link packets are not wrapped. Such a packet is dropped.
         size_t masked = 0;
         if (!handheld::ifac::hooks.mask(_ifaceId, data, len, _ifacBuffer, sizeof _ifacBuffer, &masked) || !masked) {
             Serial.printf("[TCP] TX %d bytes dropped: IFAC mask failed\n", (int)len);
             _txDropCount++;
-            return false;
+            return TxOffer::Rejected;
         }
         data = _ifacBuffer;
         len = masked;
@@ -339,7 +360,7 @@ bool TCPClientInterface::sendFrame(const uint8_t* data, size_t len) {
     if (maxFrameLen > TX_BUFFER_SIZE) {
         Serial.printf("[TCP] TX frame too large (%d bytes), dropping\n", (int)len);
         _txDropCount++;
-        return false;
+        return TxOffer::Rejected;
     }
     size_t pos = 0;
     _txBuffer[pos++] = FRAME_START;
@@ -352,6 +373,8 @@ bool TCPClientInterface::sendFrame(const uint8_t* data, size_t len) {
         }
     }
     _txBuffer[pos++] = FRAME_START;
+    // Bothy: the UI task may have changed the uplink since send_outgoing() looked. loop() closes the socket.
+    if (!uplinkCurrent()) return TxOffer::Blocked;
     const int written = ::send(_client.fd(), _txBuffer, pos, MSG_DONTWAIT);
     if (written != static_cast<int>(pos)) {
         _txDropCount++;
@@ -361,58 +384,20 @@ bool TCPClientInterface::sendFrame(const uint8_t* data, size_t len) {
         if (written >= 0 || (errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR))
             _client.stop();
         Serial.printf("[TCP] TX short write (%d/%d bytes)\n", (int)written, (int)pos);
-        return false;
+        return TxOffer::Blocked;
     }
     // No flush() — TCP_NODELAY sends immediately without Nagle delay
-    return true;
+    return TxOffer::Started;
 }
 
 int TCPClientInterface::readFrame(unsigned long start, unsigned long budgetMs, size_t& bytesLeft) {
     if (!_client.available()) return 0;
 
-    // Uses persistent member state: _inFrame, _escaped, _rxPos
-    // This allows frames split across TCP segments to be reassembled correctly
     while (bytesLeft && millis() - start < budgetMs && _client.available()) {
         const int value = _client.read();
         if (value < 0) break;
-        const uint8_t b = (uint8_t)value;
         --bytesLeft;
-
-        if (b == FRAME_START) {
-            if (_inFrame && _rxPos > 0) {
-                // End of frame — return length, caller reads from _rxBuffer
-                size_t frameLen = _rxPos;
-                _inFrame = false;
-                _escaped = false;
-                _rxPos = 0;
-                return frameLen;
-            }
-            _inFrame = true;
-            _rxPos = 0;
-            _escaped = false;
-            continue;
-        }
-
-        if (!_inFrame) continue;
-
-        if (b == FRAME_ESC) {
-            _escaped = true;
-            continue;
-        }
-
-        if (_rxPos == RX_BUFFER_SIZE) {
-            // Discard the entire oversized frame, resynchronizing at a delimiter.
-            _inFrame = false;
-            _escaped = false;
-            _rxPos = 0;
-            continue;
-        }
-        if (_escaped) {
-            _rxBuffer[_rxPos++] = b ^ FRAME_XOR;
-            _escaped = false;
-        } else {
-            _rxBuffer[_rxPos++] = b;
-        }
+        if (const size_t length = _deframer.push((uint8_t)value)) return int(length);
     }
 
     return 0;  // Incomplete frame — state preserved for next call

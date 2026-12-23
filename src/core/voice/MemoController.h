@@ -18,6 +18,7 @@ public:
     };
     void begin(const Deps&, const uint8_t local[16], uint8_t volume);
     Code command(const Command&, storage::memo::Command sendContext = {});
+    bool canSend(const Command&) const;  // command() would accept this Send
     void poll(uint64_t now);
     void stop();
     void configureVolume(uint8_t);

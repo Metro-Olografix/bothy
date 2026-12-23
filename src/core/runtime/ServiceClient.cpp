@@ -67,8 +67,25 @@ uint32_t ServiceClient::deleteRecord(const storage::RecordKey& key,uint32_t revi
     storage::encodeHex(key.peer,16,request.peer);
     return submit(request,nullptr,0,0,[completion=std::move(completion)](const Result& result,const char*) {if(completion) completion(result);});
 }
-uint32_t ServiceClient::copyRecord(const storage::RecordKey& key,RecordCompletion completion) {
+uint32_t ServiceClient::historyPage(const std::string& peer,storage::HistoryEntry before,HistoryCompletion completion) {
+    uint8_t decoded[16];
+    if(!completion || !storage::decodeHex(peer.data(),peer.size(),decoded,sizeof decoded)) return 0;
+    Request request;request.operation=Operation::HistoryPage;request.argument=before.counter;request.incoming=before.incoming;
+    strlcpy(request.peer,peer.c_str(),sizeof request.peer);
+    constexpr size_t capacity=48; // The page size DeviceService asks the store for.
+    return submit(request,nullptr,0,capacity*sizeof(storage::HistoryEntry),
+        [completion=std::move(completion)](const Result& result,const char* bytes) {
+            storage::HistoryEntry rows[capacity]{};size_t count=0;Result checked=result;
+            if(result.outcome==Outcome::Ok) {
+                if(result.length%sizeof rows[0] || result.length>sizeof rows) checked.outcome=Outcome::Invalid;
+                else {count=result.length/sizeof rows[0];memcpy(rows,bytes,result.length);}
+            }
+            completion(checked,rows,count);
+        });
+}
+uint32_t ServiceClient::copyRecord(const storage::RecordKey& key,RecordCompletion completion,uint32_t offset) {
     Request request;request.operation=Operation::ReadRecord;request.argument=key.counter;request.incoming=key.incoming;
+    request.offset=offset;
     storage::encodeHex(key.peer,16,request.peer);
     return submit(request,nullptr,0,512,[completion=std::move(completion)](const Result& result,const char* bytes) {
         storage::StoredRecordHeader header;

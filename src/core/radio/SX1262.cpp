@@ -61,7 +61,7 @@ SX1262::SX1262(SPIClass* spi, int ss, int sclk, int mosi, int miso,
     memset(_packet, 0, sizeof(_packet));
 }
 
-bool SX1262::preInit() {
+bool SX1262::preInit(uint32_t budgetMs) {
     pinMode(_ss, OUTPUT);
     digitalWrite(_ss, HIGH);
 
@@ -70,7 +70,7 @@ bool SX1262::preInit() {
     const uint32_t start = millis();
     uint8_t syncmsb = 0, synclsb = 0;
     int probes = 0;
-    while (uint32_t(millis() - start) < 2000) {
+    while (uint32_t(millis() - start) < budgetMs) {
         syncmsb = readRegister(REG_SYNC_WORD_MSB_6X);
         synclsb = readRegister(REG_SYNC_WORD_LSB_6X);
         uint16_t sw = (uint16_t)(syncmsb << 8 | synclsb);
@@ -208,7 +208,8 @@ bool SX1262::waitOnBusy(unsigned long capMs) {
     if (_busy == -1) return true;
     const uint32_t started = millis();
     while (digitalRead(_busy) == HIGH) {
-        if (uint32_t(millis() - started) >= capMs) {
+        if (uint32_t(millis() - started) >= capMs ||
+            (_restarting && uint32_t(millis() - _restartAt) >= RESTART_BUDGET_MS)) {
             ++_busyTimeouts;
             failIo();
             Serial.printf("[SX1262] BUSY wait timeout after %lums (count=%lu)\n",
@@ -223,7 +224,7 @@ bool SX1262::waitOnBusy(unsigned long capMs) {
 
 void SX1262::reset() {
     _ioFailed = _sleeping = _txActive = _txFailed = false;
-    _radioOnline = _preinitDone = packetAvailable = false;
+    _radioOnline = _preinitDone = packetAvailable = _rxStopped = false;
     _imageCalBand = IMAGE_CAL_UNSUPPORTED;
     if (_reset != -1) {
         pinMode(_reset, OUTPUT);
@@ -234,15 +235,15 @@ void SX1262::reset() {
     }
 }
 
-bool SX1262::startXoscRobust() {
+bool SX1262::startXoscRobust(unsigned attempts) {
     // Retain the bounded oscillator-start retries for integrated TCXO boards.
     // A stuck BUSY cannot accept ClearDeviceErrors/SetStandby. Reset into RC,
     // then restore TCXO configuration before trying XOSC again.
-    for (unsigned attempt = 0; attempt < 6; ++attempt) {
+    for (unsigned attempt = 0; attempt < attempts; ++attempt) {
         if (attempt) {
             if (_reset == -1) return false;
             reset();
-            if (!preInit()) return false;
+            if (!preInit(2000)) return false;
             enableTCXO();
             delay(10);
             standby();
@@ -363,13 +364,23 @@ void SX1262::rxAntEnable() {
     }
 }
 
-bool SX1262::begin(uint32_t frequency) {
+bool SX1262::begin(uint32_t frequency) { return begin(frequency, false); }
+
+bool SX1262::restart() {
+    _restarting = true;
+    _restartAt = millis();
+    if (begin(_frequency, true)) receive();  // within the same deadline
+    _restarting = false;
+    return _radioOnline;
+}
+
+bool SX1262::begin(uint32_t frequency, bool once) {
     _frequency = frequency;
     reset();
     _imageCalBand = IMAGE_CAL_UNSUPPORTED;
     if (_busy != -1) { pinMode(_busy, INPUT); }
     if (!_preinitDone) {
-        if (!preInit()) {
+        if (!preInit(once ? 300 : 2000)) {
             return false;
         }
     }
@@ -389,7 +400,7 @@ bool SX1262::begin(uint32_t frequency) {
     // wedges calibration and the whole radio. Start it robustly: wait for BUSY
     // to clear, and on failure reset and reinitialize before retrying.
     standby();
-    if (!startXoscRobust()) return false;
+    if (!startXoscRobust(once ? 1 : 6)) return false;
 
     // Set regulator mode. The T-Deck Plus integrated radio works in DC-DC
     // mode; cap-style modules may need board-specific LDO-only mode.
@@ -430,13 +441,7 @@ bool SX1262::begin(uint32_t frequency) {
     setModulationParams(_sf, _bw, _cr, _ldro);
     setPacketParams(_preambleLength, _implicitHeaderMode, _payloadLength, _crcMode);
 
-    uint8_t irqBuf[8];
-    irqBuf[0] = 0xFF; irqBuf[1] = 0xFF;
-    irqBuf[2] = 0x00; irqBuf[3] = IRQ_RX_DONE_MASK_6X;
-    irqBuf[4] = 0x00; irqBuf[5] = 0x00;
-    irqBuf[6] = 0x00; irqBuf[7] = 0x00;
-    executeOpcode(OP_SET_IRQ_FLAGS_6X, irqBuf, 8);
-    enableDio2RfSwitch();
+    mapInterrupts();
 
     // Keep TCXO running between TX/RX transitions (don't fall back to RC oscillator)
     uint8_t fallback = MODE_FALLBACK_STDBY_XOSC_6X;
@@ -447,6 +452,14 @@ bool SX1262::begin(uint32_t frequency) {
     return _radioOnline;
 }
 
+// Every flag latches in the IRQ status; RX_DONE and TX_DONE also raise DIO1. Bothy: TX_DONE too, so that the service
+// task restores RX as soon as a frame is out (the radio is deaf until then) instead of on its next 10 ms pass.
+void SX1262::mapInterrupts() {
+    uint8_t buf[8] = {0xFF, 0xFF, 0x00, IRQ_RX_DONE_MASK_6X | IRQ_TX_DONE_MASK_6X, 0x00, 0x00, 0x00, 0x00};
+    executeOpcode(OP_SET_IRQ_FLAGS_6X, buf, 8);
+    enableDio2RfSwitch();
+}
+
 void SX1262::end() {
     onReceive(nullptr);
     sleep();
@@ -455,10 +468,27 @@ void SX1262::end() {
     _preinitDone = false;
 }
 
-int SX1262::beginPacket(int implicitHeader) {
+int SX1262::beginPacket(int implicitHeader, bool overDetection) {
     if (_ioFailed || _txActive) return 0;
     _txFailed = false;
-    standby();
+    // Bothy: the last look at the receiver and the command that stops it go out under one bus lock: between them the
+    // panel or the SD card could hold the bus long enough for a frame to arrive.
+    {
+        SharedSPILock bus;
+        if (!bus.locked()) { failIo(); return 0; }
+        const uint16_t irq = getIrqFlags();
+        if (irq & IRQ_RX_DONE_MASK_6X) { packetAvailable = true; return RxBusy; }
+        if (!overDetection && (irq & (IRQ_PREAMBLE_DET_MASK_6X | IRQ_HEADER_DET_MASK_6X))) return RxBusy;
+        uint8_t mode = _tcxo ? MODE_STDBY_XOSC_6X : MODE_STDBY_RC_6X;
+        executeOpcode(OP_STANDBY_6X, &mode, 1);
+    }
+    waitOnBusy(_tcxo ? handheld::sx1262_timing::tcxoTimeoutMs() : 100);
+    // Nothing arrives any more, and standby keeps the buffer: a packet that ended just before it can still be read.
+    if (getIrqFlags() & IRQ_RX_DONE_MASK_6X) {
+        _rxStopped = true;
+        packetAvailable = true;
+        return RxBusy;
+    }
     if (!ensureLoRaMode("beginPacket")) return 0;
 
     if (implicitHeader) { implicitHeaderMode(); } else { explicitHeaderMode(); }
@@ -510,6 +540,7 @@ bool SX1262::isTxBusy() {
     if (_txFailed) standby();
     uint8_t clear[2] = {0x00, IRQ_TX_DONE_MASK_6X};
     executeOpcode(OP_CLEAR_IRQ_STATUS_6X, clear, 2);
+    packetAvailable = false;  // raised by TX_DONE; the radio is in standby, no packet can be waiting
     return false;
 }
 
@@ -529,6 +560,7 @@ size_t SX1262::write(const uint8_t* buffer, size_t size) {
 }
 
 void SX1262::receive(int size) {
+    _rxStopped = false;
     standby();
     if (!ensureLoRaMode("receive")) return;
 
@@ -543,73 +575,106 @@ void SX1262::receive(int size) {
         explicitHeaderMode();
     }
 
-    // Set up DIO1 interrupt for RX done (enables packetAvailable flag)
-    if (!_onReceive) {
-        pinMode(_irq, INPUT);
-        uint8_t irqBuf[8] = {0xFF, 0xFF, 0x00, IRQ_RX_DONE_MASK_6X, 0x00, 0x00, 0x00, 0x00};
-        executeOpcode(OP_SET_IRQ_FLAGS_6X, irqBuf, 8);
-        enableDio2RfSwitch();
-        _irqPin = _irq;
-        _irqMasked = false;
-        attachInterrupt(digitalPinToInterrupt(_irq), onDio0Rise, ONHIGH_WE);  // level + wake (esp32-hal-gpio.c:240)
-    }
-
+    if (!_onReceive) mapInterrupts();
     packetAvailable = false;
 
     if (_rxen != -1) { rxAntEnable(); }
     uint8_t mode[3] = {0xFF, 0xFF, 0xFF};
     executeOpcode(OP_RX_6X, mode, 3);
+    // BUSY falls once the radio is in RX; until then the command is only accepted.
+    waitOnBusy(_tcxo ? handheld::sx1262_timing::tcxoTimeoutMs() : 100);
+
+    // DIO1 raises packetAvailable. Attached last, on a radio that took every command, with its flags cleared; a level
+    // interrupt misses nothing in between.
+    if (_ioFailed || _onReceive) return;
+    pinMode(_irq, INPUT);
+    _irqPin = _irq;
+    _irqMasked = false;
+    attachInterrupt(digitalPinToInterrupt(_irq), onDio0Rise, ONHIGH_WE);  // level + wake (esp32-hal-gpio.c:240)
+}
+
+void SX1262::releaseInterrupt() {
+    if (_irqPin < 0) return;
+    detachInterrupt(digitalPinToInterrupt(_irqPin));  // also gpio_wakeup_disable
+    _irqPin = -1;
+    _irqMasked = false;
 }
 
 int SX1262::parsePacket(int size) {
-    uint8_t buf[2] = {0};
-    executeOpcodeRead(OP_GET_IRQ_STATUS_6X, buf, 2);
-    if ((buf[1] & IRQ_RX_DONE_MASK_6X) == 0) { return 0; }
+    bool served = false;
+    const int length = readPacket(served);
+    if (_ioFailed) return length;
+    if (_rxStopped) receive();  // see beginPacket()
+    // DIO1 still high: a packet ended after the last look at the flags. Its interrupt is masked, so it is handed on
+    // here instead of by irqService() 50 ms later; otherwise the interrupt is armed again.
+    if (served && _irqPin >= 0 && digitalRead(_irqPin) == HIGH) packetAvailable = true;
+    irqService();
+    return length;
+}
 
-    uint8_t mask[2] = {0x00, IRQ_RX_DONE_MASK_6X};
-    executeOpcode(OP_CLEAR_IRQ_STATUS_6X, mask, 2);
+// Bothy: the radio keeps receiving while a packet is read, and its registers only describe the last packet. So the
+// verdict, length, signal and data are read under one bus lock, and the flags are read again at the end: RX_DONE or a
+// CRC error raised meanwhile means that they may belong to two packets. That reading is dropped and the newer packet
+// is read instead. The flags are cleared first, so that one raised from there on survives.
+int SX1262::readPacket(bool& served) {
+    bool crcOk = false;
+    int length = 0;
+    {
+        SharedSPILock bus;
+        if (!bus.locked()) { failIo(); return 0; }
+        uint8_t irq[2] = {0};
+        executeOpcodeRead(OP_GET_IRQ_STATUS_6X, irq, 2);
+        for (int attempt = 0;; ++attempt) {
+            if (_ioFailed || (irq[1] & IRQ_RX_DONE_MASK_6X) == 0) return 0;
+            served = true;
+            if (attempt == 3) { packetAvailable = true; return 0; }  // next pass
+            executeOpcode(OP_CLEAR_IRQ_STATUS_6X, irq, 2);
+            crcOk = (irq[1] & IRQ_PAYLOAD_CRC_ERROR_MASK_6X) == 0;
 
-    // Read buffer info
-    uint8_t rxinfo[2] = {0};
-    executeOpcodeRead(OP_RX_BUFFER_STATUS_6X, rxinfo, 2);
-    int pktLen = rxinfo[0];
-    _fifo_rx_addr_ptr = rxinfo[1];
+            uint8_t info[2] = {0};
+            executeOpcodeRead(OP_RX_BUFFER_STATUS_6X, info, 2);
+            length = info[0];
+            _fifo_rx_addr_ptr = info[1];
+            uint8_t signal[3] = {0};
+            executeOpcodeRead(OP_PACKET_STATUS_6X, signal, 3);
+            _rxRssi = -int(signal[0]) / 2;
+            _rxSnr = float((int8_t)signal[1]) * 0.25f;
+            _packetIndex = 0;
+            if (length >= 1 && length <= MAX_PACKET_SIZE) readBuffer(_packet, length);
+
+            uint8_t after[2] = {0};
+            executeOpcodeRead(OP_GET_IRQ_STATUS_6X, after, 2);
+            if (_ioFailed) return 0;
+            if (!(after[1] & (IRQ_RX_DONE_MASK_6X | IRQ_PAYLOAD_CRC_ERROR_MASK_6X))) break;
+            ++_rxOverruns;
+            if (!(after[1] & IRQ_RX_DONE_MASK_6X)) {
+                // A bad packet ended between the first read and the clear, which took its RX_DONE along.
+                executeOpcode(OP_CLEAR_IRQ_STATUS_6X, after, 2);
+                return 0;
+            }
+            memcpy(irq, after, 2);
+        }
+    }
 
     // Corrupted FIFO status (bus glitch / desync) — reset RX instead of
     // handing garbage upstream
-    if (pktLen < 1 || pktLen > MAX_PACKET_SIZE) {
-        Serial.printf("[SX1262] Invalid FIFO length: %d — resetting RX\n", pktLen);
+    if (length < 1 || length > MAX_PACKET_SIZE) {
+        Serial.printf("[SX1262] Invalid FIFO length: %d — resetting RX\n", length);
         receive();
         return 0;
     }
-
-    // Read RSSI/SNR before clearing IRQ
-    uint8_t pktStat[3] = {0};
-    executeOpcodeRead(OP_PACKET_STATUS_6X, pktStat, 3);
-    float rssi = -float(pktStat[0]) / 2.0;
-    float snr  = float((int8_t)pktStat[1]) * 0.25;
-
-    bool crcOk = getPacketValidity();
-
-    // Always read FIFO data for diagnostics
-    _packetIndex = 0;
-    readBuffer(_packet, pktLen);
-
-    if (_ioFailed) return 0;
     if (!crcOk) {
-        Serial.printf("[SX1262] RX CRC FAIL: %d bytes RSSI=%.0f SNR=%.1f\n",
-                      pktLen, rssi, snr);
+        Serial.printf("[SX1262] RX CRC FAIL: %d bytes RSSI=%d SNR=%.1f\n",
+                      length, _rxRssi, _rxSnr);
         // Full hex dump for diagnosis
-        for (int i = 0; i < pktLen; i++) {
+        for (int i = 0; i < length; i++) {
             Serial.printf("%02X ", _packet[i]);
             if ((i & 0x1F) == 0x1F) Serial.println();
         }
         Serial.println();
-        receive();
-        return 0;
+        return 0;  // still in continuous RX
     }
-
-    return pktLen;
+    return length;
 }
 
 int IRAM_ATTR SX1262::available() {
@@ -660,18 +725,6 @@ int IRAM_ATTR SX1262::currentRssi() {
     return -(int(byte)) / 2;
 }
 
-int SX1262::packetRssi() {
-    uint8_t buf[3] = {0};
-    executeOpcodeRead(OP_PACKET_STATUS_6X, buf, 3);
-    return -buf[0] / 2;
-}
-
-float SX1262::packetSnr() {
-    uint8_t buf[3] = {0};
-    executeOpcodeRead(OP_PACKET_STATUS_6X, buf, 3);
-    return float((int8_t)buf[1]) * 0.25;
-}
-
 uint16_t SX1262::getDeviceErrors() {
     uint8_t buf[2] = {0};
     executeOpcodeRead(OP_GET_DEVICE_ERRORS_6X, buf, 2);
@@ -684,9 +737,17 @@ void SX1262::clearDeviceErrors() {
 }
 
 uint8_t SX1262::getStatus() {
-    uint8_t buf[1] = {0};
-    executeOpcodeRead(OP_STATUS_6X, buf, 1);
-    return buf[0];
+    // Datasheet 13.5.1: the status comes back with the byte after the opcode, which executeOpcodeRead() skips.
+    if (!waitOnBusy()) return 0;
+    SharedSPILock lock;
+    if (!lock.locked()) { failIo(); return 0; }
+    _spiModem->beginTransaction(_spiSettings);
+    digitalWrite(_ss, LOW);
+    _spiModem->transfer(OP_STATUS_6X);
+    const uint8_t status = _spiModem->transfer(0x00);
+    digitalWrite(_ss, HIGH);
+    _spiModem->endTransaction();
+    return status;
 }
 
 uint8_t SX1262::getPacketType() {
@@ -701,11 +762,13 @@ uint16_t SX1262::getIrqFlags() {
     return (uint16_t)(buf[0] << 8 | buf[1]);
 }
 
-bool IRAM_ATTR SX1262::getPacketValidity() {
-    uint8_t buf[2] = {0};
-    executeOpcodeRead(OP_GET_IRQ_STATUS_6X, buf, 2);
-    executeOpcode(OP_CLEAR_IRQ_STATUS_6X, buf, 2);
-    return (buf[1] & IRQ_PAYLOAD_CRC_ERROR_MASK_6X) == 0;
+bool SX1262::clearStaleDetection(uint16_t seen, uint16_t stale) {
+    SharedSPILock bus;
+    if (!bus.locked()) { failIo(); return false; }
+    if (getIrqFlags() & ~seen) return false;
+    uint8_t buf[2] = {uint8_t(stale >> 8), uint8_t(stale)};
+    executeOpcode(OP_CLEAR_IRQ_STATUS_6X, buf, 2);  // only these: one raised after the read above survives
+    return !_ioFailed;
 }
 
 void SX1262::setFrequency(uint32_t frequency) {
@@ -882,7 +945,7 @@ uint32_t SX1262::getBitrate() {
 }
 
 void IRAM_ATTR SX1262::onDio0Rise() {
-    // Bothy: a level interrupt fires for as long as DIO1 is high (until the driver clears RX_DONE), so it is
+    // Bothy: a level interrupt fires for as long as DIO1 is high (until the driver clears RX_DONE or TX_DONE), so it is
     // masked here and armed again by irqService().
     if (_irqPin >= 0) gpio_ll_intr_disable(&GPIO, uint32_t(_irqPin));
     _irqMasked = true;
@@ -899,7 +962,7 @@ void IRAM_ATTR SX1262::onDio0Rise() {
 
 void SX1262::irqService() {
     if (!_irqMasked || _irqPin < 0) return;
-    if (digitalRead(_irqPin) == LOW) {  // served: RX_DONE was cleared
+    if (digitalRead(_irqPin) == LOW) {  // served: the flag behind it was cleared
         _irqMasked = false;
         gpio_intr_enable(gpio_num_t(_irqPin));
         return;
@@ -923,9 +986,7 @@ void SX1262::onReceive(void(*callback)(int)) {
     _onReceive = callback;
     if (callback) {
         pinMode(_irq, INPUT);
-        uint8_t buf[8] = {0xFF, 0xFF, 0x00, IRQ_RX_DONE_MASK_6X, 0x00, 0x00, 0x00, 0x00};
-        executeOpcode(OP_SET_IRQ_FLAGS_6X, buf, 8);
-        enableDio2RfSwitch();
+        mapInterrupts();
         _irqPin = _irq;
         _irqMasked = false;
         attachInterrupt(digitalPinToInterrupt(_irq), onDio0Rise, ONHIGH_WE);

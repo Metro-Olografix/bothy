@@ -21,6 +21,23 @@ constexpr unsigned long RECEIVER_PER_PART_TIMEOUT_MS = 15000;
 constexpr uint8_t MAX_ADV_RETRIES = 4;
 constexpr uint8_t MAX_PART_RETRIES = 16;
 constexpr unsigned long ADV_RETRY_MS = 8000;  // re-advertise cadence (4x fits the 40s idle cap)
+
+// BOTHY diag: the geometry a declined advertisement claims (sizes only). Resource.py packs the map with
+// t (transfer size), d (data size) and n (parts) first; anything else reads as zero.
+void advertisedSizes(const uint8_t* adv, size_t length, uint32_t out[3]) {
+    static const char keys[] = {'t', 'd', 'n'};
+    size_t at = 1;
+    for (int i = 0; i < 3; ++i) {
+        if (at + 3 > length || adv[at] != 0xA1 || adv[at + 1] != uint8_t(keys[i])) return;
+        const uint8_t head = adv[at + 2];
+        at += 3;
+        const size_t bytes = head < 0x80 ? 0 : head == 0xCC ? 1 : head == 0xCD ? 2 : head == 0xCE ? 4 : SIZE_MAX;
+        if (bytes == SIZE_MAX || bytes > length - at) return;
+        uint32_t value = bytes ? 0 : head;
+        for (size_t b = 0; b < bytes; ++b) value = (value << 8) | adv[at++];
+        out[i] = value;
+    }
+}
 }  // namespace
 
 bool RustResourceEngine::frameLinkEncrypted(uint8_t ifaceId, const uint8_t linkId[16],
@@ -42,14 +59,15 @@ bool RustResourceEngine::frameLinkEncrypted(uint8_t ifaceId, const uint8_t linkI
     if (retain) return _d.lxmf && _d.lxmf->incoming().retainControl(ifaceId, linkId, raw, rawLen, reservation);
     if (context == RustWire::CTX_RESOURCE_ADV && _out.active && _d.lxmf) {
         if (_d.lxmf->resourceSendBinding(_out.ticket, ifaceId, linkId) != _out.linkBinding) return false;
-        const auto result = _d.lxmf->offerResource(_out.ticket, ifaceId, raw, rawLen, _d.clock->nowMs());
+        const auto result = _d.lxmf->offerResource(_out.ticket, ifaceId, raw, rawLen, _d.clock->nowMs(),
+            handheld::outgoing::resourceTag(_transfer, 0));
         return result == handheld::TxOffer::Queued || result == handheld::TxOffer::Started;
     }
     return _d.pump->sendTo(ifaceId, raw, rawLen);
 }
 
 bool RustResourceEngine::frameRawPart(uint8_t ifaceId, const uint8_t linkId[16],
-                                      const uint8_t* part, size_t len) {
+                                      const uint8_t* part, size_t len, uint8_t index) {
     // Parts ride RESOURCE-context packets UNENCRYPTED at the packet layer (the blob is already
     // one Token ciphertext).
     uint8_t raw[640];
@@ -58,7 +76,8 @@ bool RustResourceEngine::frameRawPart(uint8_t ifaceId, const uint8_t linkId[16],
                                  nullptr, linkId, part, len, raw, sizeof(raw), &rawLen);
     if (!rawLen || !_d.lxmf || !_out.active ||
         _d.lxmf->resourceSendBinding(_out.ticket, ifaceId, linkId) != _out.linkBinding) return false;
-    const auto result = _d.lxmf->offerResource(_out.ticket, ifaceId, raw, rawLen, _d.clock->nowMs());
+    const auto result = _d.lxmf->offerResource(_out.ticket, ifaceId, raw, rawLen, _d.clock->nowMs(),
+        handheld::outgoing::resourceTag(_transfer, uint8_t(index + 1)));
     return result == handheld::TxOffer::Queued || result == handheld::TxOffer::Started;
 }
 
@@ -96,6 +115,7 @@ bool RustResourceEngine::startSend(handheld::outgoing::Ticket ticket, const uint
         Serial.printf("[RUST-RES] advertise_build failed (%d)\n", (int)st);
         return false;
     }
+    _transfer = uint8_t(_transfer % 3 + 1);
     _out.active = true;
     _out.linkBinding = binding;
     _out.ticket = ticket;
@@ -129,6 +149,13 @@ void RustResourceEngine::closeOutbound(Outcome outcome, bool notify) {
     if (notify && _outcome) _outcome(ticket, outcome);
 }
 
+bool RustResourceEngine::frameStarted(handheld::outgoing::Ticket ticket, uint8_t tag) {
+    if (!ownsFrame(ticket, tag)) return false;
+    const uint8_t part = tag & 15;
+    if (part && part <= _out.numParts) _out.sentParts |= 1u << (part - 1);
+    return handheld::outgoing::lostTransfer(_out.numParts, _out.sentParts) == Outcome::Unconfirmed;
+}
+
 void RustResourceEngine::cancelSend(handheld::outgoing::Ticket ticket) {
     if (!_out.active || _out.ticket != ticket) return;
     // Closing local application ownership never depends on a remote response.
@@ -141,7 +168,7 @@ void RustResourceEngine::cancelSend(handheld::outgoing::Ticket ticket) {
 void RustResourceEngine::cancelOutbound() {
     if (!frameLinkEncrypted(_out.iface, _out.linkId, _out.key, RustWire::PT_DATA,
                             RustWire::CTX_RESOURCE_ICL, _out.resourceHash, 32, true)) return;
-    closeOutbound(Outcome::NetworkFailure);
+    closeOutbound(handheld::outgoing::lostTransfer(_out.numParts, _out.sentParts));
 }
 
 void RustResourceEngine::closeInbound(bool cancel, bool keepReceipt) {
@@ -174,7 +201,7 @@ void RustResourceEngine::servePendingParts() {
         size_t len = 0;
         if (rs_handheld_rns_resource_part_emit(_d.ctx, i, part, sizeof(part), &len) != RS_HANDHELD_OK)
             return;
-        if (!frameRawPart(_out.iface, _out.linkId, part, len)) return;
+        if (!frameRawPart(_out.iface, _out.linkId, part, len, uint8_t(i))) return;
         _out.pendingParts &= ~(1u << i);
         _out.lastActivityMs = millis();
     }
@@ -228,7 +255,12 @@ bool RustResourceEngine::onLinkFrame(const uint8_t peerDest[16], const uint8_t l
                 _d.lxmf->incoming().releaseReservation(receipt);
                 Serial.println("[RUST-RES] rejection backpressured");
             }
-            Serial.printf("[RUST-RES] receiver declined ADV (%d)\n", (int)st);
+            uint32_t sizes[3] = {};
+            advertisedSizes(adv, advLen, sizes);
+            Serial.printf("[RUST-RES] receiver declined ADV (%d)%s: %lu bytes of data, %lu on the wire, %lu parts "
+                          "(limits %u, %u, %u)\n", (int)st, response ? ", a reply" : "", (unsigned long)sizes[1],
+                          (unsigned long)sizes[0], (unsigned long)sizes[2], unsigned(RS_HANDHELD_RESOURCE_DATA_MAX),
+                          unsigned(RS_HANDHELD_RESOURCE_TRANSFER_MAX), unsigned(RS_HANDHELD_RESOURCE_MAX_PARTS));
             if (response) _d.links->failResponse(ifaceId, linkId, expectedId,
                 st == RS_HANDHELD_ERR_CAPACITY || st == RS_HANDHELD_ERR_UNSUPPORTED
                     ? RustLinkManager::RequestError::Unsupported : RustLinkManager::RequestError::Invalid);
@@ -395,7 +427,7 @@ void RustResourceEngine::loop() {
     // A dead Link cannot carry terminal ICL. Close the exact local transfer
     // instead of retrying an impossible cancellation admission forever.
     if (_out.active && (!_d.lxmf || _d.lxmf->resourceSendBinding(_out.ticket, _out.iface, _out.linkId) != _out.linkBinding))
-        closeOutbound(Outcome::NetworkFailure);
+        closeOutbound(handheld::outgoing::lostTransfer(_out.numParts, _out.sentParts));
     if (_out.active) {
         servePendingParts();
         // Serving a queued part advances lastActivityMs. Sample after that work:

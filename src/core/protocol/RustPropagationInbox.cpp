@@ -92,8 +92,7 @@ bool RustPropagationInbox::ensureLink() {
         if (node && node->costFp > Nodes::MaxStampCostFp) { finish(Status::StampCostHigh); return false; }
         if (now - _stepSince >= 60000) { finish(Status::Unavailable, true); return false; }
         if (now >= _requestAt) {
-            uint8_t tag[16]; RustEntropy::fill(tag, sizeof tag);
-            rs_handheld_rns_request_path(d.ctx, _node, tag, 0, now); _requestAt = now + 10000;
+            _engine->requestRoute(_node); _requestAt = now + 10000;
         }
         _status = Status::Connecting; return false;
     }
@@ -192,21 +191,18 @@ void RustPropagationInbox::poll() {
                 const auto* manual = d.propagation->find(_node);
                 if (manual && manual->costFp > Nodes::MaxStampCostFp) { finish(Status::StampCostHigh); return; }
                 if (now >= _requestAt) {
-                    uint8_t tag[16]; RustEntropy::fill(tag, sizeof tag);
-                    rs_handheld_rns_request_path(d.ctx, _node, tag, 0, now); _requestAt = now + 10000;
+                    _engine->requestRoute(_node); _requestAt = now + 10000;
                 }
             } else if (settings.selection == Selection::Auto && now >= _requestAt) {
                 // BOTHY (2026-12-09): like LXMRouter with a known node and no path,
                 // ask for one. Candidates that lost their route (uplink off) or
                 // were restored after a reboot answer with an announce, which
                 // learn() turns back into a usable node. One request per 10 s.
-                if (const auto* known = d.propagation->nextUnrouted(now, _probe)) {
-                    uint8_t tag[16]; RustEntropy::fill(tag, sizeof tag);
-                    rs_handheld_rns_request_path(d.ctx, known->address, tag, 0, now);
-                }
-                _requestAt = now + 10000;
+                if (const auto* known = d.propagation->nextUnrouted(now, _probe)) _engine->requestRoute(known->address);
+                _requestAt = now + Nodes::ProbeIntervalMs;
             }
-            if (now - _started >= 60000) finish(Status::Unavailable);
+            if (now - _started >= (settings.selection == Selection::Auto ? d.propagation->probeWindowMs(now) : 60000))
+                finish(Status::Unavailable);
             return;
         }
         if (memcmp(_node, node->address, 16)) _index = 0;
@@ -259,8 +255,11 @@ void RustPropagationInbox::onLinkResponse(const uint8_t* value, size_t length) {
     if (_stage == Stage::ListWait) {
         uint32_t count = 0; uint8_t id[32];
         if (rs_handheld_lxmf_available_at(value, length, _index, id, &count) != RS_HANDHELD_OK) {
+            Serial.printf("[prop] message list not readable (%u bytes, first byte 0x%02x)\n", unsigned(length),
+                          length ? unsigned(value[0]) : 0u);
             finish(Status::Invalid); return;
         }
+        Serial.printf("[prop] node lists %lu message(s), at position %u\n", (unsigned long)count, unsigned(_index));
         if (_index >= count) {
             _index = 0; d.propagation->outcome(_node, true, now); finish(_skipped); return;
         }
@@ -278,9 +277,17 @@ void RustPropagationInbox::onLinkResponse(const uint8_t* value, size_t length) {
     size_t offset = 0, bytes = 0;
     if (rs_handheld_lxmf_fetched_view(value, length, &offset, &bytes) != RS_HANDHELD_OK ||
         offset > length || bytes > length - offset || bytes > RS_HANDHELD_RESOURCE_DATA_MAX) {
+        Serial.printf("[prop] fetched reply not readable (%u bytes, first byte 0x%02x)\n", unsigned(length),
+                      length ? unsigned(value[0]) : 0u);
         finish(Status::Invalid); return;
     }
-    if (!bytes) { skip(Status::Unsupported); return; }
+    if (!bytes) {
+        // LXMRouter.message_get_request answers an empty list when the message is gone or larger than the transfer
+        // limit in the request (one Resource of RS_HANDHELD_RESOURCE_DATA_MAX bytes here).
+        Serial.printf("[prop] message at position %u not sent by the node: gone, or too large for this device\n",
+                      unsigned(_index));
+        skip(Status::Unsupported); return;
+    }
     auto& codec = d.resources->_codec;
     memmove(codec, value + offset, bytes); // Also safe when the response occupies this scratch.
     uint8_t transient[32]; size_t plain = 0;

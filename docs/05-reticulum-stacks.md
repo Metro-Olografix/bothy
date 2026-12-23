@@ -130,3 +130,79 @@ rns-embedded-core/runtime, reticulum-rs-*), "awesome-reticulum" list for more.
    SMS threads), audio route switching. (Built as `app/Telephony`; since D24 it mainly owns the CMUX/PPP data link,
    with cellular calls/SMS frozen except 112.) Reference: Meck `ModemManager.cpp` (MIT), LilyGO `factory.ino` phone runtime.
 8. Power manager tying it together (`03`).
+
+## Delivery behaviour (code review fixes, 2026-12-24)
+
+Host-tested where marked; none of it has run on the device yet.
+
+- **Route on a dead interface:** when the learned path points to an interface that is down (hub disconnected) and
+  another one is up, the path is dropped and requested on every live interface: 7 requests in the first minute, then
+  one every 30 min. The message stays queued as long as that interface is down, and so do later messages for the same
+  peer. When it comes back, a full new round of 7 requests starts at once; only then can the message end FAILED. A
+  message that may use a propagation node goes there after the first round if one is reachable (with a manual choice,
+  only that node counts; while messages wait, a manual node without a route is asked for at the same pace, once for
+  all of them). A waiting message gives up the shared stamp slot and makes its stamp again later
+  (`src/core/protocol/RouteDiscovery.h`, tested). Removing the hub from the settings counts as down: such messages wait
+  until they are deleted.
+- **Message timestamps** have milliseconds, and an identity never uses one twice (same timestamp and text = same LXMF
+  message ID, dropped by the receiver as a duplicate). NVS `bothy_ts` holds a mark reserved 5 minutes ahead, written
+  only when a message or voice note goes past it, so most sends write nothing; retries keep the stored timestamp
+  (`OutgoingTimestamp.h`, tested). If the mark cannot be saved the message is refused. Consequences: with a clock that
+  is behind the mark (up to 5 minutes after a reboot, or as long as an earlier wrong future clock was ahead), new
+  messages carry the mark plus 1 ms each until the real time passes it. A factory reset erases the mark.
+- **Lost Resource proof:** if every part went out on the interface (queued is not enough) and only the final proof is
+  missing, the message is UNCONFIRMED (or goes to a propagation node), not FAILED. The same for an upload: PROP
+  UNCONFIRMED only when every part went out. Once a direct copy may have arrived, a later failure of the propagation
+  node ends as UNCONFIRMED, not as a failure (`OutgoingContract.h`, tested; not kept across a reboot).
+- **`Status::queued` and `Status::submitted`** (service snapshot): `queued` counts the messages that still need an
+  interface to send them, not storage scans, copies on the air waiting for a proof, or running transfers; `submitted`
+  counts every message, voice note and retry accepted since boot and only grows.
+- **Upload to a propagation node after a reboot:** in Auto, the upload asks for a path to the stored candidates, as the
+  inbox sync does. A search asks every candidate once, 10 s apart, and gives the last one 20 s (60 s at least, 110 s
+  with 10 candidates).
+- **Known limits (2026-12-24, not fixed):**
+  - The outbox has 20 rows. Messages waiting for offline peers keep theirs, so 20 of them block every new message until
+    one is deleted or gets through. The limit is older than the waiting.
+  - Two facts are only in RAM and lost on a reboot: the interface a peer was last reached on (a message that waited for
+    its uplink then has no known route and is sent as for an unknown peer), and "a direct copy may have arrived" (a
+    later relay failure then ends FAILED instead of UNCONFIRMED). Keeping them needs a new record format.
+- **Failed conversation delete:** the surviving outbox messages are sent again without a reboot.
+- **Boot announces** are requested once the service task is running; the earlier request could be refused and lost.
+- **"REPLY UNSUPPORTED" in a propagation sync** means a waiting message was not sent by the node (gone, or above the
+  limit Bothy asks for, about 3.6 KB), or the reply does not fit one Resource (8 parts, 3659 bytes; a list of more than
+  about 106 messages). The `[prop]` and `[RUST-RES] receiver declined ADV` log lines tell which, sizes only.
+
+## LoRa and hub interfaces (code review fixes, 2026-12-24)
+
+In `src/core/radio` and `src/core/transport`. Tested on the host: the SX1262 driver on a model of the chip
+(`tests/host/test_sx1262.cpp`), the interfaces on a fake radio and a fake socket (`test_lora_interface.cpp`,
+`test_tcp_interface.cpp`, `test_hdlc.cpp`); none of it has run on the device yet.
+
+- **LoRa recovers without a reboot.** A TX timeout drops that frame, restores RX and keeps the queue. An I/O failure
+  (BUSY or SPI lock timeout), or 3 bursts in a row that did not start or did not end (both halves of a split
+  packet count as one), resets the SX1262 and writes its configuration again after 2 s; while it does not answer the
+  delay doubles, up to 10 min. An attempt gives up at the first BUSY wait that does not end: it holds the service task
+  for 2.3 s at worst in the test, 4 s of BUSY waits by design (`SX1262::restart`; the boot path keeps its long retries).
+  Meanwhile DIO1 is detached, interrupt and wake: a dead radio that holds it high would block light sleep. A radio that fails at boot still needs a reboot.
+- **TX waits for RX.** Before a frame goes out the IRQ status is read: an unread packet or a valid header holds it back,
+  a preamble alone for the time of a preamble and a header (64 ms with D9's settings), and all detections together for
+  that plus the longest frame. The driver looks again under the bus lock when it stops RX, and once more in standby: a
+  packet that ended meanwhile is read first, and the frame waits. This is not RNode's CSMA: no
+  contention window, no random backoff (`ChannelGate.h`).
+- **RX is not restarted between packets** (as in RNode firmware), so one that arrives while the previous one is handled
+  is kept. The registers only describe the last packet, so a packet is read under one bus lock and the flags are
+  checked again at the end: if another one ended meanwhile, the reading is dropped and the newer packet is read (`SX1262::readPacket`).
+  One that ends right after that check is read on the same pass. **Known limit**, as in RNode firmware: a packet still
+  arriving can overwrite the one being read, and raises RX_DONE only later. It takes a read that starts more than a
+  preamble and a header late (64 ms with D9) and two packets of more than 256 bytes together. The CRC verdict does not
+  cover it; IFAC or the packet's own signature or encryption, where it has one, rejects the damaged data.
+  Every 30 s the chip mode is checked, and RX restarted if the radio left it.
+- **Split packets** (`SplitReassembly.h`): a first half is always 254 bytes, a shorter one is an orphaned second half and
+  is dropped. Any other packet in between drops the stored half, as RNode does.
+- **Hub framing** (`HdlcDeframer.h`): frames that share one 0x7E are all read; one with a broken escape is dropped.
+- **Hub session:** the hub's transport id and the partial frame are cleared before each connection attempt. The socket is
+  closed when the uplink goes away or the hub closes its side, nothing is sent without an uplink,
+  and a socket is only used on the uplink it was opened on (each change of uplink has its own number, `Mesh` `setUplinkUp`); an address change needs nothing, lwIP aborts the connections of the old address.
+- **IFAC and the MTU:** the tag rides on top of the 500 bytes, as in Python. With IFAC on, the Rust mask refuses a
+  Header1 packet of 485-500 bytes once the hub wrap adds 16. Reticulum's MDU leaves 483 at most, so none is expected;
+  the pump now drops a packet a driver can never send instead of holding back those behind it.

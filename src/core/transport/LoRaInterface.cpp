@@ -28,7 +28,7 @@ LoRaInterface::~LoRaInterface() {
     stop();
 }
 
-bool LoRaInterface::start() {
+bool LoRaInterface::start(bool receiving) {
     if (_changingOwner || _notifying) return false;
     if (_online) return !_maintenance;
     if (_generation == UINT32_MAX) return false;
@@ -42,24 +42,91 @@ bool LoRaInterface::start() {
     _reconfigurePending = false;
     ++_generation;
     refreshRadioTiming(true);
-    _radio->receive();
-    if (!_radio->isRadioOnline()) { stop(); return false; }
+    _gate.reset();
+    if (!receiving) _radio->receive();
+    if (!_radio->isRadioOnline()) { retire("radio failed to start"); return false; }
     Serial.println("[LORA_IF] Interface started (split-packet enabled, MTU=500)");
     return true;
 }
 
 void LoRaInterface::stop() {
+    _recovering = false;  // an explicit stop stays stopped
+    retire("interface stopped");
+    Serial.println("[LORA_IF] Interface stopped");
+}
+
+void LoRaInterface::retire(const char* cause) {
     _online = false;
     _reconfigurePending = false;
     const bool changing = _changingOwner;
     _changingOwner = true;
-    while (_txCount) removeQueued(0, handheld::TxReceiptEvent::Dropped, "interface stopped");
+    while (_txCount) removeQueued(0, handheld::TxReceiptEvent::Dropped, cause);
     _txLength = 0;
-    _splitRxLength = 0;
-    _txPending = _splitTxPending = _splitRxPending = false;
+    _split.reset();
+    _txPending = _splitTxPending = false;
     _pacingActive = false;
+    if (_radio) _radio->releaseInterrupt();  // start() -> receive() attaches it again
     _changingOwner = changing;
-    Serial.println("[LORA_IF] Interface stopped");
+}
+
+// The burst on the air did not complete. Its packet is lost (its sender retries on the missing proof); the
+// interface goes on.
+void LoRaInterface::activeTxFailed() {
+    _txPending = _splitTxPending = false;
+    _txLength = 0;
+    txStartFailed();
+}
+
+// loop() turns an I/O failure or a run of these into a recovery: not here, a producer may be on the stack.
+void LoRaInterface::txStartFailed() {
+    if (_txFailures < UINT8_MAX) ++_txFailures;
+    _nextTxMs = (uint32_t)millis() + 1000;
+    _pacingActive = true;
+    _radio->receive();
+}
+
+void LoRaInterface::beginRecovery(const char* cause) {
+    Serial.printf("[LORA_IF] %s: radio reset in %lu ms\n", cause, (unsigned long)_recoverDelayMs);
+    _recovering = true;  // before retire(): a receipt callback may call stop(), which cancels the recovery
+    _recoverAt = (uint32_t)millis() + _recoverDelayMs;
+    _txFailures = 0;
+    retire("radio failure");
+}
+
+// One bounded attempt per call (SX1262::restart()): it still blocks this task while it waits for the chip, hence the
+// growing delay between attempts.
+void LoRaInterface::pollRecovery() {
+    if (!_radio || (int32_t)((uint32_t)millis() - _recoverAt) < 0) return;
+    const bool ready = _radio->restart() && start(true);
+    if (!ready) _radio->releaseInterrupt();
+    _recovering = !ready;
+    // Back to the short delay only once a whole burst went out (pollActiveTx).
+    _recoverDelayMs = std::min(_recoverDelayMs * 2, RECOVERY_MAX_MS);
+    if (ready) {
+        Serial.println("[LORA_IF] Radio recovered");
+        return;
+    }
+    _recoverAt = (uint32_t)millis() + _recoverDelayMs;
+    Serial.printf("[LORA_IF] Radio reset failed, next in %lu s\n", (unsigned long)(_recoverDelayMs / 1000));
+}
+
+// False while a frame is arriving or waits to be read: TX would destroy it.
+bool LoRaInterface::channelClear() {
+    const uint16_t irq = _radio->getIrqFlags();
+    if (!_radio->isRadioOnline()) return false;  // loop() starts the recovery
+    // Preamble (n + 4.25 symbols) and header (8), as the peers on this channel send them.
+    const uint32_t bandwidth = _radio->getSignalBandwidth();
+    const uint64_t symbols = uint64_t(_radio->getPreambleLength()) + 13;
+    const uint32_t headerMs = bandwidth
+        ? uint32_t(((symbols << _radio->getSpreadingFactor()) * 1000 + bandwidth - 1) / bandwidth) : 0;
+    uint16_t clear = 0;
+    const auto state = _gate.poll(irq, (uint32_t)millis(), headerMs,
+        (uint32_t)ceilf(_singleFrameAirtimeMs), clear);  // the longest frame
+    if (state == handheld::ChannelGate::State::PacketWaiting) _radio->packetAvailable = true;
+    if (state != handheld::ChannelGate::State::Free) return false;
+    // Something new since that look: a packet after all. Past the hard limit beginPacket() only stops for a whole one.
+    if (clear && !_radio->clearStaleDetection(irq, clear) && !_gate.forced()) return false;
+    return _radio->isRadioOnline();
 }
 
 void LoRaInterface::beginMaintenance() {
@@ -77,8 +144,7 @@ void LoRaInterface::beginMaintenance() {
     while (_txCount) {
         removeQueued(0, handheld::TxReceiptEvent::Dropped, "maintenance");
     }
-    _splitRxPending = false;
-    _splitRxLength = 0;
+    _split.reset();
     _changingOwner = changing;
 }
 
@@ -182,14 +248,15 @@ handheld::TxOffer LoRaInterface::send_outgoing(const uint8_t* rawData, size_t ra
     // frame 2 to be lost (LoRa is half-duplex).
     if (!_online || _maintenance || (lease && (!lease->generation || !_validator ||
                   !_validator(_validatorContext, *lease)))) return reject();
-    if (_txPending || _splitTxPending || _splitRxPending || !pacingReady() || _txCount) {
+    // The same goes for a frame that is arriving or waits to be read.
+    const auto retain = [&]() {
         if (_txCount < TX_QUEUE_MAX) {
             auto& frame = _txQueue[_txCount++];
             memcpy(frame.data.data(), rawData, rawLen);
             frame.length = rawLen;
             frame.queuedAt = static_cast<uint32_t>(millis());
             frame.lease = lease ? *lease : handheld::TxLease{};
-            if (_splitRxPending) {
+            if (_split.pending()) {
                 Serial.printf("[LORA_IF] TX deferred (split RX pending, %d in queue)\n", (int)_txCount);
             } else {
                 Serial.printf("[LORA_IF] TX queued (%d in queue)\n", (int)_txCount);
@@ -199,12 +266,19 @@ handheld::TxOffer LoRaInterface::send_outgoing(const uint8_t* rawData, size_t ra
             return TxOffer::Blocked;
         }
         return TxOffer::Queued;
-    }
+    };
+    if (_txPending || _splitTxPending || _split.pending() || !pacingReady() || _txCount || !channelClear())
+        return retain();
 
     // Validity is checked before the first physical frame. Once begun, a split
     // exchange is atomic even when its on-air duration exceeds the wait ceiling.
     if (lease && !_validator(_validatorContext, *lease)) return reject();
-    if (!transmitNow(rawData, rawLen)) return TxOffer::Blocked;
+    switch (transmitNow(rawData, rawLen)) {
+        case TxStart::Refused: return reject();
+        case TxStart::Deferred: return retain();
+        case TxStart::Failed: return TxOffer::Blocked;
+        case TxStart::Started: break;
+    }
     notifyReceipt(receipt, handheld::TxReceiptEvent::Started);
     return TxOffer::Started;
 }
@@ -245,24 +319,28 @@ uint32_t LoRaInterface::txWaitBudgetMs(uint32_t packets) const {
 bool LoRaInterface::drainTx() {
     if (_changingOwner || _notifying || !_online || _maintenance) return false;
     discardExpired();
-    if (!_online || _txPending || _splitTxPending || _splitRxPending || !pacingReady() || !_txCount)
+    if (!_online || _txPending || _splitTxPending || _split.pending() || !pacingReady() || !_txCount) {
+        _gate.reset();  // it only measures how long a frame that could go out has waited for the channel
         return false;
+    }
     while (_txCount && !queueLive(_txQueue[0]))
         removeQueued(0, handheld::TxReceiptEvent::Dropped,
                      _txQueue[0].lease.generation ? "lease expired or retired" : "raw queue deadline");
-    if (!_txCount) return false;
-    if (transmitNow(_txQueue[0].data.data(), _txQueue[0].length)) {
-        removeQueued(0, handheld::TxReceiptEvent::Started);
-        return true;
+    if (!_txCount || !_online || !channelClear()) return false;
+    switch (transmitNow(_txQueue[0].data.data(), _txQueue[0].length)) {
+        case TxStart::Started:
+            removeQueued(0, handheld::TxReceiptEvent::Started);
+            return true;
+        case TxStart::Refused:
+            removeQueued(0, handheld::TxReceiptEvent::Dropped, "cannot be sent");
+            return false;
+        case TxStart::Deferred:
+        case TxStart::Failed: break;  // accepted packets stay queued; a failure is retried after a second
     }
-    // A driver failure must not spin or remove an accepted packet. Retry on the next second.
-    _nextTxMs = (uint32_t)millis() + 1000;
-    _pacingActive = true;
-    _radio->receive();
     return false;
 }
 
-bool LoRaInterface::transmitNow(const uint8_t* data, size_t len) {
+LoRaInterface::TxStart LoRaInterface::transmitNow(const uint8_t* data, size_t len) {
     refreshRadioTiming();
     // Copy before touching the radio; split frame two never allocates or depends
     // on a queue slot that can be compacted during the active burst.
@@ -271,7 +349,7 @@ bool LoRaInterface::transmitNow(const uint8_t* data, size_t len) {
         size_t masked = 0;
         if (!handheld::ifac::hooks.mask(0, data, len, _txData.data(), _txData.size(), &masked) || masked == 0) {
             Serial.printf("[LORA_IF] TX DROPPED: IFAC mask failed (%d bytes)\n", (int)len);
-            return false;
+            return TxStart::Refused;
         }
         len = masked;
     } else {
@@ -280,6 +358,11 @@ bool LoRaInterface::transmitNow(const uint8_t* data, size_t len) {
     _txLength = len;
     uint8_t header = (uint8_t)(random(256)) & RNODE_NIBBLE_SEQ;
     bool needsSplit = (len > RNODE_SINGLE_MTU);
+    const auto failed = [this] { txStartFailed(); return TxStart::Failed; };
+    // The IFAC tag above takes long enough for a packet to arrive: beginPacket() looks again before it stops RX.
+    const int ready = _radio->beginPacket(0, _gate.forced());
+    if (ready == BoardRadio::RxBusy) return TxStart::Deferred;
+    if (ready != 1) return failed();
 
     if (needsSplit) {
         header |= RNODE_FLAG_SPLIT;
@@ -289,10 +372,9 @@ bool LoRaInterface::transmitNow(const uint8_t* data, size_t len) {
         Serial.printf("[LORA_IF] TX SPLIT: %d bytes in 2 frames (seq=0x%02X)\n",
             (int)len, header & RNODE_NIBBLE_SEQ);
 
-        if (!_radio->beginPacket()) return false;
         if (_radio->write(header) != 1 || _radio->write(_txData.data(), firstLen) != firstLen)
-            return false;
-        if (!_radio->endPacket(true)) { _radio->receive(); return false; }
+            return failed();
+        if (!_radio->endPacket(true)) return failed();
 
         // Save remaining data for second frame
         _splitTxPending = true;
@@ -302,15 +384,15 @@ bool LoRaInterface::transmitNow(const uint8_t* data, size_t len) {
             (int)firstLen, (int)(len - firstLen));
     } else {
         // Single frame: fits in one LoRa packet
-        if (!_radio->beginPacket()) return false;
         if (_radio->write(header) != 1 || _radio->write(_txData.data(), len) != len)
-            return false;
-        if (!_radio->endPacket(true)) { _radio->receive(); return false; }
+            return failed();
+        if (!_radio->endPacket(true)) return failed();
 
         Serial.printf("[LORA_IF] TX %d+1 bytes (hdr=0x%02X)\n", (int)len, header);
     }
 
     _txPending = true;
+    _gate.reset();
     // TX-complete gates the next packet. No percentage-based duty-cycle delay.
     _pacingActive = false;
 
@@ -329,7 +411,7 @@ bool LoRaInterface::transmitNow(const uint8_t* data, size_t len) {
         _airtimeWindowStart = txNow;
     }
     _airtimeAccumMs += airtimeMs;
-    return true;
+    return TxStart::Started;
 }
 
 bool LoRaInterface::pollBeforeBlockingWork() {
@@ -339,6 +421,7 @@ bool LoRaInterface::pollBeforeBlockingWork() {
             // Maintenance must retain an incomplete burst for its failure/reset
             // policy; losing the radio does not make that burst drained.
             if (_maintenance) _maintenanceTxFailed = true;
+            else if (_radio) activeTxFailed();
             else stop();
         } else pollActiveTx(_maintenance, false);
     }
@@ -351,10 +434,15 @@ void LoRaInterface::pollActiveTx(bool completionOnly, bool drainQueued) {
             if (_radio->txFailed()) {
                 Serial.println("[LORA_IF] TX failed before complete burst");
                 if (completionOnly) _maintenanceTxFailed = true;
-                else stop();
+                else activeTxFailed();
                 return;
             }
             _txPending = false;
+            if (!_splitTxPending) {  // the whole burst, not the first half of one whose second half always fails
+                _txFailures = 0;
+                _recoverDelayMs = RECOVERY_MIN_MS;
+            }
+            _radio->irqService();  // TX_DONE masked DIO1; arm it again for what follows
 
             // If split TX pending, send the second frame immediately
             if (_splitTxPending) {
@@ -366,9 +454,9 @@ void LoRaInterface::pollActiveTx(bool completionOnly, bool drainQueued) {
                     // controller's explicit failure/reset policy. It is not a
                     // drained burst and must not be silently retried or freed.
                     if (completionOnly) _maintenanceTxFailed = true;
-                    else stop();
+                    else activeTxFailed();
                 };
-                if (!_radio->beginPacket()) { failed(); return; }
+                if (_radio->beginPacket() != 1) { failed(); return; }
                 if (_radio->write(_splitTxHeader) != 1 ||
                     _radio->write(_txData.data() + RNODE_SINGLE_MTU, frame2Size) != frame2Size) {
                     failed(); return;
@@ -392,10 +480,18 @@ void LoRaInterface::pollActiveTx(bool completionOnly, bool drainQueued) {
     }
 }
 
+// A second pass, and only one, when a packet ended while the first was read: DIO1 is masked then and wakes nobody.
 void LoRaInterface::loop() {
+    pass();
+    if (_radio && _radio->packetAvailable) pass();
+}
+
+void LoRaInterface::pass() {
     if (_maintenance) { pollMaintenance(); return; }
+    if (_recovering && !_changingOwner && !_notifying) { pollRecovery(); return; }
     if (!_online || !_radio || _changingOwner || _notifying) return;
-    if (!_radio->isRadioOnline()) { stop(); return; }
+    if (!_radio->isRadioOnline()) { beginRecovery("radio I/O failure"); return; }
+    if (_txFailures >= TX_FAILURES_BEFORE_RESET) { beginRecovery("repeated TX failures"); return; }
     _radio->irqService();  // Bothy: DIO1 is a masked level interrupt (docs/03 "Wake pins")
     refreshRadioTiming();
     discardExpired();
@@ -403,12 +499,10 @@ void LoRaInterface::loop() {
     if (_txPending) { pollActiveTx(false); return; }
 
     // Split RX timeout: discard stale partial packets and drain deferred TX
-    if (_splitRxPending && (millis() - _splitRxTimestamp > _splitRxTimeoutMs)) {
-        unsigned long age = millis() - _splitRxTimestamp;
+    const unsigned long age = _split.age((uint32_t)millis());
+    if (_split.expire((uint32_t)millis(), _splitRxTimeoutMs)) {
         Serial.printf("[LORA_IF] RX SPLIT timeout after %lums (limit=%lums frame=%.0fms), discarding partial\n",
                       age, _splitRxTimeoutMs, _singleFrameAirtimeMs);
-        _splitRxPending = false;
-        _splitRxLength = 0;
     }
 
     // Periodic RX debug
@@ -418,22 +512,29 @@ void LoRaInterface::loop() {
         int rssi = _radio->currentRssi();
         uint8_t status = _radio->getStatus();
         Serial.printf("[LORA_IF] RX: RSSI=%d dBm, status=0x%02X\n", rssi, status);
+        // RX is continuous and nothing restarts it after each packet: check that the radio is still in it.
+        if (_radio->isRadioOnline() && !_radio->packetAvailable && !BoardRadio::statusIsReceiving(status)) {
+            Serial.println("[LORA_IF] Radio was not receiving: RX restarted");
+            _radio->receive();
+        }
     }
 
     if (!_radio->packetAvailable) { drainTx(); return; }
     _radio->packetAvailable = false;
 
+    // Bothy: the SX1262 stays in continuous RX across packets (as in RNode firmware). receive() would go through
+    // standby and lose a packet that arrives while this one is handled, so only TX and errors call it.
     int packetSize = _radio->parsePacket();
+    _gate.reset();
     if (packetSize <= RNODE_HEADER_L) {
         if (packetSize > 0) {
             Serial.printf("[LORA_IF] RX runt packet (%d bytes), discarding\n", packetSize);
         }
-        _radio->receive();
         return;
     }
 
     uint8_t raw[MAX_PACKET_SIZE];
-    if (packetSize > static_cast<int>(sizeof(raw))) { _radio->receive(); return; }
+    if (packetSize > static_cast<int>(sizeof(raw))) return;
     memcpy(raw, _radio->packetBuffer(), packetSize);
 
     // Capture signal quality before any further processing
@@ -447,70 +548,43 @@ void LoRaInterface::loop() {
 
     // A saved retune waits for the existing split, not an endless stream of
     // replacement first halves. Preserve its original deadline and bytes.
-    if (_reconfigurePending && isSplit && (!_splitRxPending || seq != _splitRxSeq)) {
-        if (!drainTx() && !_txPending) _radio->receive();
+    if (_reconfigurePending && isSplit && (!_split.pending() || seq != _split.seq())) {
+        drainTx();
         return;
     }
 
     if (isSplit) {
-        // Split packet handling
-        if (!_splitRxPending) {
-            // First frame of a split packet
-            _splitRxPending = true;
-            _splitRxSeq = seq;
-            memcpy(_splitRxBuffer.data(), raw + RNODE_HEADER_L, payloadSize);
-            _splitRxLength = payloadSize;
-            _splitRxTimestamp = millis();
-
-            Serial.printf("[LORA_IF] RX SPLIT frame 1: %d bytes (seq=0x%02X), RSSI=%d, SNR=%.1f, timeout=%lums\n",
-                payloadSize, seq, _lastRxRssi, _lastRxSnr, _splitRxTimeoutMs);
-            _radio->receive();
-            return;
-        } else if (seq == _splitRxSeq) {
-            // Second frame matches — reassemble
-            Serial.printf("[LORA_IF] RX SPLIT frame 2: %d bytes (seq=0x%02X), RSSI=%d, SNR=%.1f, age=%lums\n",
-                payloadSize, seq, _lastRxRssi, _lastRxSnr, millis() - _splitRxTimestamp);
-
-            const size_t totalSize = _splitRxLength + payloadSize;
-            _splitRxPending = false;
-
-            Serial.printf("[LORA_IF] RX SPLIT reassembled: %d bytes total\n", (int)totalSize);
-
-            // RX-side MTU cap (mirrors the TX-side check): two adversarial 255-byte
-            // frames can reassemble past the on-air MTU — drop, don't hand up.
-            if (totalSize > ON_AIR_MTU) {
-                Serial.printf("[LORA_IF] RX SPLIT over MTU (%d) — dropped\n", (int)totalSize);
-                _splitRxLength = 0;
-                if (!drainTx() && !_txPending) _radio->receive();
-                return;
-            }
-            memcpy(_splitRxBuffer.data() + _splitRxLength, raw + RNODE_HEADER_L, payloadSize);
-
-            deliver(_splitRxBuffer.data(), totalSize);
-            _splitRxLength = 0;
-
-            // Drain any TX that was deferred during split RX hold
-            if (!drainTx() && !_txPending) _radio->receive();
-            return;
-        } else {
-            // Different split packet's frame 1 arrived — the previous split is lost.
-            // This happens when frame 2 was missed (radio was busy, collision, etc.)
+        const uint32_t now = (uint32_t)millis();
+        const bool replaced = _split.pending() && seq != _split.seq();
+        if (replaced)
             Serial.printf("[LORA_IF] RX SPLIT new seq (had 0x%02X, got 0x%02X), previous frame 2 lost\n",
-                _splitRxSeq, seq);
-            _splitRxSeq = seq;
-            memcpy(_splitRxBuffer.data(), raw + RNODE_HEADER_L, payloadSize);
-            _splitRxLength = payloadSize;
-            _splitRxTimestamp = millis();
-            _radio->receive();
-            return;
+                          _split.seq(), seq);
+        const unsigned long splitAge = _split.age(now);
+        switch (_split.push(seq, raw + RNODE_HEADER_L, payloadSize, now)) {
+            case handheld::SplitReassembly::Result::First:
+                Serial.printf("[LORA_IF] RX SPLIT frame 1: %d bytes (seq=0x%02X), RSSI=%d, SNR=%.1f, timeout=%lums\n",
+                              payloadSize, seq, _lastRxRssi, _lastRxSnr, _splitRxTimeoutMs);
+                return;
+            case handheld::SplitReassembly::Result::Orphan:
+                Serial.printf("[LORA_IF] RX SPLIT frame 2 without frame 1: %d bytes (seq=0x%02X), dropped\n",
+                              payloadSize, seq);
+                break;
+            case handheld::SplitReassembly::Result::Complete:
+                Serial.printf("[LORA_IF] RX SPLIT frame 2: %d bytes (seq=0x%02X), RSSI=%d, SNR=%.1f, age=%lums, "
+                              "%d bytes total\n",
+                              payloadSize, seq, _lastRxRssi, _lastRxSnr, splitAge, (int)_split.size());
+                deliver(_split.data(), _split.size());
+                break;
         }
+        drainTx();  // whatever was deferred while the second half was awaited
+        return;
     }
 
-    // Non-split packet while waiting for split frame 2:
-    // Process the non-split packet normally but KEEP the split buffer.
-    // Frame 2 may still arrive after this interleaving packet.
-    if (_splitRxPending) {
-        Serial.printf("[LORA_IF] RX non-split %d bytes while awaiting split frame 2 (kept)\n", payloadSize);
+    // The halves of a split packet are sent back to back: another packet here means the second half was missed.
+    // RNode drops the first half too. Keeping it only held TX back until the timeout.
+    if (_split.pending()) {
+        Serial.println("[LORA_IF] RX SPLIT frame 2 lost, first half dropped");
+        _split.reset();
     }
 
     // Bothy: also the Reticulum flags and hops bytes (bit 7 of flags = IFAC present), for D8 bring-up. They carry
@@ -520,10 +594,6 @@ void LoRaInterface::loop() {
                   payloadSize > 1 ? unsigned(raw[RNODE_HEADER_L + 1]) : 0u, _lastRxRssi, _lastRxSnr);
 
     deliver(raw + RNODE_HEADER_L, payloadSize);
-
-    if (!_txPending) {
-        _radio->receive();
-    }
 }
 
 float LoRaInterface::airtimeUtilization() const {

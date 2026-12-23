@@ -136,6 +136,7 @@ private:
     uint32_t memo_started_ms_ = 0;
     uint32_t memo_gen_ = 0;  // invalidates timers of a take or playback that already ended
     bothy::net::DataPolicy data_;
+    uint32_t submitted_ = 0, last_submitted_ = 0;  // messages accepted, id of the newest
     uint32_t data_gen_ = 0;  // invalidates link timers after a down
     uint32_t wifi_gen_ = 0, hub_gen_ = 0;
     struct RrcRoomLines {

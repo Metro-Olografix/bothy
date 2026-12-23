@@ -388,14 +388,14 @@ log's `awake` column show them. The CPU still drops to 80 MHz when idle while a 
 | `panel` | an e-paper refresh runs (0.7 to 1.2 s) | the task blocks on BUSY with the panel mid-waveform |
 | `light` | front light or keyboard backlight on | their PWM stops in light sleep |
 | `audio` | a voice note is recording or playing | on top of the I2S driver's own lock |
-| `wifi` | the Wi-Fi station is on | its sleep modes are not measured yet (Wi-Fi comes after LoRa + LTE, D38) |
+| `wifi` | the Wi-Fi radio is on (`app/WifiLink`), also for a scan with Wi-Fi off in Settings | its sleep modes are not measured yet (Wi-Fi comes after LoRa + LTE, D38) |
 
 **Wake pins.** All five are level interrupts with wake (`pm::wakeAttach`). The handler masks its own pin
 (`pm::maskFromIsr`) and wakes its task; the task arms the pin again once the level is gone (`pm::rearm`).
 
 | Pin | Level | Wakes | Armed again |
 |---|---|---|---|
-| LoRa DIO1 (5) | HIGH until the driver clears RX_DONE | the service task (`runtime/ServiceWake.h`) | `SX1262::irqService` on every interface pass, when DIO1 is low; after 50 ms still high the packet flag is raised again |
+| LoRa DIO1 (5) | HIGH until the driver clears RX_DONE, or TX_DONE (since 2026-12-24: RX is restored at once after a frame, not on the next 10 ms pass) | the service task (`runtime/ServiceWake.h`) | `SX1262::irqService` on every interface pass and right after a packet is read, when DIO1 is low; after 50 ms still high the packet flag is raised again. Detached (interrupt and wake) while the radio has failed or LoRa is stopped |
 | Keyboard INT (15) | LOW while the TCA8418 holds events | the `kbd` task | after the FIFO is empty and INT_STAT cleared |
 | Touch INT (12) | LOW while a report waits | the UI loop | after the reports are read |
 | BOOT (0) | LOW while pressed | the UI loop | when released |

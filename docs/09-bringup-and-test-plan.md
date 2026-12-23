@@ -104,6 +104,8 @@ Before the first flash the factory image was saved with `esptool read-flash 0 0x
 | firmware `tdeckmax` (voice notes, D21/D24) | ES8311 driver: mic 2 s at 16 kHz in 2005 ms, left slot RMS ~1270 in a room, right 0. Memo pipeline (MemoUi → memo controller → voice worker → Codec2 700C): a 6.1 s memo recorded, reviewed and discarded from the console (`memo <hash>`, `memo discard`). Two fixes on the way: the UI task must run `AudioCoordinator::poll()` (ratspeak does it in AudioNotify) or the worker never gets the audio hardware; capture DMA buffering raised to 240 ms |
 | firmware `tdeckmax` (GNSS, haptics, touch) | GNSS: UART2 at 38400 baud detected, NMEA parsed (482 sentences in 4 min), approximate time from the module correct, **0 satellites indoors** (no fix yet). DRV2605**L** (device id 7) ready; "Strong Buzz" ran (GO set, self-cleared after 203 ms); not felt yet. Touch driver `hal/Touch` (CST66xx) ready, no spurious reports at rest |
 | firmware `tdeckmax` (2026-12-09, propagation and GNSS) | Propagation candidates are restored from flash at boot (`[prop] N propagation node(s) restored from flash`, D34); with none heard yet, `prop` shows 0 candidates and the sync ends PROP UNAVAILABLE (expected). GNSS: status bar shows `➤0` indoors; by a window 0-6 satellites, a fix with 4, clock set from it. `gps ubx`: UBX-NAV-TIMEUTC answered, flags 0x37, ~110 ns (D35). |
+| firmware `tdeckmax` (2026-12-24, delivery fixes, **to be run**) | 1) Boot: boot announces go out. 2) Learn a peer through the hub, take the hub down with LoRa up, send: `[RUST-LXMF] route on an interface that is down; asking again`, then delivery over LoRa. 3) Two identical messages in a row: two at the receiver. 4) After a reboot, a message for an offline peer reaches the propagation node without waiting for its announce. 5) `[prop] saving propagation nodes failed` no longer appears right after a node is heard. 6) `prop` sync against the node that gave REPLY UNSUPPORTED: note the `[prop]` / `declined ADV` line. 7) Hub-only peer, hub down for over 10 min: two messages stay queued, and both go out within seconds of the hub coming back. 8) Send, reboot without a clock source, send the same text: two messages at the receiver. 9) `mesh`: `queued` is 0 with an empty outbox and once a message is on the air. 10) Hub IFAC edit: still in force after a reboot. |
+| firmware `tdeckmax` (2026-12-24, LoRa and hub interfaces, **to be run**) | 1) Log every 30 s: `[LORA_IF] RX: RSSI=... status=0x..` with chip mode 5 (0x5x or 0xDx), and no `Radio was not receiving`. 2) An hour of RX on battery with light sleep: packets keep arriving (RX is no longer restarted after each one), also a split one (`RX SPLIT frame 2`). 3) `announce` and `probe`: TX goes out, RX comes back, `power why` shows DIO1 low at rest (TX_DONE now raises it). 4) Two long messages from an RNode back to back: both arrive. 5) Wi-Fi off with the hub connected: `mesh`/`hub` shows it down at once; on again: it reconnects. 6) If a TX timeout or BUSY timeout is ever logged: LoRa comes back by itself (`Radio recovered`), and between attempts `power` still shows light sleep |
 | firmware `tdeckmax` (2026-12-09, I2C) | Regression from the `kbd` task: `[pwr] BQ27220 not answering` at every boot (`requestFrom` returned 0-1 of 2 bytes: another task's transaction overwrote Wire's shared count and buffer), battery `--` for 30 s. With `hal::I2cGuard` on every Wire user: first gauge read good on two boots in a row; keyboard and touch ready. |
 | firmware `tdeckmax` soak | 30 min with mesh, modem (CMUX, no SIM) and UI: no reset, heap steady at ~133 KB internal, 362 CMUX frames / 0 bad, 5 paths. The service reported 1 unread LXMF message (content not logged) |
 | firmware `tdeckmax` (M1) | Boots in ~10 s to the UI; LittleFS formatted on first boot (the factory image's data did not mount, `-84`); identity created (`[IDMGR] Created identity 0`), LoRa interface up, boot announce sent (209 bytes, ratcheted), announces received (Reticulum flags `0x71`/`0x51`: header type 2 via a transport node, **no IFAC bit**), one `lxmf.delivery` node discovered at 2 hops, 3 paths after ~2 min. E-paper refreshes under the shared SPI lock: partial 701 ms, full 1208 ms, LoRa RX keeps running |
@@ -164,6 +166,31 @@ with M4/M5. Driver notes found while writing them:
 - LilyGO's `HynTouch` uses the legacy ESP-IDF I2C driver; on Arduino 3.3 (new I2C master driver) Bothy talks to the
   touch chip through `Wire` with HynTouch's register protocol instead. TODO(M0): pick the driver from the dumps.
 - `AT+SIMCOMATI` (named in `02`) is not in the V1.09 manual; `test_modem` sends it and accepts `ERROR`.
+
+## End-to-end tests (`tools/e2e`, 2026-12-24: all 9 scenarios passed on the device)
+
+`tools/e2e/run.sh` drives the device over USB against Python RNS/LXMF on the PC: LoRa through an RNode, the hub over
+Wi-Fi. Scenarios, needs, firewall and what is put back at the end: `tools/e2e/README.md`. The runner itself was
+checked with `--self-test` (a simulated device over TCP); the 9 scenarios then passed on the real device with a Heltec RNode (2026-12-24).
+
+The firmware side is the `dbg` console of the dev env (`src/boards/tdeckmax/app/DebugConsole.h`). Every answer is one
+line, `[dbg] {"cmd":...,"ok":true|false,...}`:
+
+| Command | Answer |
+|---|---|
+| `dbg state` | own LXMF address, radio silence, LoRa / Wi-Fi (`saved` = read back from flash, `switch` = in RAM, `effective`) / LTE / uplink / hub (connected, override), paths, links, queued, submitted, internal heap (free, minimum, largest block), uptime, reset reason |
+| `dbg path <hex>` | known, hops, interface (`lora`, `hub`), RSSI and SNR of the last LoRa frame |
+| `dbg reqpath <hex> [fresh]` | path request sent; `fresh` drops the known path first |
+| `dbg announce` | announce sent or queued |
+| `dbg send <hex> <bytes> <nonce>` | message `e2e:<nonce>:<filler>` stored for sending: length, SHA-256. The same nonce is never sent twice |
+| `dbg status <nonce>` | LXMF status, delivered / pending / failed (messages sent since boot) |
+| `dbg recv <hex> <nonce>` | whether the test message with that nonce came from that peer: length, SHA-256 |
+| `dbg purge <hex> <nonce> <sha256>` | number of records deleted: only those with that nonce and that text, one by one; never a conversation |
+| `dbg hub <host> <port>`, `dbg hub off` | hub in RAM only, without an access code; `dbg state` says when it is on. Edits of the network settings made meanwhile are applied and saved when it ends |
+| `dbg reboot` | restart once every write is done (up to 120 s) and no network setting waits to be saved (`net_unsaved`); otherwise an error and no reset, unlike the Power menu |
+
+First run on the device: `dbg state` by hand, then `tools/e2e/run.sh hub-path`; before and after, the console's `hub` must say
+"hub set" and "access code (IFAC) hub stored" if they were.
 
 ## Acceptance tests (phase-1 "daily carry")
 

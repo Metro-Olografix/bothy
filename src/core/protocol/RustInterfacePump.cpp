@@ -416,7 +416,9 @@ bool RustInterfacePump::syncInterfaceFacts() {
                 interfaceBitrate(id), generation && (live & (1u << id)) ? 1 : 0) != RS_HANDHELD_OK)
             return false;
         // LoRa split assembly, TCP, Auto and AP receive/egress paths all enforce
-        // the same 500-byte clear-packet budget. No handheld IFAC is configured.
+        // the same 500-byte clear-packet budget. An IFAC tag rides on top of it
+        // (8 bytes on LoRa, 16 on TCP), as in Python: the drivers have room.
+        // A smaller capacity here would also refuse every Link.
         // Publish only against this exact live owner generation.
         if (generation && rs_handheld_rns_update_interface_capacity(_ctx, id, generation, 500)
                 != RS_HANDHELD_OK)
@@ -495,14 +497,16 @@ bool RustInterfacePump::leaseLive(const handheld::TxLease& lease) {
 }
 
 bool RustInterfacePump::sendLeased(const uint8_t* data, size_t len, const handheld::TxLease& lease) {
-    if (lease.receipt().valid()) {
-        const auto offer = offerReceipt(data, len, lease);
-        return offer == handheld::TxOffer::Started || offer == handheld::TxOffer::Queued;
-    }
-    const bool sent = writeLeased(data, len, lease);
-    if (sent) ++_counters.txFrames;
+    return accepted(offerLeased(data, len, lease));
+}
+
+handheld::TxOffer RustInterfacePump::offerLeased(const uint8_t* data, size_t len,
+                                               const handheld::TxLease& lease) {
+    if (lease.receipt().valid()) return offerReceipt(data, len, lease);
+    const auto offer = writeLeased(data, len, lease);
+    if (accepted(offer)) ++_counters.txFrames;
     else ++_counters.txDropped;
-    return sent;
+    return offer;
 }
 
 handheld::TxOffer RustInterfacePump::offerReceipt(const uint8_t* data, size_t len,
@@ -520,14 +524,16 @@ handheld::TxOffer RustInterfacePump::offerReceipt(const uint8_t* data, size_t le
         else if (offer == TxOffer::Rejected) ++_counters.txDropped;
         return offer;
     }
-    if (writeLeased(data, len, lease)) {
+    const auto written = writeLeased(data, len, lease);
+    if (accepted(written)) {
         ++_counters.txFrames;
         receiptHook(this, lease.receipt(), handheld::TxReceiptEvent::Started);
         return TxOffer::Started;
     }
     // A failed socket write may retire its connection. Capacity alone retains
-    // ownership with the producer; a lost session terminates this receipt.
-    if (!leaseLive(lease)) {
+    // ownership with the producer; a lost session, or a packet the driver can
+    // never send, terminates this receipt.
+    if (written == TxOffer::Rejected || !leaseLive(lease)) {
         ++_counters.txDropped;
         receiptHook(this, lease.receipt(), handheld::TxReceiptEvent::Dropped);
         return TxOffer::Rejected;
@@ -543,20 +549,22 @@ bool RustInterfacePump::sendRetainedTo(uint8_t id, const uint8_t* data, size_t l
     return sendLeased(data, len, lease);
 }
 
-bool RustInterfacePump::writeLeased(const uint8_t* data, size_t len, const handheld::TxLease& lease) {
-    if (!data || !len || len > 500 || !leaseLive(lease)) return false;
+handheld::TxOffer RustInterfacePump::writeLeased(const uint8_t* data, size_t len,
+                                               const handheld::TxLease& lease) {
+    using handheld::TxOffer;
+    if (!data || !len || len > 500 || !leaseLive(lease)) return TxOffer::Rejected;
     const uint8_t id = lease.interfaceId;
-    bool sent = false;
-    if (id == LORA_IFACE_ID) sent = _lora->sendLeased(data, len, lease);
+    if (id == LORA_IFACE_ID) return _lora->offerLeased(data, len, lease);
 #if HAS_TCP_CLIENT
-    else if (id >= TCP_IFACE_BASE && id < TCP_IFACE_BASE + _tcpCount)
-        sent = _tcp[id - TCP_IFACE_BASE]->sendRaw(data, len);
+    if (id >= TCP_IFACE_BASE && id < TCP_IFACE_BASE + _tcpCount)
+        return _tcp[id - TCP_IFACE_BASE]->offerRaw(data, len);
 #endif
+    bool sent = false;
 #if HAS_WIFI
-    else if (id == AUTO_IFACE_ID) sent = _auto->sendRaw(data, len);
+    if (id == AUTO_IFACE_ID) sent = _auto->sendRaw(data, len);
     else if (id == WIFI_AP_IFACE_ID) sent = _wifiAp->sendRaw(data, len);
 #endif
-    return sent;
+    return sent ? TxOffer::Started : TxOffer::Blocked;
 }
 
 bool RustInterfacePump::sendTo(uint8_t id, const uint8_t* data, size_t len) {
@@ -581,7 +589,7 @@ bool RustInterfacePump::sendAllExcept(const uint8_t* data, size_t len, uint8_t e
         if (id == excludedIface || !(targets & (1u << id))) continue;
         lease.interfaceId = id;
         lease.generation = syncGeneration(id);
-        sent |= writeLeased(data, len, lease);
+        sent |= accepted(writeLeased(data, len, lease));
     }
     if (sent) ++_counters.txFrames;
     else ++_counters.txDropped;
@@ -634,7 +642,9 @@ void RustInterfacePump::drainOutbound() {
             bool completed = !leaseLive(lease);
             if (!alive()) return;
             if (!completed) {
-                completed = sendLeased(frame->data, frame->length, lease);
+                // Only Blocked is backpressure. A refused packet is done with: kept, it
+                // would hold back everything queued behind it until it expired.
+                completed = offerLeased(frame->data, frame->length, lease) != handheld::TxOffer::Blocked;
                 if (!alive()) return; // callback may have freed the old context
                 if (!completed) completed = !leaseLive(lease);
                 if (!alive()) return;

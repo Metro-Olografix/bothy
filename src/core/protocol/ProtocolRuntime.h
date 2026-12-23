@@ -62,6 +62,8 @@ public:
     // Bothy (D8, D25): the Rust context, for the network policy (IFAC, stamps, ratchets). Use it only from the
     // device-service task that owns the protocol, or before that task starts.
     rs_handheld_rns_t* context() { return _ctx; }
+    // The clock every FFI call must use (64-bit, never millis()).
+    uint64_t nowMs() { return _clock.nowMs(); }
     bool lifecycleReady() const { return _identityLoaded && _nodeOpen; }
     bool transportStats(rs_handheld_transport_stats_t& out) const;
     static const char* versionString() { return rs_handheld_rns_version(); }
@@ -137,6 +139,7 @@ public:
     bool lxmfBeginPeerDelete(const uint8_t peer[16]) override;
     void lxmfFinishPeerDelete(const uint8_t peer[16], const handheld::storage::Result&) override;
     int lxmfQueuedCount() const override { return _enginesUp ? _lxmf.queuedCount() : 0; }
+    uint32_t lxmfSubmittedCount() const override { return _lxmf.submittedCount(); }
     void setMessageCallback(LXMFManager::MessageCallback cb) override { _onMessage = cb; }
     void setStatusCallback(LXMFManager::StatusCallback cb) override { _statusCb = cb; }
 

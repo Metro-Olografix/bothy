@@ -41,6 +41,7 @@
 #include "config/Timezones.h"
 #include "hal/ClockConfidence.h"
 #include "hal/GPSManager.h"
+#include "net/IfacGate.h"
 #include "power/GnssPolicy.h"
 #include "transport/LoRaInterface.h"
 #include "transport/Ifac.h"
@@ -80,7 +81,7 @@ TCPClientInterface* hub = nullptr;
 int hubId = -1;
 std::atomic<bool> hubUp{false};
 std::atomic<bool> hubSet{false};
-std::atomic<bool> uplinkUp{false};       // D29: Wi-Fi or LTE carries IP (FirmwareBackend's uplink policy)
+std::atomic<uint32_t> uplinkId{0};       // D29: Wi-Fi or LTE carries IP (FirmwareBackend's uplink policy); 0 = neither
 std::atomic<bool> hubReconnect{false};
 
 // D8/D25 network settings: `current` is what the service task applied, `pending` what the UI asked for last.
@@ -88,7 +89,8 @@ std::mutex netLock;
 NetSettings pendingNet;
 std::atomic<bool> netPending{false};
 NetSettings current;
-bool ifacOn[RS_HANDHELD_IFAC_SLOTS] = {};
+using bothy::net::IfacGate;
+IfacGate ifacGates[RS_HANDHELD_IFAC_SLOTS] = {};  // Blocked until configured
 
 NetSettings loadNet() {
     NetSettings ns;
@@ -134,42 +136,58 @@ void storeNet(const NetSettings& ns) {
 // unmask always goes through Rust, which drops frames that carry the IFAC flag where IFAC is off.
 bool ifacMask(uint8_t id, const uint8_t* in, size_t n, uint8_t* out, size_t cap, size_t* outLen) {
     rs_handheld_rns_t* ctx = protocolRuntime.context();
-    if (!ctx || id >= RS_HANDHELD_IFAC_SLOTS || !ifacOn[id]) {
+    if (id >= RS_HANDHELD_IFAC_SLOTS || ifacGates[id] == IfacGate::Blocked) return false;
+    if (ifacGates[id] == IfacGate::Clear) {
         if (n > cap) return false;
         std::memcpy(out, in, n);
         *outLen = n;
         return true;
     }
-    return rs_handheld_rns_ifac_mask(ctx, id, in, n, out, cap, outLen) == RS_HANDHELD_OK;
+    return ctx && rs_handheld_rns_ifac_mask(ctx, id, in, n, out, cap, outLen) == RS_HANDHELD_OK;
 }
 bool ifacUnmask(uint8_t id, const uint8_t* in, size_t n, uint8_t* out, size_t cap, size_t* outLen) {
     rs_handheld_rns_t* ctx = protocolRuntime.context();
-    if (!ctx) {
-        if (n > cap) return false;
-        std::memcpy(out, in, n);
-        *outLen = n;
-        return true;
-    }
+    if (!ctx || id >= RS_HANDHELD_IFAC_SLOTS || ifacGates[id] == IfacGate::Blocked) return false;
     return rs_handheld_rns_ifac_unmask(ctx, id, in, n, out, cap, outLen) == RS_HANDHELD_OK;
 }
 
-void configureIfac(uint8_t id, const std::string& name, const std::string& pass, size_t tag) {
+// False: refused, the interface goes on as before (IfacGate.h).
+bool configureIfac(uint8_t id, const std::string& name, const std::string& pass, size_t tag) {
     rs_handheld_rns_t* ctx = protocolRuntime.context();
-    if (!ctx || id >= RS_HANDHELD_IFAC_SLOTS) return;
+    if (!ctx || id >= RS_HANDHELD_IFAC_SLOTS) return false;
     const auto st = rs_handheld_rns_ifac_configure(ctx, id, reinterpret_cast<const uint8_t*>(name.data()),
                                                    name.size(), reinterpret_cast<const uint8_t*>(pass.data()),
                                                    pass.size(), uint8_t(tag));
     uint8_t size = 0;
-    ifacOn[id] = st == RS_HANDHELD_OK && rs_handheld_rns_ifac_size(ctx, id, &size) == RS_HANDHELD_OK && size > 0;
-    if (st != RS_HANDHELD_OK) Serial.printf("[rns] IFAC on interface %u: configure failed (%d)\n", id, int(st));
+    const bool sized = rs_handheld_rns_ifac_size(ctx, id, &size) == RS_HANDHELD_OK;
+    ifacGates[id] = bothy::net::ifacGate(st == RS_HANDHELD_OK && sized, !name.empty() || !pass.empty(),
+                                         sized ? size : 0, ifacGates[id]);
+    if (st != RS_HANDHELD_OK)
+        Serial.printf("[rns] IFAC on interface %u: access code refused (%d), %s\n", id, int(st),
+                      ifacGates[id] == IfacGate::Blocked ? "interface closed" : "the previous setting stays in use");
+    return st == RS_HANDHELD_OK && ifacGates[id] != IfacGate::Blocked;
 }
 
-// Access codes, stamps and ratchets (D8). Logs switches only, never the network name or passphrase.
-void applyPolicy(const NetSettings& ns) {
+const char* ifacLabel(uint8_t id) {
+    return ifacGates[id] == IfacGate::Coded ? "on" : ifacGates[id] == IfacGate::Clear ? "off" : "REFUSED (closed)";
+}
+
+// Access codes, stamps and ratchets (D8). Logs switches only, never the network name or passphrase. Returns the
+// settings in force: `ns`, with the access code of `before` where the core refused the new one.
+NetSettings applyPolicy(const NetSettings& ns, const NetSettings& before) {
     rs_handheld_rns_t* ctx = protocolRuntime.context();
-    if (!ctx) return;
-    configureIfac(RustInterfacePump::LORA_IFACE_ID, ns.lora_ifac_name, ns.lora_ifac_pass, handheld::ifac::LoraTagBytes);
-    if (hubId >= 0) configureIfac(uint8_t(hubId), ns.hub_ifac_name, ns.hub_ifac_pass, handheld::ifac::TcpTagBytes);
+    if (!ctx) return before;
+    NetSettings applied = ns;
+    if (!configureIfac(RustInterfacePump::LORA_IFACE_ID, ns.lora_ifac_name, ns.lora_ifac_pass, handheld::ifac::LoraTagBytes)) {
+        applied.lora_ifac_name = before.lora_ifac_name;
+        applied.lora_ifac_pass = before.lora_ifac_pass;
+    }
+    // Checked also without a hub: the first TCP interface gets this id.
+    if (!configureIfac(hubId >= 0 ? uint8_t(hubId) : RustInterfacePump::TCP_IFACE_BASE, ns.hub_ifac_name,
+                       ns.hub_ifac_pass, handheld::ifac::TcpTagBytes)) {
+        applied.hub_ifac_name = before.hub_ifac_name;
+        applied.hub_ifac_pass = before.hub_ifac_pass;
+    }
     rs_handheld_stamp_policy_t sp{};
     if (rs_handheld_rns_get_stamp_policy(ctx, &sp) == RS_HANDHELD_OK) {
         sp.stamps_enforced = ns.stamps_enforced ? 1 : 0;
@@ -178,8 +196,9 @@ void applyPolicy(const NetSettings& ns) {
     }
     rs_handheld_rns_set_enforce_ratchets(ctx, ns.ratchets_enforced ? 1 : 0);
     Serial.printf("[rns] network policy: IFAC LoRa %s, hub %s; stamps %senforced; ratchets %senforced\n",
-                  ifacOn[0] ? "on" : "off", hubId >= 0 && ifacOn[hubId] ? "on" : "off",
+                  ifacLabel(RustInterfacePump::LORA_IFACE_ID), hubId >= 0 ? ifacLabel(uint8_t(hubId)) : "off",
                   ns.stamps_enforced ? "" : "not ", ns.ratchets_enforced ? "" : "not ");
+    return applied;
 }
 
 // Create or retarget the hub interface. False = try again later (the connect helper still owns the socket).
@@ -190,7 +209,7 @@ bool applyHub(const NetSettings& ns) {
             Serial.println("[lte] no Reticulum hub set (Settings > Interfaces > LTE, or console: hub <host> <port>)");
             return true;
         }
-        TCPClientInterface::setLinkUp([] { return uplinkUp.load(); });
+        TCPClientInterface::setUplink([] { return uplinkId.load(); });
         hub = new TCPClientInterface(ns.hub_host.c_str(), ns.hub_port, "LTE hub");
         hubId = protocolRuntime.pump().attachTcp(hub);
         const bool ok = hubId >= 0 && hub->start();
@@ -207,18 +226,105 @@ bool applyHub(const NetSettings& ns) {
     return true;
 }
 
-// Service task: apply what the UI asked for.
+#if BOTHY_DEBUG_CONSOLE
+// `dbg hub` (Mesh.h, debug). The override is a copy of `current` with another hub and no hub access code: `current`
+// is not touched and storeNet() is not reached, so the saved hub and its access code cannot be lost.
+std::atomic<uint8_t> dbgHub{uint8_t(debug::Override::Off)};
+bool dbgHubWanted = false;  // service task: Pending leads to On (true) or Off
+std::string dbgHubHost;
+uint16_t dbgHubPort = 0;
+debug::Call dbgCall;        // owned by the UI task, except between submit and completion of its mailbox request
+bool dbgCallOut = false;    // UI task
+
+void pollDebugHub() {
+    if (debug::Override(dbgHub.load()) != debug::Override::Pending) return;
+    NetSettings ns = current;
+    if (dbgHubWanted) {
+        ns.hub_host = dbgHubHost;
+        ns.hub_port = dbgHubPort;
+        ns.hub_ifac_name.clear();
+        ns.hub_ifac_pass.clear();
+    }
+    if (!applyHub(ns)) return;  // retried next poll
+    // Closed first: if the core refuses the saved code on the way back, the hub stays closed instead of in clear.
+    const uint8_t id = hubId >= 0 ? uint8_t(hubId) : RustInterfacePump::TCP_IFACE_BASE;
+    ifacGates[id] = IfacGate::Blocked;
+    configureIfac(id, ns.hub_ifac_name, ns.hub_ifac_pass, handheld::ifac::TcpTagBytes);
+    dbgHub = uint8_t(dbgHubWanted ? debug::Override::On : debug::Override::Off);
+    Serial.printf("[net] hub override %s; IFAC hub %s\n", dbgHubWanted ? "on (RAM only)" : "off", ifacLabel(id));
+}
+
+// Service task, from Operation::Diagnostics: the UI task does not touch dbgCall until the request completes.
+void runDebugCall() {
+    auto& c = dbgCall;
+    c.ok = c.found = false;
+    rs_handheld_rns_t* ctx = protocolRuntime.context();
+    const uint64_t now = protocolRuntime.nowMs();
+    switch (c.op) {
+        case debug::Op::Path: {
+            int32_t has = 0;
+            if (!ctx || rs_handheld_rns_has_path(ctx, c.dest, now, &has) != RS_HANDHELD_OK) return;
+            c.ok = true;
+            rs_handheld_route_t route{};
+            if (!has || rs_handheld_rns_route(ctx, c.dest, now, &route) != RS_HANDHELD_OK ||
+                route.kind != RS_HANDHELD_ROUTE_DIRECT)
+                return;
+            c.found = true;
+            c.hops = route.hops;
+            c.iface = route.interface_id;
+            c.rssi = protocolRuntime.pump().lastLoraRssi();
+            c.snr = protocolRuntime.pump().lastLoraSnr();
+            return;
+        }
+        case debug::Op::RequestPath: {
+            if (!ctx) return;
+            if (c.fresh) rs_handheld_rns_drop_path(ctx, c.dest);
+            uint8_t tag[16];
+            esp_fill_random(tag, sizeof tag);
+            const auto st = rs_handheld_rns_request_path(ctx, c.dest, tag, RustInterfacePump::LORA_IFACE_ID, now);
+            c.ok = st == RS_HANDHELD_OK || st == RS_HANDHELD_PENDING;
+            return;
+        }
+        case debug::Op::Delivery: {
+            handheld::storage::RecordKey key;
+            std::memcpy(key.peer, c.dest, 16);
+            key.counter = c.counter;
+            handheld::outgoing::StatusView view;
+            c.ok = true;
+            c.found = backend->lxmfStatus(key, view);
+            if (c.found) c.status = uint8_t(view.desired);
+            return;
+        }
+        case debug::Op::Hub:
+            dbgHubWanted = !c.host.empty();
+            dbgHubHost = c.host;
+            dbgHubPort = c.port;
+            // Nothing to undo: leave the hub connection alone.
+            if (dbgHubWanted || debug::Override(dbgHub.load()) != debug::Override::Off)
+                dbgHub = uint8_t(debug::Override::Pending);
+            c.ok = true;
+            return;
+    }
+}
+#endif
+
+// Service task: apply what the UI asked for, then save what is in force. A refused access code is never saved: after
+// a reboot it would close the interface.
 void pollNetSettings() {
     if (!netPending) return;
+#if BOTHY_DEBUG_CONSOLE
+    if (debug::Override(dbgHub.load()) != debug::Override::Off) return;  // applied and saved once it is over
+#endif
     NetSettings want;
     {
         std::lock_guard<std::mutex> g(netLock);
         want = pendingNet;
     }
     if (!applyHub(want)) return;  // retried next poll
-    applyPolicy(want);
-    current = want;
+    const NetSettings applied = applyPolicy(want, current);
+    if (applied != current) storeNet(applied);
     std::lock_guard<std::mutex> g(netLock);
+    current = applied;
     if (pendingNet == want) netPending = false;
 }
 
@@ -247,6 +353,7 @@ const char* posixTz() {
 
 bool radioOnline = false;
 bool started = false;
+bool homeReadyPending = false;  // UI task: the boot announces were not requested yet
 volatile bool announceRequested = false;  // set by the console (UI task), served by the service task
 
 void applyRadio(const UserSettings& s, const char* context) {
@@ -317,10 +424,10 @@ constexpr uint32_t kProbeTimeoutMs = 20000;
 
 void pollProbe() {
     static uint8_t dest[16];
-    static uint32_t sentAt = 0;
+    static uint64_t sentAt = 0;
     rs_handheld_rns_t* ctx = protocolRuntime.context();
     if (!ctx) return;
-    const uint32_t now = millis();
+    const uint64_t now = protocolRuntime.nowMs();  // the transport's clock, not millis() (it wraps)
     if (!probeWaiting) {
         {
             std::lock_guard<std::mutex> g(probeLock);
@@ -384,6 +491,9 @@ void networkPoll() {
         protoUs = uint32_t(esp_timer_get_time() - t0);
         protoRan = true;
     }
+#if BOTHY_DEBUG_CONSOLE
+    pollDebugHub();
+#endif
     pollNetSettings();
     if (hub && hubReconnect) {
         // Same host, new connection over the new uplink. retarget() clears the host, so copy it first.
@@ -455,7 +565,7 @@ void networkPoll() {
             probing = probeAsked || probeWaiting;
         }
         const uint16_t why = uint16_t(
-            (gps.isRunning() ? 1 : 0) | (loraIface.busy() ? 2 : 0) | (uplinkUp.load() ? 4 : 0) |
+            (gps.isRunning() ? 1 : 0) | (loraIface.busy() ? 2 : 0) | (uplinkId.load() ? 4 : 0) |
             (announceRequested ? 8 : 0) | (probing ? 16 : 0) |
             (protocolRuntime.stampBusy() || protocolRuntime.pump().pathRequestStampBusy() ? 32 : 0) |
             (protocolRuntime.incomingPending() ? 64 : 0) | (messageStore.writeQueue().drainCount() > 0 ? 128 : 0) |
@@ -489,6 +599,9 @@ void networkPoll() {
 
 void installHooks() {
     deviceService.pollNetwork = networkPoll;
+#if BOTHY_DEBUG_CONSOLE
+    deviceService.diagnostics = [](uint32_t) { runDebugCall(); };
+#endif
     deviceService.networkStatus = [](handheld::Status& s) {
         s.radio = radioOnline && radio.isRadioOnline();
         s.lora = loraIface.isOnline();
@@ -585,7 +698,7 @@ bool begin() {
     if (radioOnline && userConfig.settings().loraEnabled) loraIface.start();
     current = loadNet();
     applyHub(current);
-    applyPolicy(current);
+    applyPolicy(current, current);
     handheld::ifac::hooks.mask = ifacMask;
     handheld::ifac::hooks.unmask = ifacUnmask;
     Serial.printf("[rns] transport up, lxmf.delivery %s\n", protocolRuntime.destinationHashHex().c_str());
@@ -604,7 +717,7 @@ bool begin() {
     radio.setYieldCallback([] { yield(); });
     installHooks();
     serviceRunner.start();
-    serviceClient.action(handheld::Operation::HomeReady);  // starts the boot announces (3, delayed)
+    homeReadyPending = true;  // loop() asks for the boot announces once the service task accepts requests
     started = true;
     Serial.printf("[mesh] up in %lu ms: radio %s, sd %s, %u KB PSRAM free\n", (unsigned long)(millis() - beginAt),
                   radioOnline ? "online" : "OFFLINE", sdStore.isReady() ? "yes" : "no",
@@ -616,6 +729,11 @@ void loop() {
     if (!started) return;
     serviceRunner.cooperativeTick();
     serviceClient.poll();
+    // Starts the boot announces (3, delayed). Refused until the service task has taken over the storage, so it is
+    // asked again on the next pass (as ratspeak's LvglApplication does).
+    if (homeReadyPending && serviceClient.status().state == handheld::ServiceState::Running &&
+        serviceClient.action(handheld::Operation::HomeReady))
+        homeReadyPending = false;
 }
 
 bool running() { return started; }
@@ -626,7 +744,6 @@ NetSettings netSettings() {
 }
 
 void setNetSettings(const NetSettings& ns) {
-    storeNet(ns);
     std::lock_guard<std::mutex> g(netLock);
     pendingNet = ns;
     netPending = true;
@@ -634,7 +751,10 @@ void setNetSettings(const NetSettings& ns) {
 
 const char* posixTimezone() { return posixTz(); }
 bool hubConfigured() { return hubSet; }
-void setUplinkUp(bool up) { uplinkUp = up; }
+void setUplinkUp(bool up) {
+    static uint32_t changes = 0;  // UI task only; a new number for every change, so that no socket outlives its uplink
+    uplinkId = up ? ++changes : 0;
+}
 void reconnectHub() { hubReconnect = true; }
 bool hubConnected() { return hubUp; }
 Gnss gnss() {
@@ -643,6 +763,25 @@ Gnss gnss() {
 }
 
 handheld::ServiceClient& client() { return serviceClient; }
+
+#if BOTHY_DEBUG_CONSOLE
+namespace debug {
+bool submit(const Call& call, Done done) {
+    if (!started || dbgCallOut) return false;
+    dbgCall = call;
+    dbgCallOut = serviceClient.action(handheld::Operation::Diagnostics, "", "", 0,
+                                      [done = std::move(done)](const handheld::Result& r) {
+                                          Call answer = dbgCall;
+                                          dbgCallOut = false;
+                                          if (r.outcome != handheld::Outcome::Ok) answer.ok = false;
+                                          if (done) done(answer);
+                                      }) != 0;
+    return dbgCallOut;
+}
+Override hubOverride() { return Override(dbgHub.load()); }
+bool netUnsaved() { return netPending; }
+}  // namespace debug
+#endif
 
 bool command(const char* line) {
     if (!started) return false;

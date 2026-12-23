@@ -1049,6 +1049,99 @@ TEST(power_off_uses_cpof_then_cuts_the_rail) {
     CHECK(r.m->state() == ModemState::Off);
 }
 
+TEST(on_while_powering_off_boots_again) {  // review 2026-12-24
+    Rig r;
+    CHECK(r.bootToIdle());
+    r.hook = [](const std::string& c) -> std::optional<std::string> {  // AT+CPOF takes its time
+        return c == "AT+CPOF" ? std::optional<std::string>(std::string()) : std::nullopt;
+    };
+    r.m->powerOff();
+    r.step(200, 50);
+    r.m->start();
+    r.step(200, 50);
+    CHECK(r.board.rail);  // still shutting down
+    for (int i = 0; i < 600 && r.board.rail; ++i) r.step(50, 50);
+    CHECK(!r.board.rail);
+    CHECK(r.m->state() == ModemState::Off);
+    r.hook = nullptr;
+    r.step(r.cfg.restart_off_ms + 200, 50);
+    CHECK(r.board.rail);
+    for (int i = 0; i < 200 && r.m->state() != ModemState::Idle; ++i) r.step(100);
+    CHECK(r.m->state() == ModemState::Idle);
+}
+
+// The recovery restart (power off + start) and a call exclude each other (review 2026-12-24).
+TEST(no_call_once_cpof_is_sent) {
+    Rig r;
+    CHECK(r.bootToIdle());
+    r.hook = [](const std::string& c) -> std::optional<std::string> {
+        return c == "AT+CPOF" ? std::optional<std::string>(std::string()) : std::nullopt;
+    };
+    r.m->powerOff();
+    r.m->start();
+    r.step(300, 50);  // awake and sent
+    CHECK_EQ(r.uart.cmds.back(), std::string("AT+CPOF"));
+    CHECK(!r.m->dial("3331234567"));
+    CHECK(!r.m->dial("112"));
+    CHECK(r.m->state() == ModemState::Idle);
+}
+
+TEST(emergency_goes_before_a_queued_restart) {
+    Rig r;
+    CHECK(r.bootToIdle());
+    r.hook = [](const std::string& c) -> std::optional<std::string> {  // a command that is still waiting
+        return c.rfind("AT+CLVL", 0) == 0 ? std::optional<std::string>(std::string()) : std::nullopt;
+    };
+    CHECK(r.m->setVolume(1));
+    r.step(200, 50);
+    const size_t mark = r.uart.cmds.size();
+    r.m->powerOff();
+    r.m->start();
+    CHECK(!r.m->dial("3331234567"));
+    CHECK(r.m->dial("112"));
+    r.feed(L("OK"));
+    r.step(300, 50);
+    CHECK_EQ(r.cmdsFrom(mark).front(), std::string("ATD112;"));
+    CHECK(r.board.rail);
+    CHECK(r.m->hangUp());
+    r.step(500, 50);
+    CHECK_EQ(r.uart.cmds.back(), std::string("AT+CPOF"));  // the restart follows the call
+    CHECK(!r.board.rail);
+    r.step(r.cfg.restart_off_ms + 200, 50);
+    CHECK(r.board.rail);
+}
+
+TEST(the_last_power_request_wins) {
+    Rig r;
+    CHECK(r.bootToIdle());
+    r.m->powerOff();  // off, on, off
+    r.m->start();
+    r.m->powerOff();
+    r.step(r.cfg.restart_off_ms + 20000, 50);
+    CHECK(r.m->state() == ModemState::Off);
+    CHECK(!r.board.rail);
+    r.m->start();
+    CHECK(r.m->state() == ModemState::Booting);
+    // Off during the pause of a restart.
+    r.m->restart();
+    r.m->powerOff();
+    r.step(r.cfg.restart_off_ms + 5000, 50);
+    CHECK(r.m->state() == ModemState::Off);
+    CHECK(!r.board.rail);
+}
+
+TEST(silent_modem_switched_off_stays_off) {
+    Rig r;
+    CHECK(r.bootToIdle());
+    r.hook = [](const std::string&) -> std::optional<std::string> { return std::string(); };
+    CHECK(r.m->setVolume(1));
+    r.step(50, 50);
+    r.m->powerOff();
+    r.step(r.cfg.error_retry_ms + 120000, 50);
+    CHECK(r.m->state() == ModemState::Off);
+    CHECK(!r.board.rail);
+}
+
 TEST(volume_unsupported_without_range) {
     Rig r;
     r.resp["AT+CLVL=?"] = L("ERROR");

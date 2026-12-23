@@ -265,6 +265,10 @@ void FakeBackend::sendMessage(uint32_t conv, const std::string& text) {
 }
 
 void FakeBackend::deliverOutgoing(uint32_t conv, uint32_t id) {
+    if (id > last_submitted_) {  // not when a queued message is tried again
+        last_submitted_ = id;
+        ++submitted_;
+    }
     Conversation* c = m_->conversation(conv);
     Message* x = message(conv, id);
     if (!c || !x) return;
@@ -284,7 +288,6 @@ void FakeBackend::deliverOutgoing(uint32_t conv, uint32_t id) {
             if (!lora && !m_->status.hub_up) {
                 // Waits for LoRa TX or the LTE hub; On demand brings LTE up after the grace period.
                 setState(conv, id, Delivery::Queued, Via::LoRa);
-                data_.request(bothy::net::DataPolicy::Reason::Send, now_ms_);
                 return;
             }
             setState(conv, id, Delivery::Sending, via);
@@ -668,6 +671,8 @@ void FakeBackend::pollData(uint32_t now_ms) {
             for (const auto& x : c.messages)
                 if (x.outgoing && (x.state == Delivery::Queued || x.state == Delivery::Sending)) ++in.queued;
     if (st.hub_up) in.queued = 0;  // the hub is already reachable: nothing waits for LTE
+    in.submitted = submitted_;
+    in.hub_up = st.hub_up;
     in.sync_busy = m_->mesh.sync_state == "syncing";
     switch (data_.step(in, now_ms)) {
         case bothy::net::DataPolicy::Action::Up:
@@ -700,7 +705,10 @@ void FakeBackend::pollData(uint32_t now_ms) {
                 std::printf("[net] %u ms: hub connected\n", unsigned(now_ms_));
                 emit(Change::Status);
                 flushQueued();
-                if (data_.takeSyncOnConnect()) syncPropagation();
+                if (data_.wantSync()) {
+                    syncPropagation();
+                    data_.syncAccepted();
+                }
             });
     }
 }

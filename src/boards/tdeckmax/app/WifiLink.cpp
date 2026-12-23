@@ -7,6 +7,8 @@
 #include <esp_netif.h>
 
 #include "Text.h"
+#include "app/DataLink.h"
+#include "app/PowerManager.h"
 
 namespace bothy::fw::wifi {
 namespace {
@@ -24,13 +26,14 @@ uint32_t attemptAt = 0;
 uint32_t roundEndAt = 0;
 bool waitingRound = false;
 std::string joined;
-uint32_t dnsAddr[2] = {0, 0};
 bool scanning = false;
 bool scanTurnedRadioOn = false;
 
 void radio(bool on) {
     if (on == radioOn) return;
     radioOn = on;
+    // Here and not from the Wi-Fi state: a scan turns the radio on while Wi-Fi is off in Settings (state Off).
+    if (on) pm::hold(pm::Hold::Wifi, true);
     if (on) {
         WiFi.persistent(false);  // Bothy's NVS "bothy_wifi" holds the networks, not the driver
         WiFi.mode(WIFI_STA);
@@ -40,6 +43,7 @@ void radio(bool on) {
     } else {
         WiFi.disconnect(true);
         WiFi.mode(WIFI_OFF);
+        pm::hold(pm::Hold::Wifi, false);
         Serial.println("[wifi] off");
     }
 }
@@ -50,6 +54,7 @@ void begin(size_t i, uint32_t now) {
     st = State::Connecting;
     joined = nets[i].ssid;
     WiFi.disconnect();
+    datalink::setDns(WiFi.STA.netif(), 0, 0);  // the last network's: DHCP only writes the resolvers it is given
     WiFi.begin(nets[i].ssid.c_str(), nets[i].password.empty() ? nullptr : nets[i].password.c_str());
     Serial.printf("[wifi] joining saved network %u of %u\n", unsigned(i + 1), unsigned(nets.size()));  // no names
 }
@@ -101,8 +106,6 @@ void poll(uint32_t now) {
         if (st != State::Connected) {
             st = State::Connected;
             triedInRound = 0;
-            dnsAddr[0] = uint32_t(WiFi.dnsIP(0));
-            dnsAddr[1] = uint32_t(WiFi.dnsIP(1));
             Serial.printf("[wifi] connected, RSSI %d dBm\n", int(WiFi.RSSI()));
         }
         return;
@@ -140,11 +143,6 @@ State state() { return st; }
 std::string ssid() { return st == State::Connected || st == State::Connecting ? joined : std::string(); }
 int8_t rssi() { return st == State::Connected ? int8_t(WiFi.RSSI()) : 0; }
 esp_netif_obj* netif() { return radioOn || allowed ? reinterpret_cast<esp_netif_obj*>(WiFi.STA.netif()) : nullptr; }
-bool dns(uint32_t out[2]) {
-    out[0] = dnsAddr[0];
-    out[1] = dnsAddr[1];
-    return dnsAddr[0] != 0;
-}
 
 bool startScan() {
     if (scanning) return true;

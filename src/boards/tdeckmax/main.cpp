@@ -38,6 +38,7 @@
 #include "app/EpdPanel.h"
 #include "app/FirmwareBackend.h"
 #include "app/DataLink.h"
+#include "app/DebugConsole.h"
 #include "app/Mesh.h"
 #include "app/PowerLog.h"
 #include "app/PowerManager.h"
@@ -555,11 +556,40 @@ void pollConsole() {
                               unsigned(heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT)),
                               unsigned(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT)),
                               unsigned(heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT)));
+            } else if (!std::strcmp(line, "modem on") || !std::strcmp(line, "modem off")) {
+                // Same path as Settings > Interfaces > LTE > Modem: saved, applied live. Off = AT+CPOF, rail off.
+                bothy::ui::shell::model().settings.modem_power = line[7] == 'n';
+                bothy::ui::shell::settingsChanged();
+                Serial.printf("[modem] switched %s (saved)\n", line[7] == 'n' ? "on" : "off");
+            } else if (!std::strcmp(line, "modem")) {
+                // State only: no number, no IMEI, no SMS.
+                const auto& m = bothy::ui::shell::model();
+                static const char* kState[] = {"off", "booting", "registering", "registered", "no SIM", "error"};
+                static const char* kLink[] = {"down", "starting", "up", "failed"};
+                Serial.printf("[modem] setting %s, state %s, %s, signal %d of 4 (-1 unknown), data link %s\n",
+                              m.settings.modem_power ? "on" : "off", kState[uint8_t(m.status.modem) % 6],
+                              m.status.rat.empty() ? "no network" : m.status.rat.c_str(), int(m.status.signal_bars),
+                              kLink[uint8_t(m.status.data) & 3]);
             } else if (!std::strcmp(line, "lte")) {
-                Serial.printf("[lte] data link state %d (0 down, 1 starting, 2 up, 3 failed)\n",
-                              int(bothy::fw::datalink::state()));
+                backend.consoleDataStatus();
+            } else if (!std::strcmp(line, "lte mode") || !std::strncmp(line, "lte mode ", 9)) {
+                // Same path as Settings > Interfaces > LTE > Mobile data: saved, applied live.
+                using bothy::model::LteData;
+                const char* a = line[8] ? line + 9 : "";
+                const bool off = !std::strcmp(a, "off"), demand = !std::strcmp(a, "demand");
+                if (!off && !demand && std::strcmp(a, "always")) {
+                    Serial.println("[lte] usage: lte mode off|demand|always");
+                } else {
+                    bothy::ui::shell::model().settings.lte_data = off ? LteData::Off : demand ? LteData::OnDemand : LteData::Always;
+                    bothy::ui::shell::settingsChanged();
+                    Serial.printf("[lte] mode %s (saved)\n", a);
+                    backend.consoleDataStatus();
+                }
+#if BOTHY_DEBUG_CONSOLE
+            } else if (bothy::fw::dbg::command(line)) {  // end-to-end tests, dev env only (tools/e2e)
+#endif
             } else if (!bothy::fw::mesh::command(line) && !bothy::fw::rrc::command(line)) {
-                Serial.println("[con] commands: mesh, announce, nodes, prop, send <hex> <text>, rrc, hub, ifac, wifi [scan|on|off|add \"<name>\" <password>], gps, lte, lte up, lte down, apn [name], audio, haptic, inbox, read");
+                Serial.println("[con] commands: mesh, announce, nodes, prop, send <hex> <text>, rrc, hub, ifac, wifi [scan|on|off|add \"<name>\" <password>], gps, modem [on|off], lte, lte up, lte down, lte mode off|demand|always, apn [name], audio, haptic, inbox, read");
             }
             len = 0;
         } else if (len < sizeof(line) - 1) {
@@ -947,6 +977,9 @@ void loop() {
     if (hapticPlaying && !haptics.busy()) hapticPlaying = false;  // busy() puts the driver back in standby
     mark(1);
     bothy::fw::mesh::loop();
+#if BOTHY_DEBUG_CONSOLE
+    bothy::fw::dbg::loop();
+#endif
     mark(2);
     pollKeyboard();
     pollTouch();

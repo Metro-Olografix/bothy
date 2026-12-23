@@ -223,6 +223,9 @@ microReticulum has the same caveat (ChaCha pool stirred from `esp_random()`, see
 - **IFAC** keeps outsiders off an interface and masks headers from non-members. It does not authenticate
   individual senders, has no replay protection, and its KDF has no stretching → **use a high-entropy (≥128-bit
   random) passphrase**, never a word.
+  If the core refuses an edited code (2026-12-24), nothing changes: the interface goes on with the setting it had and
+  the edit is not saved. A saved code that is refused at boot leaves the interface closed in both directions, never
+  clear (`src/net/IfacGate.h`).
 - **LXMF** messages are signed with Ed25519: authentic, but **not deniable** — a decrypted message proves who wrote it.
   Propagation nodes learn recipient hash, size and timing, not sender or content.
 - **Metadata that always leaks on LoRa:** announces carry the destination hash, public keys, sender's Unix time

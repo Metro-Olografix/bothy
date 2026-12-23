@@ -49,7 +49,8 @@ bool setPower(bool on);  // kill switch (docs/13 §9): AT+CPOF + rail off / powe
 // D24 LTE data link, on demand (docs/14 §5): ATD*99# on the CMUX data DLCI, then PPP into lwIP (app/DataLink).
 // Needs a registered modem. The link state is datalink::state().
 bool dataUp();
-bool dataDown();
+bool dataDown();      // also cancels a dial in progress
+bool dataDialing();   // DNS query or ATD*99# in progress and not cancelled: datalink::state() is still Down. Any task.
 // AT+CGDCONT on the data DLCI: set context 1's APN (NV write, owner-approved), or read all contexts when empty.
 bool pdp(const std::string& apn);
 

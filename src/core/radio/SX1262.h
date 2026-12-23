@@ -18,10 +18,16 @@ public:
 
     // --- Lifecycle ---
     bool begin(uint32_t frequency);
+    // Bothy: reset and configure again with the values in use, for a radio that failed at run time. Unlike begin() it
+    // tries once and gives up at the first wait that does not end; the caller spaces the attempts. True = receiving.
+    bool restart();
     void end();
 
     // --- TX ---
-    int  beginPacket(int implicitHeader = 0);
+    // 1 = ready, 0 = failed, RxBusy = a packet is arriving or waits to be read (packetAvailable is set for the latter),
+    // nothing was destroyed. `overDetection`: go ahead even if a preamble or header is flagged.
+    static constexpr int RxBusy = -1;
+    int  beginPacket(int implicitHeader = 0, bool overDetection = false);
     int  endPacket(bool async = false);
     bool isTxBusy();
     bool txFailed() const { return _txFailed; }
@@ -55,8 +61,9 @@ public:
 
     // --- Status ---
     int  currentRssi();
-    int  packetRssi();
-    float packetSnr();
+    int  packetRssi() const { return _rxRssi; }  // of the packet parsePacket() returned
+    float packetSnr() const { return _rxSnr; }
+    uint32_t rxOverruns() const { return _rxOverruns; }
     bool isRadioOnline() { return _radioOnline; }
     long getPreambleLength() const { return _preambleLength; }
     uint8_t readRegister(uint16_t address);
@@ -65,6 +72,11 @@ public:
     uint8_t getStatus();
     uint8_t getPacketType();
     uint16_t getIrqFlags();
+    // Clears the detection flags `stale` out of those read earlier as `seen`. False, and nothing cleared, when another
+    // flag was raised since: a packet is arriving after all.
+    bool clearStaleDetection(uint16_t seen, uint16_t stale);
+    // Chip mode in the status byte (datasheet 13.5.1): 5 = RX.
+    static constexpr bool statusIsReceiving(uint8_t status) { return ((status >> 4) & 0x07) == 5; }
     uint32_t busyTimeouts() const { return _busyTimeouts; }
     float getAirtime(uint16_t written);
     uint32_t getBitrate();
@@ -89,7 +101,9 @@ public:
     uint8_t random();
 
 private:
-    bool preInit();
+    bool begin(uint32_t frequency, bool once);
+    bool preInit(uint32_t budgetMs);
+    int readPacket(bool& served);
     void reset();
     void writeRegister(uint16_t address, uint8_t value);
     uint8_t singleTransfer(uint8_t opcode, uint16_t address, uint8_t value);
@@ -103,7 +117,7 @@ private:
     void rxAntEnable();
     void calibrate();
     bool calibrate_image(uint32_t frequency);
-    bool startXoscRobust();
+    bool startXoscRobust(unsigned attempts);
     void failIo();
     void enableTCXO();
     void enableDio2RfSwitch();
@@ -115,7 +129,7 @@ private:
     void handleLowDataRate();
 
     void handleDio0Rise();
-    bool getPacketValidity();
+    void mapInterrupts();
     static void IRAM_ATTR onDio0Rise();
 
     SPISettings _spiSettings;
@@ -152,6 +166,15 @@ private:
     uint32_t _txStartMs = 0;
     uint32_t _txBudgetMs = 0;  // elapsed-form (millis()-wrap safe), never an absolute deadline
 
+    // restart(): all BUSY waits together end this long after it began.
+    static constexpr uint32_t RESTART_BUDGET_MS = 4000;
+    bool _restarting = false;
+    uint32_t _restartAt = 0;
+    bool _rxStopped = false;  // beginPacket() found a packet after standby: RX restarts once it is read
+    uint32_t _rxOverruns = 0;
+    int _rxRssi = 0;
+    float _rxSnr = 0;
+
     uint8_t _packet[MAX_PACKET_SIZE] = {};
     void (*_onReceive)(int) = nullptr;
     YieldCallback _yieldCb = nullptr;
@@ -167,9 +190,12 @@ private:
     static int _irqPin;
 
 public:
-    // Interrupt-driven RX availability flag (set by DIO1 ISR)
+    // Set by the DIO1 ISR: a packet waits, or the frame being sent is out (then isTxBusy() clears it).
     volatile bool packetAvailable = false;
     // Bothy (docs/03 "Wake pins"): DIO1 is a level interrupt so that it also wakes the chip from light sleep. The
     // handler masks it; irqService(), called on every interface pass, arms it again once DIO1 is low.
     void irqService();
+    // No interrupt and no wake from DIO1 until the next receive(): a failed radio may hold the line high, and a wake
+    // pin at its level keeps the chip out of light sleep even with the interrupt masked.
+    void releaseInterrupt();
 };

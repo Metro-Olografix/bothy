@@ -4,6 +4,8 @@
 #pragma once
 
 #include "config/Config.h"
+#include "transport/HdlcDeframer.h"
+#include "transport/TxLease.h"
 #include <NetworkClient.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
@@ -23,7 +25,8 @@ public:
     void loop(unsigned long budgetMs = 25, size_t byteBudget = 1024);
 
     bool isConnected() {
-        if (!reapConnectTask()) return false;
+        // Bothy: not over an uplink that is gone; the pump asks before loop() closes the socket.
+        if (!reapConnectTask() || !uplinkCurrent()) return false;
         return _client.connected();
     }
     bool canDestroy() { return reapConnectTask(); }
@@ -35,10 +38,14 @@ public:
     // the sink; TX keeps the Header2 hub-wrap + HDLC framing path unchanged.
     using RawSink = std::function<void(const uint8_t* data, size_t len)>;
     void setRawSink(RawSink sink) { _rawSink = sink; }
-    bool sendRaw(const uint8_t* data, size_t len) { return send_outgoing(data, len); }
-    // Reconnect attempts run only while this returns true (default: always). Bothy: the LTE PPP link is up.
-    using LinkUp = bool (*)();
-    static void setLinkUp(LinkUp f) { _linkUp = f; }
+    bool sendRaw(const uint8_t* data, size_t len) { return offerRaw(data, len) == handheld::TxOffer::Started; }
+    // Bothy: Started = handed to the socket; Blocked = try again (no connection, socket buffer full); Rejected = this
+    // packet can never go out here, so the caller must drop it instead of holding back what is queued behind it.
+    handheld::TxOffer offerRaw(const uint8_t* data, size_t len) { return send_outgoing(data, len); }
+    // The IP uplink: 0 = none, otherwise a number that changes with every change of uplink (default: always up).
+    // Bothy: the hub connects only while there is one, and a socket is only used on the uplink it was opened on.
+    using Uplink = uint32_t (*)();
+    static void setUplink(Uplink f) { _uplink = f; }
     // Bothy (D25): point the interface at another hub without destroying it (the pump keeps its slot). Returns false
     // while the connect helper task still owns the socket; call again later. The caller then drops the slot's
     // routes (RustInterfacePump::replaceTcp) and calls start().
@@ -48,9 +55,13 @@ public:
     bool valid() const { return _valid; }
 
 private:
-    bool send_outgoing(const uint8_t* data, size_t len);
+    handheld::TxOffer send_outgoing(const uint8_t* data, size_t len);
     void tryConnect();
-    bool sendFrame(const uint8_t* data, size_t len);
+    handheld::TxOffer sendFrame(const uint8_t* data, size_t len);
+    void resetSession();
+    static uint32_t uplink() { return _uplink ? _uplink() : 1; }
+    bool uplinkCurrent() const { const uint32_t now = uplink(); return now && now == _socketUplink; }
+    bool closeSocket();
     int readFrame(unsigned long start, unsigned long budgetMs, size_t& bytesLeft);
     static void connectTaskFn(void* arg);
     bool reapConnectTask();
@@ -87,7 +98,7 @@ private:
     static constexpr size_t WRAP_BUFFER_SIZE = CLEAR_MTU + 16;
     static constexpr size_t WIRE_MAX = WRAP_BUFFER_SIZE + IFAC_MAX;
     static constexpr size_t TX_BUFFER_SIZE = WIRE_MAX * 2 + 2;
-    uint8_t _rxBuffer[RX_BUFFER_SIZE] = {};
+    handheld::HdlcDeframer<RX_BUFFER_SIZE> _deframer;  // keeps a partial frame across loop() calls
     static uint8_t _txBuffer[TX_BUFFER_SIZE];
     static uint8_t _wrapBuffer[WRAP_BUFFER_SIZE];
     static uint8_t _ifacBuffer[WIRE_MAX];   // masked TX frame
@@ -96,7 +107,8 @@ private:
 
     // Exponential reconnect backoff: 1s → ×2 (+0-20% jitter) → 1min cap
     unsigned long _reconnectBackoff = 1000;
-    static inline LinkUp _linkUp = nullptr;
+    static inline Uplink _uplink = nullptr;
+    uint32_t _socketUplink = 0;  // uplink() when the connection attempt began
 
     // Hub transport_id for Header2 wrapping (learned from incoming Header2 packets)
     uint8_t _hubTransportId[16] = {};
@@ -105,11 +117,6 @@ private:
     // Telemetry counters
     unsigned long _hubRxCount = 0;
     unsigned long _txDropCount = 0;
-
-    // Persistent HDLC frame reassembly state (survives across loop() calls)
-    bool _inFrame = false;
-    bool _escaped = false;
-    size_t _rxPos = 0;
 
     static constexpr uint8_t FRAME_START = 0x7E;
     static constexpr uint8_t FRAME_ESC   = 0x7D;

@@ -323,6 +323,7 @@ void DeviceService::refreshStatus() {
     _status.paths = _backend.pathCount();
     _status.links = _backend.linkCount();
     _status.queued = _backend.lxmfQueuedCount();
+    _status.submitted = _backend.lxmfSubmittedCount();
     _status.resources = _backend.activeResourceTransfers();
     _status.propagation = _backend.propagationStatus();
     _status.lastAnnounce = _backend.lastAnnounceTime(); }

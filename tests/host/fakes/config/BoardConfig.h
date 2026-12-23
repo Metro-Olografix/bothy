@@ -1,0 +1,6 @@
+#pragma once
+#define MAX_PACKET_SIZE 255
+#define SPI_FREQUENCY 8000000
+#define LORA_TCXO_VOLTAGE 0x04
+#define LORA_USE_DCDC_REGULATOR true
+#define LORA_OCP_TUNED 0x38

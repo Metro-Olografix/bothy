@@ -109,12 +109,21 @@ public:
     const Node* nextUnrouted(uint64_t now, uint8_t& cursor) const {
         for (size_t step = 0; step < Capacity; ++step) {
             const auto& node = _nodes[(cursor + step) % Capacity];
-            if (!node.used || node.routed || !node.enabled || node.costFp > MaxStampCostFp ||
-                node.transferBytes < 256 || now < node.retryAt) continue;
+            if (!probeable(node, now)) continue;
             cursor = uint8_t((cursor + step + 1) % Capacity);
             return &node;
         }
         return nullptr;
+    }
+
+    // How long a search may take: every candidate is asked once, one per ProbeIntervalMs, and the last one gets
+    // ProbeAnswerMs to answer (2026-12-24: 60 s covered 6 of up to 10).
+    static constexpr uint32_t ProbeIntervalMs = 10000, ProbeAnswerMs = 20000, ProbeWindowMinMs = 60000;
+    uint32_t probeWindowMs(uint64_t now) const {
+        uint32_t count = 0;
+        for (const auto& node : _nodes) count += probeable(node, now);
+        const uint32_t sweep = count ? (count - 1) * ProbeIntervalMs + ProbeAnswerMs : 0;
+        return sweep > ProbeWindowMinMs ? sweep : ProbeWindowMinMs;
     }
 
     // Stored form: "BPN1", count, then per node address, key, name, transfer
@@ -200,6 +209,27 @@ public:
         return best;
     }
 
+    // Whether select() has a node to give with the current settings: with a manual choice, only that one counts.
+    bool selectable(uint64_t now) const {
+        if (!_settings.enabled) return false;
+        if (_settings.selection == Selection::Manual) {
+            const Node* node = _settings.hasManual ? find(_settings.manual) : nullptr;
+            return node && usable(*node, now);
+        }
+        for (const auto& node : _nodes) if (usable(node, now)) return true;
+        return false;
+    }
+    // The address of the manual node when a path request may make it usable: never heard, no live route, or old
+    // metadata. Not while it is backing off after a failure, nor when it is switched off or too expensive.
+    const uint8_t* manualToProbe(uint64_t now) const {
+        if (!_settings.enabled || _settings.selection != Selection::Manual || !_settings.hasManual) return nullptr;
+        const Node* node = find(_settings.manual);
+        if (node && (usable(*node, now) || now < node->retryAt ||
+                     (node->routed && node->interfaceGeneration && now >= node->seen && now - node->seen <= MetadataAge)))
+            return nullptr;
+        return _settings.manual;
+    }
+
     void outcome(const uint8_t address[16], bool success, uint64_t now) {
         auto update = [&](Node& node) {
             if (!node.used || std::memcmp(node.address, address, 16)) return;
@@ -214,6 +244,10 @@ public:
     }
 
 private:
+    static bool probeable(const Node& node, uint64_t now) {
+        return node.used && !node.routed && node.enabled && node.costFp <= MaxStampCostFp &&
+            node.transferBytes >= 256 && now >= node.retryAt;
+    }
     static void routeFacts(Node& node, const rs_handheld_route_t& route, uint32_t generation) {
         node.routed = route.kind == RS_HANDHELD_ROUTE_DIRECT && route.interface_id <= 6 && generation;
         if (node.routed) { node.interface = route.interface_id; node.hops = route.hops; }

@@ -73,7 +73,11 @@ public:
                     uint32_t argument = 0, Completion completion = {});
     uint32_t deleteRecord(const storage::RecordKey&,uint32_t revision,Completion);
     using RecordCompletion=std::function<void(const Result&,const storage::StoredRecordHeader&,const uint8_t*,size_t)>;
-    uint32_t copyRecord(const storage::RecordKey&,RecordCompletion);
+    // BOTHY (`dbg` console, app/DebugConsole): `offset` = where in title||content the copied slice starts.
+    uint32_t copyRecord(const storage::RecordKey&,RecordCompletion,uint32_t offset=0);
+    // BOTHY (`dbg` console): one page of a conversation's record keys, newest page first. result.key continues it.
+    using HistoryCompletion=std::function<void(const Result&,const storage::HistoryEntry*,size_t)>;
+    uint32_t historyPage(const std::string& peer,storage::HistoryEntry before,HistoryCompletion);
     uint32_t requestPeerName(const std::string& peer, TextCompletion completion);
     using PropagationCompletion = std::function<void(const Result&, const propagation::NodeView*, size_t)>;
     uint32_t requestPropagationNodes(PropagationCompletion);

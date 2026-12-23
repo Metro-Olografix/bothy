@@ -113,4 +113,61 @@ TEST(damaged_blob_is_refused) {
     CHECK(!after.decode(blob.data(), blob.size()));
 }
 
+TEST(a_search_lasts_long_enough_to_ask_every_candidate) {
+    Nodes nodes;
+    CHECK_EQ(nodes.probeWindowMs(Minute), Nodes::ProbeWindowMinMs);
+    for (uint8_t i = 0; i < Nodes::Capacity; ++i) {
+        learnOn(nodes, uint8_t(i + 1), i < Nodes::PerFamily ? 0 : 1, Minute);
+        loseRoute(nodes, uint8_t(i + 1), Minute);
+    }
+    // As the inbox and the upload do: one request, then ProbeIntervalMs.
+    uint8_t cursor = 3; bool asked[Nodes::Capacity + 1] = {}; int distinct = 0; uint64_t last = 0;
+    for (uint64_t t = 0; t < nodes.probeWindowMs(Minute); t += Nodes::ProbeIntervalMs) {
+        const auto* node = nodes.nextUnrouted(Minute + t, cursor);
+        CHECK(node != nullptr);
+        if (node && !asked[node->address[0]]) { asked[node->address[0]] = true; ++distinct; last = t; }
+    }
+    CHECK_EQ(distinct, int(Nodes::Capacity));
+    CHECK(nodes.probeWindowMs(Minute) - last >= Nodes::ProbeAnswerMs);  // the last one can still answer
+}
+
+TEST(a_manual_choice_is_the_only_selectable_node) {
+    Nodes nodes;
+    CHECK(!nodes.selectable(Minute));
+    learnOn(nodes, 1, 0, Minute); learnOn(nodes, 2, 0, Minute);
+    auto settings = nodes.settings();
+    settings.enabled = true; settings.selection = handheld::propagation::Selection::Auto;
+    nodes.configure(settings);
+    CHECK(nodes.selectable(Minute));
+    settings.selection = handheld::propagation::Selection::Manual; settings.hasManual = true;
+    std::memcpy(settings.manual, nodes.at(0)->address, 16);
+    nodes.configure(settings);
+    CHECK(nodes.selectable(Minute));
+    loseRoute(nodes, nodes.at(0)->address[0], Minute);  // the other one is still reachable
+    CHECK(!nodes.selectable(Minute));
+}
+
+TEST(manual_node_is_probed_only_when_an_answer_can_help) {
+    Nodes nodes;
+    learnOn(nodes, 1, 0, Minute); learnOn(nodes, 2, 0, Minute);
+    auto settings = nodes.settings();
+    settings.enabled = true; settings.selection = handheld::propagation::Selection::Auto;
+    nodes.configure(settings);
+    CHECK(nodes.manualToProbe(Minute) == nullptr);
+    settings.selection = handheld::propagation::Selection::Manual; settings.hasManual = true;
+    settings.manual[0] = 9;  // never heard, while others are reachable
+    nodes.configure(settings);
+    const uint8_t* unknown = nodes.manualToProbe(Minute);
+    CHECK(unknown && unknown[0] == 9);
+    settings.manual[0] = 1;
+    nodes.configure(settings);
+    CHECK(nodes.manualToProbe(Minute) == nullptr);  // usable already
+    loseRoute(nodes, 1, Minute);
+    CHECK(nodes.manualToProbe(Minute) != nullptr);
+    nodes.outcome(settings.manual, false, Minute);  // backing off
+    CHECK(nodes.manualToProbe(Minute) == nullptr);
+    learnOn(nodes, 1, 0, 3 * Minute);  // the answer makes it usable
+    CHECK(nodes.selectable(3 * Minute));
+}
+
 int main() { return bothy_test::runAll(); }

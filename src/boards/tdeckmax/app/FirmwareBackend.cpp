@@ -9,6 +9,7 @@
 #include <atomic>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 
 #include "Shell.h"
 #include "Text.h"
@@ -529,10 +530,9 @@ void FirmwareBackend::pollBattery(model::Model& m, uint32_t now_ms, std::vector<
 void FirmwareBackend::pollPowerLog(const model::Model& m, uint32_t now_ms) {
     // What keeps the chip out of light sleep and is known here (docs/03 plan step 4, app/PowerManager.h). USB: the
     // charger sees power on VBUS (read every 10 s), or a host is talking to the USB port (seen at once); a bench
-    // run can ask for sleep anyway. Wi-Fi: held awake while the station is on (its own sleep modes are not
-    // measured yet).
+    // run can ask for sleep anyway. Wi-Fi has its own hold (app/WifiLink), which also covers a
+    // scan with Wi-Fi off.
     pm::hold(pm::Hold::Usb, (on_usb_ || usb_serial_jtag_is_connected()) && !bothyBenchSleep());
-    pm::hold(pm::Hold::Wifi, m.status.wifi != model::WifiState::Off);
     pm::hold(pm::Hold::Audio, ::bothyMemoForeground());  // a voice note is recording or playing
     power::PowerState s;
     s.usb = on_usb_;
@@ -673,22 +673,22 @@ void FirmwareBackend::pollMemo(model::Model& m, std::vector<ui::Change>& out) {
 
 // D25: bring the LTE data link up and down by net::DataPolicy, and mirror link and hub state into the model.
 namespace {
-// Make `nif` lwIP's default route and its resolvers the global DNS (lwIP keeps one DNS list for all netifs: PPP's
-// IPCP and Wi-Fi's DHCP each overwrite it when they come up, so it is re-asserted for the active uplink).
-void useUplink(esp_netif_t* nif, const uint32_t dns[2]) {
+// Make `nif` lwIP's default route and its resolvers the global DNS. Each interface keeps its own list
+// (CONFIG_ESP_NETIF_SET_DNS_PER_DEFAULT_NETIF) and setting the default copies it to the global one. The copy goes stale
+// when DHCP starts (it clears the global list) or stores new resolvers: compared here, copied again when it differs.
+void useUplink(esp_netif_t* nif) {
     if (!nif) return;
-    if (esp_netif_get_default_netif() != nif) esp_netif_set_default_netif(nif);
-    const esp_netif_dns_type_t kind[2] = {ESP_NETIF_DNS_MAIN, ESP_NETIF_DNS_BACKUP};
-    for (int i = 0; i < 2; ++i) {
-        if (!dns[i]) continue;
-        esp_netif_dns_info_t cur = {};
-        esp_netif_get_dns_info(nif, kind[i], &cur);
-        if (cur.ip.type == ESP_IPADDR_TYPE_V4 && cur.ip.u_addr.ip4.addr == dns[i]) continue;
-        esp_netif_dns_info_t d = {};
-        d.ip.type = ESP_IPADDR_TYPE_V4;
-        d.ip.u_addr.ip4.addr = dns[i];
-        esp_netif_set_dns_info(nif, kind[i], &d);
+    bool same = esp_netif_get_default_netif() == nif;
+    for (const auto kind : {ESP_NETIF_DNS_MAIN, ESP_NETIF_DNS_BACKUP}) {
+        esp_netif_dns_info_t own = {}, global = {};
+        esp_netif_get_dns_info(nif, kind, &own);
+        esp_netif_get_dns_info(nullptr, kind, &global);
+        same = same && own.ip.type == global.ip.type &&
+               (own.ip.type == ESP_IPADDR_TYPE_V4
+                    ? own.ip.u_addr.ip4.addr == global.ip.u_addr.ip4.addr
+                    : !memcmp(own.ip.u_addr.ip6.addr, global.ip.u_addr.ip6.addr, sizeof own.ip.u_addr.ip6.addr));
     }
+    if (!same) esp_netif_set_default_netif(nif);
 }
 }  // namespace
 
@@ -721,12 +721,18 @@ void FirmwareBackend::pollData(model::Model& m, uint32_t now_ms, std::vector<ui:
     net::DataInputs in;
     in.mode = link.lte_allowed ? net::DataMode(uint8_t(set.lteData())) : net::DataMode::Off;
     in.registered = m.status.modem == model::ModemState::Idle;
-    in.link = net::LinkState(uint8_t(datalink::state()));
+    // A dial in progress counts as starting: the policy can only take down (cancel) what it sees.
+    auto lte = datalink::state();
+    if (lte != datalink::State::Up && phone::dataDialing()) lte = datalink::State::Starting;
+    in.link = net::LinkState(uint8_t(lte));
     in.hub_set = mesh::running() && mesh::hubConfigured();
     if (mesh::running()) {
         const auto& st = mesh::client().status();
         in.queued = st.queued > 0 ? uint32_t(st.queued) : 0;
+        in.submitted = st.submitted;
+        in.hub_up = mesh::hubConnected();
         in.sync_busy = st.propagation.busy;
+        in.transfers = st.resources;
     }
     // The hub is already reachable (e.g. over Wi-Fi): queued messages are not a reason to bring LTE up.
     if (link.active == net::Uplink::Wifi && mesh::running() && mesh::hubConnected()) in.queued = 0;
@@ -743,14 +749,8 @@ void FirmwareBackend::pollData(model::Model& m, uint32_t now_ms, std::vector<ui:
     }
 
     // Default route and DNS for the active uplink; a change reconnects the hub over the new link.
-    uint32_t dns[2] = {0, 0};
-    if (link.active == net::Uplink::Wifi) {
-        wifi::dns(dns);
-        useUplink(reinterpret_cast<esp_netif_t*>(wifi::netif()), dns);
-    } else if (link.active == net::Uplink::Lte) {
-        datalink::dns(dns);
-        useUplink(reinterpret_cast<esp_netif_t*>(datalink::pppNetif()), dns);
-    }
+    if (link.active == net::Uplink::Wifi) useUplink(reinterpret_cast<esp_netif_t*>(wifi::netif()));
+    else if (link.active == net::Uplink::Lte) useUplink(reinterpret_cast<esp_netif_t*>(datalink::pppNetif()));
     const auto active = model::Uplink(uint8_t(link.active));
     // D30: the clock over IP. Without a SIM (no network time from the modem) and without a GNSS fix indoors the
     // clock stayed empty on Wi-Fi. SNTP starts with the first uplink and then keeps itself in step (hourly, only
@@ -769,6 +769,7 @@ void FirmwareBackend::pollData(model::Model& m, uint32_t now_ms, std::vector<ui:
     if (active != m.status.uplink) {
         Serial.printf("[net] uplink %s\n", active == model::Uplink::Wifi ? "Wi-Fi" : active == model::Uplink::Lte ? "LTE" : "none");
         m.status.uplink = active;
+        uplink_at_ = now_ms;
         if (mesh::running()) {
             mesh::setUplinkUp(active != model::Uplink::None);
             if (active != model::Uplink::None) mesh::reconnectHub();
@@ -794,14 +795,25 @@ void FirmwareBackend::pollData(model::Model& m, uint32_t now_ms, std::vector<ui:
         changed = true;
     }
 
-    const auto dl = model::DataLink(uint8_t(datalink::state()));
+    const auto dl = model::DataLink(uint8_t(lte));
     const bool hub = mesh::running() && mesh::hubConnected();
     if (dl != m.status.data || hub != m.status.hub_up) {
-        if (hub && !m.status.hub_up && data_.takeSyncOnConnect() && mesh::running() && set.propagation)
-            mesh::client().action(handheld::Operation::PropagationSync);  // a Sync or the timer asked for it
         m.status.data = dl;
         m.status.hub_up = hub;
         changed = true;
+    }
+    // A Sync or the timer asked for a propagation sync: run it once the hub is connected, also when it already was.
+    // Not while LTE is still coming up to replace the Wi-Fi uplink, nor just after a change of uplink: `hub` may still
+    // be the old connection, about to be closed.
+    const bool changing = link.active != net::Uplink::Lte &&
+                          (lte == datalink::State::Starting ||
+                           (in.mode == net::DataMode::OnDemand && in.registered && data_.wantUp()));
+    // Asked again every 5 s until the core accepts it.
+    if (data_.wantSync() && !set.propagation) data_.syncAccepted();  // switched off: nobody will
+    if (hub && !changing && now_ms - uplink_at_ >= 3000 && data_.wantSync() &&
+        (!sync_asked_at_ || now_ms - sync_asked_at_ >= 5000)) {
+        sync_asked_at_ = now_ms | 1;
+        requestSync(true);
     }
     if (changed) out.push_back({ui::Change::Status});
 }
@@ -831,12 +843,54 @@ void FirmwareBackend::wifiScan() {
 void FirmwareBackend::consoleData(bool up) {
     if (up) data_.request(net::DataPolicy::Reason::Manual, millis());
     else data_.release();
-    Serial.printf("[lte] console: data link %s\n", up ? "held up" : "released");
+    Serial.println(up ? "[lte] hold requested (until `lte down`)" : "[lte] hold released");
+    consoleDataStatus();
+}
+
+void FirmwareBackend::consoleDataStatus() {
+    if (!model_) return;
+    static const char* const kMode[] = {"off", "demand", "always"};
+    static const char* const kPriority[] = {"wifi-first", "lte-first", "wifi-only", "lte-only"};
+    const auto& set = model_->settings;
+    const auto link = datalink::state();
+    const bool dialing = phone::dataDialing();
+    Serial.printf("[lte] data link state %d (0 down, 1 starting, 2 up, 3 failed)\n", int(link));
+    Serial.printf("[lte] mode %s, priority %s, held %s\n", kMode[uint8_t(set.lte_data) % 3],
+                  kPriority[uint8_t(set.uplink_priority) % 4], data_.held() ? "yes" : "no");
+    if (!phone::running()) {
+        Serial.println("[lte] will not dial: the modem task is not running");
+        return;
+    }
+    net::LinkInputs li;  // as in pollData
+    li.priority = net::Priority(uint8_t(set.uplink_priority));
+    li.wifi_enabled = set.wifiOn();
+    li.wifi_connected = wifi::state() == wifi::State::Connected;
+    const char* why = nullptr;
+    switch (net::whyNoDial(set.radio_silence, net::DataMode(uint8_t(set.lte_data)), li,
+                           model_->status.modem == model::ModemState::Idle,
+                           mesh::running() && mesh::hubConfigured(), data_.held())) {
+        case net::NoDial::None: break;
+        case net::NoDial::RadioSilence: why = "radio silence is on"; break;
+        case net::NoDial::ModeOff: why = "data mode is off (`lte mode demand`)"; break;
+        case net::NoDial::WifiOnly: why = "uplink priority is Wi-Fi only"; break;
+        case net::NoDial::WifiConnected: why = "Wi-Fi is connected and comes first"; break;
+        case net::NoDial::NotRegistered:
+            why = set.modem_power ? "modem not registered" : "modem is switched off (`modem on`)";
+            break;
+        case net::NoDial::NoHub: why = "no hub set"; break;
+    }
+    if (why) Serial.printf("[lte] will not dial: %s\n", why);
+    else if (link == datalink::State::Up) Serial.println("[lte] connected");
+    else if (dialing || link == datalink::State::Starting) Serial.println("[lte] connecting");
+    else if (data_.held() || set.lte_data == model::LteData::Always)
+        Serial.println("[lte] will dial now, or within 1 min of the last attempt");
+    else Serial.println("[lte] can dial: waiting for a message, a sync or `lte up`");
 }
 
 void FirmwareBackend::poll(model::Model& m, uint32_t now_ms, std::vector<ui::Change>& out) {
     pollBattery(m, now_ms, out);
     pollGnss(m, now_ms, out);
+    applyModemPower(m.settings.modem_power);
     if (phone::running()) pollPhone(m, out);
     if (phone::running()) pollData(m, now_ms, out);
     if (!mesh::running()) return;
@@ -914,7 +968,7 @@ void FirmwareBackend::sendMessage(uint32_t id, const std::string& text) {
     msg.time = now();
     msg.state = model::Delivery::Queued;
     conv->messages.push_back(std::move(msg));
-    data_.request(net::DataPolicy::Reason::Send, millis());  // LTE if LoRa has not sent it within the grace period
+    // LTE, if LoRa does not send it within the grace period: net::DataPolicy sees it in the core's queue.
     mesh::client().action(handheld::Operation::Send, conv->address, text, 0, [](const handheld::Result& r) {
         Serial.printf("[lxmf] send: outcome %d\n", int(r.outcome));  // never the text (AGENTS.md)
     });
@@ -1004,9 +1058,22 @@ void FirmwareBackend::announce() {
 }
 void FirmwareBackend::syncPropagation() {
     if (!mesh::running()) return stub("rns", "syncPropagation");
-    if (model_ && model_->settings.lteData() != model::LteData::Off)
+    // With the hub connected over Wi-Fi LTE is not needed (and a change of uplink would cut the sync short).
+    const bool hub = mesh::hubConnected();
+    if (model_ && model_->settings.lteData() != model::LteData::Off &&
+        !(hub && model_->status.uplink == model::Uplink::Wifi)) {
         data_.request(net::DataPolicy::Reason::Sync, millis());  // and again once the hub is connected
-    mesh::client().action(handheld::Operation::PropagationSync);
+    }
+    requestSync(hub);
+}
+void FirmwareBackend::requestSync(bool over_hub) {
+    mesh::client().action(handheld::Operation::PropagationSync, "", "", 0, [this, over_hub](const handheld::Result& r) {
+        if (r.outcome != handheld::Outcome::Ok) return;  // running, too soon after the last one, or service busy
+        if (over_hub) {
+            data_.syncAccepted();
+            sync_asked_at_ = 0;
+        }
+    });
 }
 
 namespace {
@@ -1096,6 +1163,12 @@ void FirmwareBackend::loadSettings(model::Model& m) {
     keyboardLight(m.settings.kbd_backlight);
 }
 
+// The modem core settles on the last request, also while an earlier one is still running. A request that did not fit in
+// the task's queue is repeated by poll().
+void FirmwareBackend::applyModemPower(bool on) {
+    if (phone::running() && on != applied_modem_power_ && phone::setPower(on)) applied_modem_power_ = on;
+}
+
 void FirmwareBackend::saveSettings(const model::Settings& s) {
     Preferences p;
     if (p.begin(kUiNs, false)) {
@@ -1144,10 +1217,7 @@ void FirmwareBackend::saveSettings(const model::Settings& s) {
     ns.stamps_enforced = s.stamps_enforced;
     ns.ratchets_enforced = s.ratchets_enforced;
     if (mesh::running() && ns != mesh::netSettings()) mesh::setNetSettings(ns);
-    if (phone::running() && model_ && s.modem_power != applied_modem_power_) {
-        applied_modem_power_ = s.modem_power;
-        phone::setPower(s.modem_power);  // kill switch (docs/13 §9)
-    }
+    if (model_) applyModemPower(s.modem_power);  // kill switch (docs/13 §9)
     if (!mesh::running()) return;
     // Name (announce app data, LXMF display name) and TX power go through the core's settings transaction.
     auto& c = mesh::client();
