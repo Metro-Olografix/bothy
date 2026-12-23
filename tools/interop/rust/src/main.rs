@@ -195,6 +195,11 @@ impl Ctx {
 
     /// Build an announce frame exactly like `ProtocolRuntime::buildAnnouncePacket`.
     fn announce_frame(&self, ratchet: Option<&[u8; 32]>, app: &[u8]) -> Vec<u8> {
+        self.announce_frame_as(0, ratchet, app)
+    }
+
+    /// `context`: 0 for an announce, 0x0B for the answer to a path request (RustWire::CTX_PATH_RESPONSE).
+    fn announce_frame_as(&self, context: u8, ratchet: Option<&[u8; 32]>, app: &[u8]) -> Vec<u8> {
         let order = self.commit_announce_order();
         let (mut out, mut len, mut dest) = ([0u8; 600], 0usize, [0u8; 16]);
         let st = unsafe {
@@ -204,7 +209,7 @@ impl Ctx {
             )
         };
         assert_eq!(st, RsHandheldStatus::Ok, "announce");
-        frame(1, 0, ratchet.is_some(), &dest, &out[..len])
+        frame(1, context, ratchet.is_some(), &dest, &out[..len])
     }
 
     fn ingest(&self, raw: &[u8], now_ms: u64) -> (RsHandheldStatus, i32) {
@@ -392,7 +397,8 @@ fn status_name(st: RsHandheldStatus) -> String {
 
 /// Run the destination-stamp job through the C ABI the way the firmware would: begin, step in
 /// bounded slices, persist the job struct half way and resume from the copy, then load the stamp.
-fn destination_stamp(r: &mut Results, ctx: &Ctx) {
+/// Returns the stamp, which is what the firmware keeps in flash.
+fn destination_stamp(r: &mut Results, ctx: &Ctx) -> [u8; 14] {
     let mut job = RsHandheldDestStamp::default();
     assert_eq!(unsafe { rs_handheld_rns_dest_stamp_begin(ctx.ptr, &mut job) }, RsHandheldStatus::Ok);
     let t0 = Instant::now();
@@ -421,6 +427,7 @@ fn destination_stamp(r: &mut Results, ctx: &Ctx) {
     r.push("STAMP-2", "Rust", "C ABI", "destination stamp search cost on the host (one core, SHA-NI)", "INFO",
         format!("{} attempts in {calls} steps of {STEP}, {secs:.1} s ({:.1} M/s); one-off per identity",
             job.next_counter, job.next_counter as f64 / secs / 1e6));
+    job.stamp
 }
 
 // ---- Stage 1 ----------------------------------------------------------------------------------
@@ -610,13 +617,20 @@ fn stage1(input: &Value) -> Value {
 
         // Default policy + destination stamp job + load, then plain and ratcheted announces.
         let ctx = Ctx::new(&bothy_prv);
-        destination_stamp(&mut r, &ctx);
+        let stamp = destination_stamp(&mut r, &ctx);
         announces.push(json!({"label": "Bothy stamped announce, no ratchet (C ABI)", "id": "ANN-4", "layer": "C ABI",
             "raw": hex(&ctx.announce_frame(None, &app)), "ratchet": null, "stamped": true}));
         let ratchet = ctx.rotate_ratchet();
         emit.insert("bothy_ratchet".into(), json!(hex(&ratchet)));
         announces.push(json!({"label": "Bothy stamped announce with ratchet (C ABI)", "id": "ANN-5", "layer": "C ABI",
             "raw": hex(&ctx.announce_frame(Some(&ratchet), &app)), "ratchet": hex(&ratchet), "stamped": true}));
+
+        // After a reboot and a change of name: the stamp from flash, no new search, in an answer to a path request.
+        let rebooted = Ctx::new(&bothy_prv);
+        assert_eq!(unsafe { rs_handheld_rns_dest_stamp_load(rebooted.ptr, &stamp, std::ptr::null_mut()) }, RsHandheldStatus::Ok);
+        announces.push(json!({"label": "Bothy path response after a reboot and a new name, same stamp (C ABI)", "id": "ANN-13",
+            "layer": "C ABI", "raw": hex(&rebooted.announce_frame_as(0x0B, None, &bothy_app_data("Bothy renamed"))),
+            "ratchet": null, "stamped": true, "name": "Bothy renamed"}));
     }
     emit.insert("announces".into(), Value::Array(announces));
 

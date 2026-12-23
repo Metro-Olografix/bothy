@@ -748,6 +748,31 @@ void FirmwareBackend::pollData(model::Model& m, uint32_t now_ms, std::vector<ui:
         case net::DataPolicy::Action::None: break;
     }
 
+    // D43: LTE says it is up, the hub is not connected and nothing arrives. Ask a resolver, then dial again; the data
+    // policy sees a link lost while it is wanted and brings it back. Not during a call, which may suspend the data (Q18).
+    net::LinkWatchInputs wi;
+    wi.watching = link.active == net::Uplink::Lte && in.hub_set && data_.wantUp() &&
+                  m.call.state == model::CallState::Idle;
+    wi.hub_up = in.hub_up;
+    wi.session = datalink::session();
+    wi.received = datalink::ipPackets();
+    wi.asked = datalink::asked();
+    switch (watch_.step(wi, now_ms)) {
+        case net::LinkWatch::Action::Probe:
+            Serial.printf("[lte] hub not connected and nothing received for %lu s: asking the resolver\n",
+                          (unsigned long)(watch_.quietMs(now_ms) / 1000));
+            phone::askResolver();  // counted once it is sent (wi.asked)
+            break;
+        case net::LinkWatch::Action::Redial:
+            if (!phone::dataDown()) break;  // the modem task's queue is full: asked again at the next poll
+            Serial.printf("[lte] session up but dead for %lu s: closing it to dial again\n",
+                          (unsigned long)(watch_.quietMs(now_ms) / 1000));
+            watch_.redialled(now_ms);
+            data_.redialling(now_ms);
+            break;
+        case net::LinkWatch::Action::None: break;
+    }
+
     // Default route and DNS for the active uplink; a change reconnects the hub over the new link.
     if (link.active == net::Uplink::Wifi) useUplink(reinterpret_cast<esp_netif_t*>(wifi::netif()));
     else if (link.active == net::Uplink::Lte) useUplink(reinterpret_cast<esp_netif_t*>(datalink::pppNetif()));
@@ -771,7 +796,7 @@ void FirmwareBackend::pollData(model::Model& m, uint32_t now_ms, std::vector<ui:
         m.status.uplink = active;
         uplink_at_ = now_ms;
         if (mesh::running()) {
-            mesh::setUplinkUp(active != model::Uplink::None);
+            mesh::setUplinkUp(active != model::Uplink::None, active == model::Uplink::Lte);
             if (active != model::Uplink::None) mesh::reconnectHub();
         }
         changed = true;
@@ -857,6 +882,9 @@ void FirmwareBackend::consoleDataStatus() {
     Serial.printf("[lte] data link state %d (0 down, 1 starting, 2 up, 3 failed)\n", int(link));
     Serial.printf("[lte] mode %s, priority %s, held %s\n", kMode[uint8_t(set.lte_data) % 3],
                   kPriority[uint8_t(set.uplink_priority) % 4], data_.held() ? "yes" : "no");
+    Serial.printf("[lte] IPv4 packets received %lu, LCP echo %s, redials of a dead session %lu\n",
+                  (unsigned long)datalink::ipPackets(), datalink::echoAnswered() ? "answered" : "not answered yet",
+                  (unsigned long)watch_.redials());
     if (!phone::running()) {
         Serial.println("[lte] will not dial: the modem task is not running");
         return;

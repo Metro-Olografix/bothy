@@ -103,11 +103,11 @@ void TCPClientInterface::connectTaskFn(void* arg) {
     bool ok = self->_client.connect(self->_host, self->_port, TCP_CONNECT_TIMEOUT_MS);
     if (ok && self->_online) {
         const int enabled = 1;
-        using namespace handheld::network_timing;
+        const auto keep = _metered ? handheld::network_timing::TcpKeepMetered : handheld::network_timing::TcpKeepWifi;
         ok = self->_client.setSocketOption(SOL_SOCKET, SO_KEEPALIVE, &enabled, sizeof(enabled)) == 0 &&
-             self->_client.setSocketOption(IPPROTO_TCP, TCP_KEEPIDLE, &TcpKeepIdleSeconds, sizeof(int)) == 0 &&
-             self->_client.setSocketOption(IPPROTO_TCP, TCP_KEEPINTVL, &TcpKeepIntervalSeconds, sizeof(int)) == 0 &&
-             self->_client.setSocketOption(IPPROTO_TCP, TCP_KEEPCNT, &TcpKeepCount, sizeof(int)) == 0;
+             self->_client.setSocketOption(IPPROTO_TCP, TCP_KEEPIDLE, &keep.idleSeconds, sizeof(int)) == 0 &&
+             self->_client.setSocketOption(IPPROTO_TCP, TCP_KEEPINTVL, &keep.intervalSeconds, sizeof(int)) == 0 &&
+             self->_client.setSocketOption(IPPROTO_TCP, TCP_KEEPCNT, &keep.count, sizeof(int)) == 0;
         if (!ok) {
             Serial.println("[TCP] Keepalive configuration failed; connection will retry");
             self->_client.stop();

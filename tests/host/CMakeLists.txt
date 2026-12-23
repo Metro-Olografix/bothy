@@ -104,6 +104,13 @@ target_compile_options(test_data_policy PRIVATE ${WARN} $<$<BOOL:${BOTHY_SANITIZ
 target_link_options(test_data_policy PRIVATE $<$<BOOL:${BOTHY_SANITIZE}>:${SAN}>)
 add_test(NAME data_policy COMMAND test_data_policy)
 
+# LTE sessions that die silently (D43).
+add_executable(test_link_watch test_link_watch.cpp)
+target_include_directories(test_link_watch PRIVATE ${BOTHY_ROOT}/src)
+target_compile_options(test_link_watch PRIVATE ${WARN} $<$<BOOL:${BOTHY_SANITIZE}>:${SAN}>)
+target_link_options(test_link_watch PRIVATE $<$<BOOL:${BOTHY_SANITIZE}>:${SAN}>)
+add_test(NAME link_watch COMMAND test_link_watch)
+
 # Wi-Fi / LTE uplink choice (D29).
 add_executable(test_link_policy test_link_policy.cpp)
 target_include_directories(test_link_policy PRIVATE ${BOTHY_ROOT}/src)
@@ -147,6 +154,20 @@ target_include_directories(test_propagation_nodes PRIVATE ${BOTHY_ROOT}/src/core
 target_compile_options(test_propagation_nodes PRIVATE ${WARN} $<$<BOOL:${BOTHY_SANITIZE}>:${SAN}>)
 target_link_options(test_propagation_nodes PRIVATE $<$<BOOL:${BOTHY_SANITIZE}>:${SAN}>)
 add_test(NAME propagation_nodes COMMAND test_propagation_nodes)
+
+# The stamp of the own announces: slices, progress across reboots, change of identity (D44, 2026-12-24).
+add_executable(test_destination_stamp test_destination_stamp.cpp)
+target_include_directories(test_destination_stamp PRIVATE ${BOTHY_ROOT}/src/core ${BOTHY_ROOT}/protocol/include)
+target_compile_options(test_destination_stamp PRIVATE ${WARN} $<$<BOOL:${BOTHY_SANITIZE}>:${SAN}>)
+target_link_options(test_destination_stamp PRIVATE $<$<BOOL:${BOTHY_SANITIZE}>:${SAN}>)
+add_test(NAME destination_stamp COMMAND test_destination_stamp)
+
+# Which link gives up its slot when the table is full (2026-12-24).
+add_executable(test_link_slots test_link_slots.cpp)
+target_include_directories(test_link_slots PRIVATE ${BOTHY_ROOT}/src/core)
+target_compile_options(test_link_slots PRIVATE ${WARN} $<$<BOOL:${BOTHY_SANITIZE}>:${SAN}>)
+target_link_options(test_link_slots PRIVATE $<$<BOOL:${BOTHY_SANITIZE}>:${SAN}>)
+add_test(NAME link_slots COMMAND test_link_slots)
 
 # Outgoing LXMF decisions and refused access codes (2026-12-24).
 add_executable(test_outgoing test_outgoing.cpp)

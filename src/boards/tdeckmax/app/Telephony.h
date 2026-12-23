@@ -50,6 +50,7 @@ bool setPower(bool on);  // kill switch (docs/13 §9): AT+CPOF + rail off / powe
 // Needs a registered modem. The link state is datalink::state().
 bool dataUp();
 bool dataDown();      // also cancels a dial in progress
+bool askResolver();   // D43: datalink::askResolver() in the modem task
 bool dataDialing();   // DNS query or ATD*99# in progress and not cancelled: datalink::state() is still Down. Any task.
 // AT+CGDCONT on the data DLCI: set context 1's APN (NV write, owner-approved), or read all contexts when empty.
 bool pdp(const std::string& apn);

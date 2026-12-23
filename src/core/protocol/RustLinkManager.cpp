@@ -77,30 +77,53 @@ RustLinkManager::Link* RustLinkManager::findByLinkId(const uint8_t linkId[16]) {
     return nullptr;
 }
 
-RustLinkManager::Link* RustLinkManager::allocLink(bool reclaimHalfOpen) {
-    for (auto& l : _links) {
-        auto& generation = _generations[&l - _links];
-        if ((l.state == State::Free || l.state == State::Closed) && generation != UINT32_MAX) {
-            ++generation; return &l;
-        }
+bool RustLinkManager::linkBusy(const Link& l) const {
+    const uint8_t slot = uint8_t(&l - _links);
+    if (l.owner != Owner::Delivery || (_request.sink && _request.slot == slot)) return true;
+    if (_d.resources && _d.resources->usesLink(l.linkId)) return true;
+    // A responder does not know its peer: only the receipts tie work to its Link.
+    return _d.lxmf && (_d.lxmf->incoming().holdsLink(slot, _generations[slot]) ||
+                       (l.initiator && _d.lxmf->needsLink(l.peerDest)));
+}
+
+// The slot a new Link would get, -1 for none. Changes nothing.
+int RustLinkManager::pickLink(bool reclaim, bool inbound) const {
+    for (size_t i = 0; i < MAX_LINKS; ++i)
+        if ((_links[i].state == State::Free || _links[i].state == State::Closed) && _generations[i] != UINT32_MAX) return int(i);
+    if (!reclaim) return -1;
+    const uint32_t now = uint32_t(millis());
+    RustLinkSlots::Slot slots[MAX_LINKS];
+    for (size_t i = 0; i < MAX_LINKS; ++i) {
+        const auto& l = _links[i];
+        auto& s = slots[i];
+        s.halfOpen = l.state == State::RespPending;
+        s.established = l.state == State::Active || l.state == State::Stale;
+        // A half-open Link may already carry an early Resource or proof (onLinkData). Without room to keep the
+        // LINKCLOSE until it is sent, no established Link is given up.
+        s.busy = _generations[i] == UINT32_MAX || linkBusy(l) || (s.established && !_closes.room());
+        s.idleMs = now - l.lastUsedMs;
+        s.ageMs = now - l.requestMs;
+        if (s.halfOpen) s.handshakeMs = RustLinkTiming::establishmentTimeoutMs(l.hops,
+                _d.pump ? _d.pump->interfaceBitrate(l.iface) : 0) + (_d.pump ? _d.pump->interfaceTxWaitMs(l.iface, 2) : 0);
     }
-    if (!reclaimHalfOpen) return nullptr;
-    // Pool full: reclaim the oldest responder half-open. Every initiator retry
-    // arrives under a fresh link_id, so lost handshakes would otherwise pin all
-    // slots for the full RespPending timeout (~366s) and deny link-path LXMF.
-    // Active/InitRequested/Stale slots carry real sessions — never evicted.
-    Link* oldest = nullptr;
-    for (auto& l : _links) {
-        if (l.state != State::RespPending || _generations[&l - _links] == UINT32_MAX) continue;
-        if (!oldest || (long)(oldest->requestMs - l.requestMs) > 0) oldest = &l;
-    }
-    if (oldest) {
+    return RustLinkSlots::victim(slots, MAX_LINKS, inbound);
+}
+
+RustLinkManager::Link* RustLinkManager::allocLink(bool reclaim, bool inbound) {
+    const int index = pickLink(reclaim, inbound);
+    if (index < 0) return nullptr;
+    Link& l = _links[index];
+    if (l.state == State::Active || l.state == State::Stale) {
+        Serial.printf("[RUST-LINK] slots full: closing a link unused for %lu s\n",
+                      (unsigned long)((uint32_t(millis()) - l.lastUsedMs) / 1000));
+        sendTeardown(l); // as Link.teardown(): LINKCLOSE, then forget the keys
+        closeLink(l);
+    } else if (l.state == State::RespPending) {
         Serial.println("[RUST-LINK] slot pressure: evicting oldest half-open responder");
-        closeLink(*oldest);
-        ++_generations[oldest - _links];
-        return oldest;
+        closeLink(l);
     }
-    return nullptr;
+    ++_generations[index];
+    return &l;
 }
 
 void RustLinkManager::closeLink(Link& l) {
@@ -109,7 +132,7 @@ void RustLinkManager::closeLink(Link& l) {
     const bool notifyRrc = l.owner == Owner::Rrc && l.state != State::Free && l.state != State::Closed;
     if (l.owner == Owner::Delivery && _d.lxmf) _d.lxmf->incoming().dropLink(uint8_t(&l - _links), _generations[&l - _links]);
     if (l.state != State::Free && l.state != State::Closed) {
-        rs_handheld_rns_link_unregister(_d.ctx, l.linkId);
+        if (!_closes.holds(l.linkId)) rs_handheld_rns_link_unregister(_d.ctx, l.linkId);
     }
     secureZero(l.sessionKey, sizeof(l.sessionKey));
     secureZero(l.ephPriv, sizeof(l.ephPriv));
@@ -147,6 +170,7 @@ void RustLinkManager::endAll() {
     _rrcSink = nullptr;
     _voiceTx = {};
     _voiceSink = nullptr;
+    _closes.clear([this](const uint8_t* id) { rs_handheld_rns_link_unregister(_d.ctx, id); });
     for (auto& l : _links) closeLink(l);
 }
 
@@ -228,7 +252,7 @@ bool RustLinkManager::ensureOwnedLink(const uint8_t dest[16], const uint8_t pubk
         if (_request.sink || (_d.resources && _d.resources->activeTransfers())) return false;
         closeLink(*l); l = nullptr;
     }
-    if (l && l->state == State::Active) return true;
+    if (l && l->state == State::Active) { l->lastUsedMs = uint32_t(millis()); return true; }
     if (l && l->state == State::InitRequested) {
         if (uint32_t(uint32_t(millis()) - l->requestMs) < l->establishmentTimeoutMs)
             return false;  // still establishing
@@ -239,8 +263,6 @@ bool RustLinkManager::ensureOwnedLink(const uint8_t dest[16], const uint8_t pubk
         closeLink(*l);  // peer went quiet past 2*keepalive; tear down and re-establish
         l = nullptr;
     }
-    if (!l) l = allocLink(owner != Owner::Voice);
-    if (!l) return false;  // no free slot
 
     uint8_t x25519[32], ed25519[32];
     RustEntropy::fill(x25519, sizeof(x25519));
@@ -255,6 +277,12 @@ bool RustLinkManager::ensureOwnedLink(const uint8_t dest[16], const uint8_t pubk
     }
     uint8_t linkId[16];
     if (rs_handheld_rns_link_id(dest, req, reqLen, linkId) != RS_HANDHELD_OK) {
+        secureZero(x25519, sizeof x25519);
+        secureZero(ed25519, sizeof ed25519);
+        return false;
+    }
+    if (!l) l = allocLink(owner != Owner::Voice, false);
+    if (!l) {  // no free slot and every link in use
         secureZero(x25519, sizeof x25519);
         secureZero(ed25519, sizeof ed25519);
         return false;
@@ -327,6 +355,7 @@ void RustLinkManager::onLrProof(Link& l, const rs_handheld_local_frame_t& f) {
     }
     if (!sendLinkFrame(l, RustWire::CTX_LRRTT, enc, encLen)) { closeLink(l); return; }
     l.state = State::Active;
+    l.lastUsedMs = uint32_t(millis());
     l.lastInboundMs = millis();  // activation + last_proof baseline (Link.py:434-438)
     updateKeepalive(l, l.rttSecs);
     Serial.println("[RUST-LINK] initiator link ACTIVE (LRRTT sent)");
@@ -350,14 +379,45 @@ void RustLinkManager::updateKeepalive(Link& l, double rttSecs) {
 
 void RustLinkManager::sendTeardown(Link& l) {
     // Python Link.__teardown_packet: LINKCLOSE context, payload = link.encrypt(link_id).
-    if (!l.haveKey) return;
+    // Only on the interface session the Link was opened on: after a reconnect the close would go over another connection.
+    // The peer then finds out by its own keepalive timeout.
+    if (!l.haveKey || !_d.pump || !l.interfaceGeneration ||
+        _d.pump->interfaceGeneration(l.iface) != l.interfaceGeneration) return;
     uint8_t iv[16], enc[80];
     RustEntropy::fill(iv, sizeof(iv));
     size_t encLen = 0;
     if (rs_handheld_rns_link_encrypt(l.sessionKey, l.linkId, 16, iv, enc, sizeof(enc), &encLen) ==
         RS_HANDHELD_OK) {
-        sendLinkFrame(l, RustWire::CTX_LINKCLOSE, enc, encLen);
+        uint8_t raw[128]; size_t length = 0;
+        const uint64_t now = _d.clock ? _d.clock->nowMs() : uint64_t(millis());
+        if (rs_handheld_rns_packet_build(0, RustWire::PT_DATA, RustWire::DT_LINK, RustWire::CTX_LINKCLOSE,
+                nullptr, l.linkId, enc, encLen, raw, sizeof raw, &length) != RS_HANDHELD_OK || !length) return;
+        if (_closes.add(l.linkId, raw, length, l.iface, l.interfaceGeneration, now)) { pollCloses(); return; }
+        // No room to retain it: one attempt, on the same session.
+        handheld::TxLease lease;
+        if (_d.pump->captureLeaseAt(l.iface, raw, length, now, Closes::WaitMs, lease) &&
+            lease.generation == l.interfaceGeneration) _d.pump->sendLeased(raw, length, lease);
     }
+}
+
+void RustLinkManager::pollCloses() {
+    if (!_d.pump) return;
+    _closes.poll(_d.clock ? _d.clock->nowMs() : uint64_t(millis()),
+        [this](uint8_t iface) { return _d.pump->interfaceGeneration(iface); },
+        [this](const Closes::Entry& e) {
+            handheld::TxLease lease;
+            if (!_d.pump->captureLeaseAt(e.iface, e.raw, e.length, e.bornMs, Closes::WaitMs, lease) ||
+                lease.generation != e.interfaceGeneration) // the pump sends a lease only on its own session
+                return handheld::TxOffer::Rejected;
+            lease.setReceipt({e.sequence, CloseReceiptSlot});
+            return _d.pump->offerReceipt(e.raw, e.length, lease);
+        },
+        [this](const uint8_t* id) { rs_handheld_rns_link_unregister(_d.ctx, id); });
+}
+
+bool RustLinkManager::closeReceipt(handheld::TxReceipt receipt, handheld::TxReceiptEvent event) {
+    return receipt.slot == CloseReceiptSlot && _closes.receipt(receipt.generation, event,
+        [this](const uint8_t* id) { rs_handheld_rns_link_unregister(_d.ctx, id); });
 }
 
 void RustLinkManager::queueKeepalive(Link& l) {
@@ -425,26 +485,35 @@ void RustLinkManager::onLinkRequest(const rs_handheld_local_frame_t& f, uint8_t 
     if (rs_handheld_rns_link_id(f.destination_hash, f.payload, f.payload_len, linkId) != RS_HANDHELD_OK) {
         return;
     }
-    if (findByLinkId(linkId)) return;
-    Link* l = allocLink(!voice);
-    if (!l) return;
-    *l = Link{};
-    l->owner = voice ? Owner::Voice : Owner::Delivery;
-    uint8_t respX[32];
+    if (findByLinkId(linkId) || _closes.holds(linkId)) return;
+    if (pickLink(!voice, true) < 0) { Serial.println("[RUST-LINK] link request refused: every slot is in use"); return; }
+    // Everything that can fail comes first: only a request that has its keys and its proof on the way takes a slot.
+    uint8_t respX[32], sessionKey[64];
     RustEntropy::fill(respX, sizeof(respX));
     uint8_t proof[RS_HANDHELD_LINK_PROOF_LEN];
     size_t proofLen = 0;
-    if (rs_handheld_rns_link_proof_build(_d.ctx, respX, linkId, 1, 500, proof, sizeof(proof),
-                                         &proofLen) != RS_HANDHELD_OK) {
-        secureZero(respX, sizeof(respX));
-        return;
-    }
-    if (rs_handheld_rns_link_derive(respX, initX, linkId, l->sessionKey) != RS_HANDHELD_OK) {
-        secureZero(respX, sizeof(respX));
-        secureZero(l->sessionKey, sizeof(l->sessionKey));  // drop partial derive output
-        return;
-    }
+    const bool ready = rs_handheld_rns_link_proof_build(_d.ctx, respX, linkId, 1, 500, proof, sizeof(proof),
+                                                        &proofLen) == RS_HANDHELD_OK &&
+        rs_handheld_rns_link_derive(respX, initX, linkId, sessionKey) == RS_HANDHELD_OK;
     secureZero(respX, sizeof(respX));
+    const uint32_t requestMs = uint32_t(millis());
+    if (!ready || rs_handheld_rns_link_register(_d.ctx, linkId) != RS_HANDHELD_OK) {
+        secureZero(sessionKey, sizeof(sessionKey));
+        return;
+    }
+    // LRPROOF is a PROOF packet (context Lrproof) addressed to the link_id.
+    Link* l = frameToDest(ifaceId, linkId, 0, nullptr, RustWire::PT_PROOF, RustWire::DT_LINK,
+                          RustWire::CTX_LRPROOF, proof, proofLen) ? allocLink(!voice, true) : nullptr;
+    if (!l) {
+        rs_handheld_rns_link_unregister(_d.ctx, linkId);
+        secureZero(sessionKey, sizeof(sessionKey));
+        Serial.println("[RUST-LINK] link request dropped: the proof was not sent");
+        return;
+    }
+    *l = Link{};
+    l->owner = voice ? Owner::Voice : Owner::Delivery;
+    memcpy(l->sessionKey, sessionKey, sizeof(l->sessionKey));
+    secureZero(sessionKey, sizeof(sessionKey));
     l->state = State::RespPending;
     l->initiator = false;
     l->iface = ifaceId;
@@ -452,16 +521,9 @@ void RustLinkManager::onLinkRequest(const rs_handheld_local_frame_t& f, uint8_t 
     l->haveKey = true;
     memcpy(l->linkId, linkId, 16);
     l->hops = hops;  // responder establishment timeout scales per Link.py:204
-    l->requestMs = millis();
-    l->lastInboundMs = l->requestMs;
+    l->requestMs = requestMs;
+    l->lastInboundMs = requestMs;
     memcpy(l->peerDest, f.destination_hash, 16);  // responder routing placeholder, never an authenticated source
-    if (rs_handheld_rns_link_register(_d.ctx, linkId) != RS_HANDHELD_OK) {
-        closeLink(*l);
-        return;
-    }
-    // LRPROOF is a PROOF packet (context Lrproof) addressed to the link_id.
-    if (!frameToDest(l->iface, linkId, 0, nullptr, RustWire::PT_PROOF, RustWire::DT_LINK,
-                     RustWire::CTX_LRPROOF, proof, proofLen)) { closeLink(*l); return; }
     Serial.println("[RUST-LINK] responder LRPROOF sent; awaiting LRRTT");
 }
 
@@ -474,9 +536,11 @@ void RustLinkManager::onLinkData(Link& l, const rs_handheld_local_frame_t& f) {
         return;
     }
     const auto generation = _generations[&l - _links];
-    const auto credit = [this, &l, generation] {
+    const bool keepalive = f.context == RustWire::CTX_KEEPALIVE;
+    const auto credit = [this, &l, generation, keepalive] {
         if (_generations[&l - _links] != generation || l.state == State::Free || l.state == State::Closed) return;
         l.lastInboundMs = uint32_t(millis());
+        if (!keepalive) l.lastUsedMs = l.lastInboundMs;
         if (l.initiator) l.keepalivePending = false;
         if (l.state == State::Stale) l.state = State::Active;
     };
@@ -827,6 +891,7 @@ size_t RustLinkManager::activeCount() const {
 }
 
 void RustLinkManager::loop() {
+    pollCloses();
     if (_request.sink && !requestLive()) failRequest(RequestError::Timeout);
     if (_rrcTx.sequence && !rrcTxLive()) rrcReceipt({_rrcTx.sequence, RrcReceiptSlot}, handheld::TxReceiptEvent::Dropped);
     if (_voiceTx.sequence && !voiceTxLive()) voiceReceipt({_voiceTx.sequence, VoiceReceiptSlot}, handheld::TxReceiptEvent::Dropped);

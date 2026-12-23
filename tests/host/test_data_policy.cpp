@@ -239,7 +239,9 @@ TEST(pending_sync_holds_the_session_until_accepted) {
     q.request(R::Sync, 0);
     CHECK(q.step(in, 0) == A::Up);
     in.link = LinkState::Up;
-    CHECK(q.step(in, DataPolicy::kLingerMs + 250) == A::Down);
+    CHECK(q.step(in, 20000) == A::None);  // the window counts from here (D43)
+    CHECK(q.step(in, 20000 + DataPolicy::kLingerMs - 1) == A::None);
+    CHECK(q.step(in, 20000 + DataPolicy::kLingerMs) == A::Down);
     CHECK(q.wantSync());  // kept for the next time the hub is connected
 }
 
@@ -305,6 +307,7 @@ TEST(timer_session) {
     CHECK(p.step(in, 15 * 60000) == A::Up);
     CHECK(p.wantSync());
     in.link = LinkState::Up;
+    CHECK(p.step(in, 15 * 60000 + 10000) == A::None);
     CHECK(p.step(in, 15 * 60000 + DataPolicy::kTimedMs + 1) == A::Down);
 }
 
@@ -375,6 +378,42 @@ TEST(why_no_dial_agrees_with_the_policy) {
     }
 }
 
+// D43: only the dial right after the redial skips the pause; one that fails waits as usual.
+TEST(a_redial_skips_the_pause_once) {
+    DataPolicy p;
+    auto in = base(DataMode::Always);
+    CHECK(p.step(in, 0) == A::Up);
+    in.link = LinkState::Up;
+    CHECK(p.step(in, 5000) == A::None);
+    p.redialling(30000);
+    CHECK(p.step(in, 30250) == A::None);  // not closed yet
+    in.link = LinkState::Down;
+    CHECK(p.step(in, 30500) == A::Up);
+    in.link = LinkState::Failed;
+    CHECK(p.step(in, 31000) == A::None);
+    CHECK(p.step(in, 30500 + DataPolicy::kRetryMs) == A::Up);
+}
+
+// The window a redial opens ends with the session cap, also when the dial never succeeds.
+TEST(a_redial_stays_within_the_cap) {
+    DataPolicy p;
+    auto in = base();
+    p.request(R::Sync, 0);
+    CHECK(p.step(in, 0) == A::Up);
+    in.link = LinkState::Up;
+    in.hub_up = true;
+    uint32_t t = 0;
+    while (t < 280000) CHECK(p.step(in, t += 250) == A::None);
+    in.hub_up = false;
+    p.redialling(t);
+    in.link = LinkState::Down;
+    CHECK(p.step(in, t += 250) == A::Up);
+    in.link = LinkState::Starting;
+    const uint32_t end = 250 + DataPolicy::kMaxSessionMs;  // from the first step that saw the link
+    while (t < end - 250) CHECK(p.step(in, t += 250) == A::None);
+    CHECK(p.step(in, end) == A::Down);
+}
+
 TEST(wraparound) {
     DataPolicy p;
     auto in = base();
@@ -382,8 +421,9 @@ TEST(wraparound) {
     p.request(R::Sync, t0);
     CHECK(p.step(in, t0) == A::Up);
     in.link = LinkState::Up;
+    CHECK(p.step(in, t0 + 1000) == A::None);
     CHECK(p.step(in, t0 + 30000) == A::None);  // wrapped past zero, still inside the linger
-    CHECK(p.step(in, t0 + DataPolicy::kLingerMs + 1) == A::Down);
+    CHECK(p.step(in, t0 + 1000 + DataPolicy::kLingerMs) == A::Down);
 }
 
 int main() { return bothy_test::runAll(); }

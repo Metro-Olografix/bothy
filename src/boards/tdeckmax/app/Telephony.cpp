@@ -560,7 +560,7 @@ public:
 // ---------------------------------------------------------------- queues between the UI task and the modem task
 
 struct Request {
-    enum class Op : uint8_t { Dial, Answer, HangUp, Dtmf, Mute, Volume, Sms, Power, DataUp, DataDown, Pdp } op;
+    enum class Op : uint8_t { Dial, Answer, HangUp, Dtmf, Mute, Volume, Sms, Power, DataUp, DataDown, Pdp, AskResolver } op;
     std::string a, b;
     uint32_t id = 0;
     int value = 0;
@@ -659,6 +659,7 @@ void apply(Modem& m, const Request& r) {
         case Request::Op::DataDown:
             if (theUart) theUart->dataDown();
             break;
+        case Request::Op::AskResolver: datalink::askResolver(); break;
         case Request::Op::Pdp:
             wakeForData(m);
             if (!theUart || !theUart->pdpCommand(r.a)) Serial.println("[lte] APN command refused (data DLCI busy or closed)");
@@ -843,6 +844,7 @@ bool sendSms(const std::string& number, const std::string& text, uint32_t client
 bool setPower(bool on) { return push({Request::Op::Power, {}, {}, 0, on ? 1 : 0}); }
 bool dataUp() { return push({Request::Op::DataUp, {}, {}, 0, 0}); }
 bool dataDown() { return push({Request::Op::DataDown, {}, {}, 0, 0}); }
+bool askResolver() { return push({Request::Op::AskResolver, {}, {}, 0, 0}); }
 bool dataDialing() { return dialingNow.load(); }
 bool pdp(const std::string& apn) {
     for (char c : apn)  // APN labels: letters, digits, '-' and '.' (3GPP TS 23.003 9.1)

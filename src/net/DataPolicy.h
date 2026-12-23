@@ -49,6 +49,7 @@ public:
     static constexpr uint32_t kMaxSessionMs = 300000; // On demand cap without a new request
     static constexpr uint32_t kRetryMs = 60000;       // after an attempt that did not bring the link up
     static constexpr uint32_t kMaxBackoffMs = 3600000; // longest pause between sessions for the same queue
+    static constexpr uint32_t kRedialMs = 90000;      // D43: to close a dead session and dial again
     static constexpr uint32_t kDownRepeatMs = 10000;
     static constexpr uint8_t kSyncReturns = 3;        // sessions a pending sync gets from registration coming back
 
@@ -80,6 +81,14 @@ public:
         spent_ = true;
         sync_wanted_ = false;
         until_valid_ = false;
+    }
+
+    // D43: LinkWatch closed a session that was up but dead. The next dial skips the pause kRetryMs, once, and waiting
+    // work keeps its window open while the link is away, within the session cap.
+    void redialling(uint32_t now) {
+        if (!want_) return;
+        up_sent_ = false;
+        if (session_ && !spent_ && until_valid_ && (sync_wanted_ || working_)) extendWithinCap(now, kRedialMs);
     }
 
     Action step(const DataInputs& in, uint32_t now) {
@@ -126,12 +135,17 @@ public:
             if (tries_ < 16) ++tries_;
             extend(now, kLingerMs);
         }
+        working_ = queued_ || in.sync_busy || in.transfers;
+        // The window of a sync counts from the link coming up, not from the request: the dial took part of it, and a
+        // session that carries nothing has to be found and redialled inside it (D43, LinkWatch). Within the cap.
+        const bool came_up = in.link == LinkState::Up && !up_;
+        up_ = in.link == LinkState::Up;
+        if (came_up && want_ && session_ && !spent_ && sync_wanted_ && in.mode == DataMode::OnDemand)
+            extendWithinCap(now, kLingerMs);
         // While up, work in progress keeps it up, to the end of the session at most.
         if (session_ && !spent_ && in.link == LinkState::Up &&
-            (queued_ || in.sync_busy || in.transfers || (sync_wanted_ && in.hub_up))) {
-            const uint32_t used = now - session_at_;
-            if (used < kMaxSessionMs) extend(now, kMaxSessionMs - used < kLingerMs ? kMaxSessionMs - used : kLingerMs);
-        }
+            (working_ || (sync_wanted_ && in.hub_up)))
+            extendWithinCap(now, kLingerMs);
 
         const bool wanted = want_;
         want_ = wants(in, now);
@@ -176,6 +190,10 @@ private:
         session_at_ = now;
         spent_ = false;
     }
+    void extendWithinCap(uint32_t now, uint32_t ms) {
+        const uint32_t used = now - session_at_;
+        if (used < kMaxSessionMs) extend(now, kMaxSessionMs - used < ms ? kMaxSessionMs - used : ms);
+    }
     uint32_t backoff() const {
         const uint32_t ms = kRetryMs << (tries_ > 7 ? 6 : tries_ ? tries_ - 1 : 0);
         return ms < kMaxBackoffMs ? ms : kMaxBackoffMs;
@@ -192,6 +210,8 @@ private:
     uint32_t empty_at_ = 0;  // when the queue last became empty
     bool waited_ = false;    // the queue has not always been empty
     bool registered_ = true;     // at the last step
+    bool up_ = false;            // likewise
+    bool working_ = false;       // likewise: messages, a sync or transfers under way
     uint8_t sync_returns_ = 0;   // used by the pending sync
     uint8_t tries_ = 0;    // sessions opened for this queue
     bool spent_ = false;   // released: work in progress no longer keeps this session up

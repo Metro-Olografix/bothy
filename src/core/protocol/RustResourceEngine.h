@@ -1,6 +1,7 @@
 #pragma once
 
 #include <stdint.h>
+#include <string.h>
 #include <functional>
 #include "ratspeak_protocol.h"
 #include "protocol/OutgoingContract.h"
@@ -40,6 +41,9 @@ public:
                    uint8_t ifaceId, const uint8_t* data, size_t len);
     bool sending() const { return _out.active; }
     bool receiving() const { return _in.active; }
+    bool usesLink(const uint8_t linkId[16]) const {
+        return (_out.active && !memcmp(_out.linkId, linkId, 16)) || (_in.active && !memcmp(_in.linkId, linkId, 16));
+    }
     uint8_t activeTransfers() const { return (uint8_t)((_out.active ? 1 : 0) + (_in.active ? 1 : 0)); }
 
     // True only for a valid frame belonging to an admitted transfer; this

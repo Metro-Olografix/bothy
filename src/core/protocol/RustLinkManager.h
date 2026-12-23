@@ -3,6 +3,8 @@
 #include <stdint.h>
 #include "ratspeak_protocol.h"
 #include "transport/TxLease.h"
+#include "protocol/LinkCloses.h"
+#include "protocol/LinkSlots.h"
 
 class RustClock;
 class RustKeyMap;
@@ -86,6 +88,9 @@ public:
     void closeVoice(Handle);
     static constexpr uint8_t VoiceReceiptSlot = 67;
     bool voiceReceipt(handheld::TxReceipt, handheld::TxReceiptEvent);
+
+    static constexpr uint8_t CloseReceiptSlot = 68;
+    bool closeReceipt(handheld::TxReceipt, handheld::TxReceiptEvent);
 
     ~RustLinkManager() { endAll(); }  // defense-in-depth: keys never outlive the manager
 
@@ -174,6 +179,7 @@ private:
         // Watchdog baseline: refreshed on inbound, proof-echo and activation ONLY
         // (Link.py:788-790 — TX must never mask peer death).
         uint32_t lastInboundMs = 0;
+        uint32_t lastUsedMs = 0;  // activation, data and transfers in either direction; not keepalives
         uint32_t lastKeepaliveSentMs = 0;
         // One coalesced FF/FE control owned by this watchdog until driver
         // admission. Refusal preserves its birth and interface incarnation.
@@ -200,7 +206,11 @@ private:
     bool voiceTxLive() const;
     bool offerVoice(Handle, bool identify, const uint8_t*, size_t, uint32_t, uint64_t, uint32_t);
     Link* findByLinkId(const uint8_t linkId[16]);
-    Link* allocLink(bool reclaimHalfOpen = true);
+    // A slot for a new link. With `reclaim` a full table gives up a lost handshake or the link unused for longest, never
+    // one in use; `inbound` = for an unconfirmed request, which may displace less (LinkSlots.h).
+    int pickLink(bool reclaim, bool inbound) const;
+    Link* allocLink(bool reclaim, bool inbound);
+    bool linkBusy(const Link&) const;
     void closeLink(Link& l);
     void failSetup(Link& l);
     bool sendLinkFrame(Link& l, uint8_t context, const uint8_t* payload, size_t len,
@@ -215,7 +225,8 @@ private:
     void updateKeepalive(Link& l, double rttSecs);
     void queueKeepalive(Link& l);
     void retryKeepalive(Link& l);
-    void sendTeardown(Link& l);
+    void sendTeardown(Link& l);  // LINKCLOSE, retained until it is sent (LinkCloses.h); closeLink() follows
+    void pollCloses();
     bool identify(Link&);
     bool requestLive() const;
     void failRequest(RequestError);
@@ -250,5 +261,9 @@ private:
 
     Deps _d;
     Link _links[MAX_LINKS];
+    // The core registers 8 links (LOCAL_LINK_SLOTS in protocol/src/lib.rs): ours, retained closes and one request.
+    using Closes = RustLinkSlots::LinkCloses<3>;
+    static_assert(MAX_LINKS + 3 + 1 <= 8, "More links than the core can register");
+    Closes _closes;
     uint32_t _generations[MAX_LINKS] = {}; // retained across close/reset; exhausted slots retire
 };

@@ -12,6 +12,7 @@
 #include "storage/StorageLease.h"
 #include "transport/LoRaInterface.h"
 #include <Arduino.h>
+#include <Preferences.h>
 #include <esp_heap_caps.h>
 #include <string.h>
 #include <memory>
@@ -56,6 +57,49 @@ void secureZero(uint8_t* buf, size_t len) {
     volatile uint8_t* p = buf;
     while (len--) *p++ = 0;
 }
+
+// BOTHY (D44): the packet ends with the stamp extension: 0xC1, flags 0, stamp (14), link cost (2) (Destination.py:354,
+// Identity.py:90-91). 0xC1 cannot be in a display name (never valid in UTF-8).
+bool carriesStamp(const uint8_t* raw, size_t len) { return len > 18 && raw[len - 18] == 0xC1 && raw[len - 17] == 0; }
+
+// BOTHY (D44): the core and NVS "bothy_stamp" behind DestinationStamp. One record per destination hash, so each identity
+// keeps its own stamp. Nothing in it is secret: the stamp goes out with every announce.
+struct StampIo {
+    rs_handheld_rns_t* ctx;
+    const uint8_t* destination;
+    using Job = handheld::announce::DestinationStamp::Job;
+    using Record = handheld::announce::DestinationStamp::Record;
+    static constexpr const char* NAMESPACE = "bothy_stamp";
+
+    rs_handheld_status_t start(Job& job) { return rs_handheld_rns_dest_stamp_begin(ctx, &job); }
+    rs_handheld_status_t step(Job& job, uint32_t tries) { return rs_handheld_rns_dest_stamp_step(ctx, &job, tries); }
+    bool hold(const uint8_t stamp[14], uint32_t& valueFp) {
+        return rs_handheld_rns_dest_stamp_load(ctx, stamp, &valueFp) == RS_HANDHELD_OK;
+    }
+    bool load(Record& out) {
+        char name[15]; key(name);
+        Preferences store;
+        if (!store.begin(NAMESPACE, false)) return false;  // read-write: no NOT_FOUND error on a fresh device
+        const bool ok = store.isKey(name) && store.getBytesLength(name) == sizeof out &&
+                        store.getBytes(name, &out, sizeof out) == sizeof out;
+        store.end();
+        return ok;
+    }
+    bool save(const Record& record) {
+        char name[15]; key(name);
+        Preferences store;
+        if (!store.begin(NAMESPACE, false)) return false;
+        const bool ok = store.putBytes(name, &record, sizeof record) == sizeof record;
+        store.end();
+        return ok;
+    }
+    uint32_t micros() { return ::micros(); }
+private:
+    void key(char out[15]) const {
+        snprintf(out, 15, "s_%02x%02x%02x%02x%02x%02x", destination[0], destination[1], destination[2],
+                 destination[3], destination[4], destination[5]);
+    }
+};
 
 }  // namespace
 
@@ -119,6 +163,18 @@ bool ProtocolRuntime::startEngines(FlashStore* flash, SDStore* sd, MessageStore*
     // identity-signed, so this runs after the identity load, and announcing a ratchet
     // whose private key we no longer hold would strand peer traffic.
     _ratchets.begin(flash, _ctx, _identityHash, RustClock::synchronizedEpochSecs(), _clock.nowMs());
+    {   // BOTHY (D44): the stamp too, so that the first announce already carries it.
+        StampIo io{_ctx, _destHash};
+        _stamp.begin(io, _clock.nowMs());
+        if (_stamp.held())
+            Serial.printf("[stamp] announces are stamped (value %.2f, from flash)\n", _stamp.valueFp() / 256.0);
+        else if (_stamp.state() == handheld::announce::DestinationStamp::State::Searching)
+            Serial.printf("[stamp] announces are not stamped yet: search for value %.2f starts in %lu s (%llu tries, "
+                          "%lu s of work so far)\n", _stamp.targetFp() / 256.0,
+                          (unsigned long)(_stamp.StartDelayMs / 1000), (unsigned long long)_stamp.tries(),
+                          (unsigned long)(_stamp.workMs() / 1000));
+        else Serial.println("[stamp] cannot start the search; announces stay unstamped");
+    }
     // Seed the KeyMap with our own identity so self-continuity holds.
     _keymap.learn(_destHash, _publicKey, _clock.nowMs());
 
@@ -368,7 +424,11 @@ void ProtocolRuntime::end() {
         _ratchets.flushPeers(_ctx, millis(), true);
         flushPropagationNodes(true);
         flushRrcHubs(true);
+        if (_enginesUp) { StampIo io{_ctx, _destHash}; _stamp.flush(io); }
     }
+    _stamp = {};
+    _stampFollowUp = {};
+    _stampSaveAt = 0;
     // Teardown order (header contract): pump quiesce (no late sink RX/TX into a
     // freed node) -> resource closes + link zeroize -> shutdown(ctx) -> free(buf).
     _pump.stop();
@@ -452,7 +512,44 @@ void ProtocolRuntime::loop() {
         const bool sent=rs_handheld_voice_announce(_ctx,seed,RustClock::epochSecs(),0,raw,sizeof raw,&length)==RS_HANDHELD_OK && _pump.sendAll(raw,length);
         _nextVoiceAnnounce=_clock.nowMs()+(sent?10800000:5000);
     }
+    // Last: everything else of this pass is done, and the radio is not in the middle of a transmission.
+    { PASS_PROFILE(PumpStamps); if (_enginesUp) pollDestinationStamp(); }
+}
 
+// BOTHY (D44). Python RNS holds an announce back until its stamp exists (Destination.py:297-301). Here the search can take
+// an hour, once per identity: announces and path responses go out unstamped meanwhile (RNS 1.6.1 accepts them unless
+// STAMPS_ENFORCED) and one more announce follows as soon as the stamp is there.
+void ProtocolRuntime::pollDestinationStamp() {
+    const uint64_t now = _clock.nowMs();
+    // Whatever someone waits for goes first: a path request, a message (its stamp, its storage), a transfer, a voice note.
+    if (_stamp.searching(now) && !_pump.pathRequestStampBusy() && !_lxmf.stampBusy() && !incomingPending() &&
+        _resources.activeTransfers() == 0 && voiceDrained()) {
+        StampIo io{_ctx, _destHash};
+        if (_stamp.poll(io, now)) {
+            Serial.printf("[stamp] announce stamp found: value %.2f, %llu tries, %lu s of work (%lu tries/s)%s\n",
+                          _stamp.valueFp() / 256.0, (unsigned long long)_stamp.tries(),
+                          (unsigned long)(_stamp.workMs() / 1000),
+                          (unsigned long)(_stamp.tries() * 1000 / (_stamp.workMs() ? _stamp.workMs() : 1)),
+                          _stamp.unsaved() ? "; NOT SAVED, will retry" : "");
+            _stampFollowUp.stampFound(now);
+        } else if (_stamp.state() == handheld::announce::DestinationStamp::State::Failed) {
+            Serial.println("[stamp] search failed; announces stay unstamped until the next boot");
+        }
+    }
+    if (!_stamp.held()) return;
+    if (_stamp.unsaved() && now >= _stampSaveAt) {
+        _stampSaveAt = now + 60000;
+        StampIo io{_ctx, _destHash};
+        _stamp.flush(io);
+    }
+    if (_announceTiming & NormalPending) return;  // stamped too, and it goes to every interface
+    // Only where the unstamped announce went and no stamped one was accepted yet: the hub's socket can be full while LoRa
+    // takes the packet, and a second announce on LoRa would only cost air time.
+    const uint8_t targets = _stampFollowUp.take(now, _pump.liveTargets());
+    if (!targets) return;
+    Serial.printf("[stamp] announcing again, now stamped (interfaces 0x%02x)\n", targets);
+    if (emitAnnounce(_lastAppDataLen ? _lastAppData : nullptr, _lastAppDataLen, targets) == AnnounceResult::Deferred)
+        _stampFollowUp.deferred(now);
 }
 
 bool ProtocolRuntime::persistData() {
@@ -462,6 +559,8 @@ bool ProtocolRuntime::persistData() {
     const bool peers = _ratchets.flushPeers(_ctx, millis(), true);
     const bool nodes = !_enginesUp || flushPropagationNodes(true);
     const bool hubs = !_enginesUp || flushRrcHubs(true);
+    // The progress of the stamp search is worth a write, not a refused restart.
+    if (_enginesUp) { StampIo io{_ctx, _destHash}; _stamp.flush(io); }
     return keys && peers && nodes && hubs;
 }
 
@@ -794,19 +893,23 @@ ProtocolRuntime::AnnounceResult ProtocolRuntime::buildAnnouncePacket(
     return AnnounceResult::Sent;
 }
 
-ProtocolRuntime::AnnounceResult ProtocolRuntime::emitAnnounce(const uint8_t* appData, size_t len) {
+ProtocolRuntime::AnnounceResult ProtocolRuntime::emitAnnounce(const uint8_t* appData, size_t len,
+                                                              uint8_t targets) {
     uint8_t raw[500];
     size_t rawLen = 0;
     const auto result = buildAnnouncePacket(appData, len, RustWire::CTX_NONE,
                                            raw, sizeof(raw), rawLen);
     if (result != AnnounceResult::Sent) return result;
-    if (!_pump.sendAll(raw, rawLen)) {
+    const uint8_t acceptedBy = _pump.sendTargets(raw, rawLen, targets);
+    if (!acceptedBy) {
         Serial.println("[RUST] announce not accepted by any eligible interface");
         return AnnounceResult::Failed;
     }
     _lastAnnounceMs = millis();
-    Serial.printf("[RUST] announce TX %u bytes app=%u%s\n", (unsigned)rawLen, (unsigned)len,
-                  (raw[0] & 0x20) ? " ratcheted" : " base-key fallback");
+    const bool stamped = _stamp.held() && carriesStamp(raw, rawLen);
+    _stampFollowUp.announced(stamped, acceptedBy);
+    Serial.printf("[RUST] announce TX %u bytes app=%u%s%s, interfaces 0x%02x\n", (unsigned)rawLen, (unsigned)len,
+                  (raw[0] & 0x20) ? " ratcheted" : " base-key fallback", stamped ? " stamped" : " unstamped", acceptedBy);
 #ifdef PROTOCOL_PACKET_TRACE
     Serial.print("[ANN-WIRE] ");
     for (size_t i = 0; i < rawLen; i++) Serial.printf("%02x", raw[i]);
@@ -990,8 +1093,9 @@ void ProtocolRuntime::pollPathResponses() {
             response.lastSentMs = now;
             response.hasLastSent = true;
             if (!response.endpoint) _lastAnnounceMs = millis();
-            Serial.printf("[RUST] path-response TX %u bytes iface=%u\n",
-                          (unsigned)response.rawLen, (unsigned)id);
+            Serial.printf("[RUST] path-response TX %u bytes iface=%u%s\n",
+                          (unsigned)response.rawLen, (unsigned)id,
+                          carriesStamp(response.raw, response.rawLen) ? " stamped" : " unstamped");
 #ifdef PROTOCOL_PACKET_TRACE
             Serial.print("[ANN-WIRE] ");
             for (size_t i = 0; i < response.rawLen; ++i) Serial.printf("%02x", response.raw[i]);

@@ -8,6 +8,7 @@
 #include "protocol/RustLxmfEngine.h"
 #include "runtime/ResourceBudget.h"
 #include "protocol/RustRatchetStore.h"
+#include "protocol/DestinationStamp.h"
 #include "protocol/RustLinkManager.h"
 #include "protocol/RustResourceEngine.h"
 #include "protocol/PropagationNodes.h"
@@ -48,6 +49,9 @@ public:
     // the network (a path, a proof, a retry timer) does not: the radio wakes the task, and timers are in seconds.
     bool stampBusy() const { return _enginesUp && _lxmf.stampBusy(); }
     bool incomingPending() const { return _enginesUp && _lxmf.incoming().pendingRows() != 0; }
+    // BOTHY (D44): the stamp of the own announces. destinationStampBusy = a slice of the search is due on every pass.
+    const handheld::announce::DestinationStamp& destinationStamp() const { return _stamp; }
+    bool destinationStampBusy() { return _enginesUp && !_maintenanceRadio && _stamp.searching(_clock.nowMs()); }
     bool receiveDrained() const { return _lxmf.incoming().drained() && _lxmf.drained() && _rrc.drained() && _voice.drained() && _memos.drained(); }
 
     // Retains the context and the caller-owned radio until both message owners
@@ -175,8 +179,10 @@ private:
     // admission is separate so a refused path response retains the exact packet and lifetime.
     AnnounceResult buildAnnouncePacket(const uint8_t* appData, size_t len, uint8_t context,
                                       uint8_t* raw, size_t capacity, size_t& rawLen);
-    AnnounceResult emitAnnounce(const uint8_t* appData, size_t len);
+    AnnounceResult emitAnnounce(const uint8_t* appData, size_t len, uint8_t targets = UINT8_MAX);
     void pollPathResponses();
+    // BOTHY (D44): search the stamp of the own announces, then announce again with it.
+    void pollDestinationStamp();
     void promotePathResponse(uint8_t ifaceId, uint64_t now);
     void pollPropagation();
     // BOTHY (2026-12-09): propagation candidates survive a reboot (flash).
@@ -239,6 +245,9 @@ private:
     } _pathResponses[PATH_RESPONSE_INTERFACES];
     static_assert(sizeof(_pathResponses) <= handheld::ResourceBudget::PathResponses,
                   "Review per-interface path-response retention budget");
+    handheld::announce::DestinationStamp _stamp;
+    handheld::announce::StampFollowUp _stampFollowUp;
+    uint64_t _stampSaveAt = 0;            // next try to write a stamp that could not be saved
     uint32_t _normalAnnouncePendingUntil = 0;
     size_t _normalAnnouncePendingLen = 0;
     // Current name/capability bytes, seeded before ingress and refreshed after

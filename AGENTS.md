@@ -15,7 +15,7 @@ Bothy has two jobs:
 Never route user data through the modem's own TLS/HTTP stacks. Wi-Fi is back (D29: station, off by default, uplink priority in Settings). **Still deferred** (D1): apps / messenger gateway
 (`docs/15-apps-and-messengers.md`); keep their UI behind feature flags that are off.
 
-Owner decisions are in `docs/16-decision-log.md` (D1–D42); the plan is `docs/10-roadmap.md` (Phase A without hardware,
+Owner decisions are in `docs/16-decision-log.md` (D1–D44); the plan is `docs/10-roadmap.md` (Phase A without hardware,
 then M0–M5, then phase C). Add a row to `16` for every new owner decision.
 
 Everything researched before this repo existed lives in `docs/`. Read `docs/00-project-brief.md` first, then the doc
@@ -160,9 +160,9 @@ for the area you are touching. Upstream code and datasheets are fetched with `sc
   lwIP), `WifiLink` (Wi-Fi station, D29: saved networks, scan; uplink chosen by `src/net/LinkPolicy.h`),
   `RrcBridge` (D31: the core's RRC session onto `model::Rrc`, shown by the Rooms app `src/ui/apps/Rrc.cpp`; owns the history window while a room is open; never connects at boot (D32), room lines notify while a session is open; hubs heard from announces are kept in flash across reboots, D40; 100 stored lines a room and "Clear history" in the room's menu, D41: each line is a file in flash, `src/core/storage/RrcTransactions.inc`),
   `FirmwareBackend` (Backend.h for the UI; drives the LTE data link with `src/net/DataPolicy.h`, on demand by
-  default, D25), `EpdPanel`. Flags: `BOTHY_CELLULAR` (0, D24: SMS/calls off),
+  default, D25; redials a session that is up but dead with `src/net/LinkWatch.h`, D43), `EpdPanel`. Flags: `BOTHY_CELLULAR` (0, D24: SMS/calls off),
   `BOTHY_EMERGENCY_CALL` (0, D39: no 112 entry in the UI, `dial("112")` refused),
-  `BOTHY_LTE_DATA` (1: CMUX at modem boot). USB console: `mesh`, `nodes`, `announce`, `send <hex> <text>`, `hub`,
+  `BOTHY_LTE_DATA` (1: CMUX at modem boot). USB console: `mesh`, `nodes`, `announce`, `stamp` (D44: the stamp of the own announces: held, or how far the search is), `send <hex> <text>`, `hub`,
   `hub <host> <port>` (saved like the Settings page, applied live), `ifac <lora|hub> <network_name> <passphrase>` /
   `ifac <lora|hub> off` (never echoed), `gps`, `gps on` (hold the receiver on for 15 min, D38), `gps off` (end the window now), `gps ubx` (poll the UBX time once; `gps` shows the answer), `power` / `power flush` (battery, what is on, light sleep, the SD power log, D38), `power log [rows]` (the newest rows over USB), `power sleep on|off` (light sleep, saved), `power bench <seconds> [sleep]` (consumption measured over USB: the charger's input is switched off for the run, `docs/03` "Measuring on the bench"), `power floor 40|80`, `touch lp on|off` and `rail imu on|off` (bench comparisons, not saved), `wifi`, `wifi scan`, `wifi on|off`, `wifi add "<name>" <password>` (D29; state and counts only, never echoes names or passwords), `modem` (state only, no number or IMEI) / `modem on|off` (the Settings > Interfaces switch: saved, applied live; off = AT+CPOF and rail off), `lte` (link, data mode, uplink priority, held or not, and why it will not dial), `lte up` / `lte down` (hold /
   release the link through the on-demand policy; `lte up` prints the same reasons), `lte mode off|demand|always` (the Settings > Interfaces > LTE switch: saved, applied live), `apn`, `apn <name>` (NV write: owner only), `audio`, `haptic`, `memo <hash>`, `memo send`, `memo discard`, `rrc` (D31, Reticulum Relay Chat: `rrc hubs`, `rrc connect <hex>`, `rrc list`, `rrc join|leave <room>`, `rrc say <room> <text>`, `rrc off`; `app/RrcConsole.h`, never prints message text),

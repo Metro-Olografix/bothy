@@ -89,6 +89,7 @@ public:
     bool retainControl(uint8_t iface, const uint8_t linkId[16], const uint8_t* raw, size_t length,
                        handheld::TxReceipt reservation = {});
     void dropPeer(const uint8_t peer[16]);
+    bool holdsLink(uint8_t slot, uint32_t generation) const;  // a proof or reception still needs this Link
     void dropLink(uint8_t slot, uint32_t generation);
     void stopAdmissions();
     void poll();

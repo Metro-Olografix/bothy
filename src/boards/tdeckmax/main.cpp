@@ -589,7 +589,7 @@ void pollConsole() {
             } else if (bothy::fw::dbg::command(line)) {  // end-to-end tests, dev env only (tools/e2e)
 #endif
             } else if (!bothy::fw::mesh::command(line) && !bothy::fw::rrc::command(line)) {
-                Serial.println("[con] commands: mesh, announce, nodes, prop, send <hex> <text>, rrc, hub, ifac, wifi [scan|on|off|add \"<name>\" <password>], gps, modem [on|off], lte, lte up, lte down, lte mode off|demand|always, apn [name], audio, haptic, inbox, read");
+                Serial.println("[con] commands: mesh, announce, stamp, nodes, prop, send <hex> <text>, rrc, hub, ifac, wifi [scan|on|off|add \"<name>\" <password>], gps, modem [on|off], lte, lte up, lte down, lte mode off|demand|always, apn [name], audio, haptic, inbox, read");
             }
             len = 0;
         } else if (len < sizeof(line) - 1) {

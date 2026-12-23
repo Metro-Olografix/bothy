@@ -46,6 +46,8 @@ public:
     // Bothy: the hub connects only while there is one, and a socket is only used on the uplink it was opened on.
     using Uplink = uint32_t (*)();
     static void setUplink(Uplink f) { _uplink = f; }
+    // Bothy (D43): LTE. Slower keepalive for the connections opened from now on; set it before the uplink changes.
+    static void setMetered(bool metered) { _metered = metered; }
     // Bothy (D25): point the interface at another hub without destroying it (the pump keeps its slot). Returns false
     // while the connect helper task still owns the socket; call again later. The caller then drops the slot's
     // routes (RustInterfacePump::replaceTcp) and calls start().
@@ -108,6 +110,7 @@ private:
     // Exponential reconnect backoff: 1s → ×2 (+0-20% jitter) → 1min cap
     unsigned long _reconnectBackoff = 1000;
     static inline Uplink _uplink = nullptr;
+    static inline std::atomic<bool> _metered{false};
     uint32_t _socketUplink = 0;  // uplink() when the connection attempt began
 
     // Hub transport_id for Header2 wrapping (learned from incoming Header2 packets)

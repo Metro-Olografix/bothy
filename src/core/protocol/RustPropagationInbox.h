@@ -17,6 +17,7 @@ public:
     void dropPeer(const uint8_t peer[16]);
     bool drained() const { return !_storage.valid() && !_incoming.valid() && !_owner; }
     bool requestSync();
+    bool usesNode(const uint8_t peer[16]) const { return _owner && !memcmp(peer, _node, 16); }
     handheld::propagation::SyncView view() const;
     void onLinkResponse(const uint8_t*, size_t) override;
     void onLinkRequestFailed(RustLinkManager::RequestError) override;

@@ -10,6 +10,7 @@
 #include <esp_random.h>
 
 #include <atomic>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <mutex>
@@ -83,6 +84,10 @@ std::atomic<bool> hubUp{false};
 std::atomic<bool> hubSet{false};
 std::atomic<uint32_t> uplinkId{0};       // D29: Wi-Fi or LTE carries IP (FirmwareBackend's uplink policy); 0 = neither
 std::atomic<bool> hubReconnect{false};
+// D44, service task -> UI task: `dbg state` and the console's `stamp`.
+std::atomic<uint8_t> stampState{0};
+std::atomic<uint32_t> stampMega{0}, stampWorkS{0};
+std::atomic<uint16_t> stampValue{0};
 
 // D8/D25 network settings: `current` is what the service task applied, `pending` what the UI asked for last.
 std::mutex netLock;
@@ -569,7 +574,9 @@ void networkPoll() {
             (announceRequested ? 8 : 0) | (probing ? 16 : 0) |
             (protocolRuntime.stampBusy() || protocolRuntime.pump().pathRequestStampBusy() ? 32 : 0) |
             (protocolRuntime.incomingPending() ? 64 : 0) | (messageStore.writeQueue().drainCount() > 0 ? 128 : 0) |
-            (!protocolRuntime.voiceDrained() ? 256 : 0));
+            (!protocolRuntime.voiceDrained() ? 256 : 0) |
+            // D44: the announce stamp, 16 ms of work per pass. The chip may light-sleep between two passes.
+            (protocolRuntime.destinationStampBusy() ? 512 : 0));
         handheld::serviceQuietMs(why ? 10 : 100, why);
     }
     {
@@ -577,6 +584,13 @@ void networkPoll() {
         const int sats = !talking ? -1 : gps.satellites() > 99 ? 99 : gps.satellites() < 0 ? 0 : gps.satellites();
         gnssState.store(uint16_t(uint8_t(int8_t(sats))) | (talking && gps.fixQuality() > 0 ? 0x100 : 0) |
                         (gps.isRunning() ? 0x200 : 0));
+    }
+    {
+        const auto& stamp = protocolRuntime.destinationStamp();
+        stampMega = uint32_t(stamp.tries() >> 20);
+        stampWorkS = stamp.workMs() / 1000;
+        stampValue = uint16_t(stamp.held() ? stamp.valueFp() : stamp.targetFp());
+        stampState = uint8_t(stamp.state());
     }
     if (backend->pollRadioBeforeBlockingWork()) pollScheduledAnnounces();
     if (announceRequested && backend->pollRadioBeforeBlockingWork()) {
@@ -751,12 +765,19 @@ void setNetSettings(const NetSettings& ns) {
 
 const char* posixTimezone() { return posixTz(); }
 bool hubConfigured() { return hubSet; }
-void setUplinkUp(bool up) {
+void setUplinkUp(bool up, bool metered) {
     static uint32_t changes = 0;  // UI task only; a new number for every change, so that no socket outlives its uplink
+    TCPClientInterface::setMetered(metered);  // first: the next connection reads it
     uplinkId = up ? ++changes : 0;
 }
 void reconnectHub() { hubReconnect = true; }
 bool hubConnected() { return hubUp; }
+static_assert(uint8_t(AnnounceStamp::State::Failed) == uint8_t(handheld::announce::DestinationStamp::State::Failed) &&
+                  uint8_t(AnnounceStamp::State::Held) == uint8_t(handheld::announce::DestinationStamp::State::Held),
+              "Same states in the same order");
+AnnounceStamp announceStamp() {
+    return {AnnounceStamp::State(stampState.load()), stampMega.load(), stampWorkS.load(), stampValue.load()};
+}
 Gnss gnss() {
     const uint16_t v = gnssState.load();
     return {int8_t(uint8_t(v & 0xFF)), (v & 0x100) != 0, (v & 0x200) != 0};
@@ -844,6 +865,16 @@ bool command(const char* line) {
                       (unsigned long)gps.charsProcessed(), (unsigned long)gps.sentencesParsed(), gps.satellites(),
                       unsigned(gps.fixQuality()), gps.hasTimeFix(), gps.hasLocationFix(),
                       (unsigned long)gps.timeSyncCount());
+        return true;
+    }
+    if (std::strcmp(line, "stamp") == 0) {
+        static const char* const kStates[] = {"not started", "searching", "held, announces are stamped", "FAILED"};
+        const auto st = announceStamp();
+        // On average 2^value candidates; no better guess than that is possible, each one has the same chance.
+        const double average = std::exp2(st.value_fp / 256.0) / 1048576.0;
+        Serial.printf("[stamp] %s: value %.2f, %lu M candidates tried (%.0f M on average), %lu s of work\n",
+                      kStates[uint8_t(st.state) & 3], st.value_fp / 256.0, (unsigned long)st.mega_tries, average,
+                      (unsigned long)st.work_s);
         return true;
     }
     if (std::strcmp(line, "announce") == 0) {

@@ -385,6 +385,11 @@ void RustIncomingDelivery::dropPeer(const uint8_t peer[16]) {
         if (sourceUnknown || !boundPeer || !memcmp(boundPeer, peer, 16)) retireReceipt({value.generation, index});
     }
 }
+bool RustIncomingDelivery::holdsLink(uint8_t slot, uint32_t generation) const {
+    for (const auto& value : _receipts)
+        if (value.state() != State::Free && value.linkSlot() == slot && value.linkGeneration == generation) return true;
+    return false;
+}
 void RustIncomingDelivery::dropLink(uint8_t slot, uint32_t generation) {
     for (uint8_t index = 0; index < ReceiptCount; ++index) {
         const auto& value = _receipts[index];

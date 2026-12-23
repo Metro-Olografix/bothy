@@ -5,6 +5,8 @@
 #include "transport/Ifac.h"
 #include "Arduino.h"
 #include <fcntl.h>
+#include <netinet/in.h>
+#include <netinet/tcp.h>
 
 using Bytes = std::vector<uint8_t>;
 using handheld::TxOffer;
@@ -189,6 +191,27 @@ TEST(an_uplink_change_during_framing_stops_the_send) {
     const Bytes p = data(100);
     CHECK(r.tcp.offerRaw(p.data(), p.size()) == TxOffer::Blocked);
     CHECK_EQ(r.onWire(), size_t(0));
+}
+
+// D43: a half-open connection ends after idle + count * interval without anything received (lwIP tcp_slowtmr).
+TEST(keepalive_follows_the_uplink) {
+    const auto opt = [](int level, int name) { return fake::options[{level, name}]; };
+    const auto deadAfter = [&] {
+        return opt(IPPROTO_TCP, TCP_KEEPIDLE) + opt(IPPROTO_TCP, TCP_KEEPCNT) * opt(IPPROTO_TCP, TCP_KEEPINTVL);
+    };
+    Rig r;
+    CHECK_EQ(opt(SOL_SOCKET, SO_KEEPALIVE), 1);
+    CHECK_EQ(deadAfter(), 60);
+    TCPClientInterface::setMetered(true);
+    uplink = 2;
+    r.tcp.loop();
+    fake::now += 1100;
+    r.tcp.loop();
+    fake::runTask();
+    CHECK(r.tcp.isConnected());
+    CHECK_EQ(opt(SOL_SOCKET, SO_KEEPALIVE), 1);
+    CHECK_EQ(deadAfter(), 120);
+    TCPClientInterface::setMetered(false);
 }
 
 int main() { return bothy_test::runAll(); }

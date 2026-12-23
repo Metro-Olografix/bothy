@@ -135,7 +135,7 @@ void printState() {
           "\"lora\":{\"enabled\":%s,\"online\":%s,\"ifac\":%s},"
           "\"radio_silence\":%s,\"wifi\":{\"saved\":%s,\"switch\":%s,\"effective\":%s,\"state\":\"%s\"},\"lte\":\"%s\",\"uplink\":\"%s\","
           "\"hub\":{\"set\":%s,\"connected\":%s,\"ifac_saved\":%s,\"override\":\"%s\"},\"net_unsaved\":%s,"
-          "\"propagation\":%s,\"stamps_enforced\":%s,\"ratchets_enforced\":%s,\"clock\":%s,"
+          "\"propagation\":%s,\"announces_stamped\":%s,\"stamps_enforced\":%s,\"ratchets_enforced\":%s,\"clock\":%s,"
           "\"paths\":%lu,\"links\":%lu,\"queued\":%ld,\"submitted\":%lu,"
           "\"heap\":{\"free\":%u,\"min\":%u,\"largest\":%u},\"uptime_ms\":%llu,\"reset\":\"%s\"}",
           s.destination, yes(s.state == handheld::ServiceState::Running), yes(s.ready), yes(core.loraEnabled),
@@ -145,7 +145,8 @@ void printState() {
           yes(mesh::hubConfigured()), yes(mesh::hubConnected()),
           yes(!ns.hub_ifac_name.empty() || !ns.hub_ifac_pass.empty()),
           kOverride[uint8_t(mesh::debug::hubOverride()) & 3], yes(mesh::debug::netUnsaved()),
-          yes(core.propagation.enabled), yes(ns.stamps_enforced),
+          yes(core.propagation.enabled),
+          yes(mesh::announceStamp().state == mesh::AnnounceStamp::State::Held), yes(ns.stamps_enforced),
           yes(ns.ratchets_enforced), yes(handheld::ClockConfidence::synchronized()), (unsigned long)s.paths,
           (unsigned long)s.links, (long)s.queued, (unsigned long)s.submitted, unsigned(heap_caps_get_free_size(caps)),
           unsigned(heap_caps_get_minimum_free_size(caps)), unsigned(heap_caps_get_largest_free_block(caps)),

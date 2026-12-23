@@ -62,6 +62,12 @@ CONFIG_LWIP_PPP_SUPPORT=y
 CONFIG_LWIP_PPP_ENABLE_IPV4=y
 CONFIG_LWIP_PPP_ENABLE_IPV6=y
 CONFIG_LWIP_PPP_VJ_HEADER_COMPRESSION=y
+# D43 silent drops: ask the modem every 20 s, end the session at the fourth tick with three unanswered (60-80 s, plus
+# 12 s of LCP Terminate). It stays on the UART, no mobile data; the modem is awake during PPP anyway. app/DataLink
+# keeps the limit off until the modem has answered once. After changing these, move sdkconfig.<env> away.
+CONFIG_LWIP_ENABLE_LCP_ECHO=y
+CONFIG_LWIP_LCP_ECHOINTERVAL=20
+CONFIG_LWIP_LCP_MAXECHOFAILS=3
 # D29: DHCP and PPP each store their resolvers with their own interface, and lwIP's one global list is filled from the
 # default interface (FirmwareBackend useUplink). Without it they overwrite each other's slots in the global list, and
 # which resolver belongs to which link cannot be told. Selects LWIP_DNS_SETSERVER_WITH_NETIF.

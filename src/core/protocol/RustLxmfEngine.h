@@ -65,6 +65,7 @@ public:
     // Counts every message, voice note and retry accepted since boot; never goes back.
     uint32_t submittedCount() const { return _submitted; }
     // The timestamp for a new message or voice note: never used before by this identity, also across reboots.
+    bool needsLink(const uint8_t peer[16]) const;  // a message, upload or inbox sync is using the Link to this peer
     bool nextTimestamp(double& seconds);  // false: the mark could not be saved, send nothing
     void loop();
     // A separately committed memo enters the existing recovery/delivery owner.

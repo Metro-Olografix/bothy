@@ -310,6 +310,78 @@ def python_stage1(storage):
     return out, py_dest
 
 
+def announce_parts(raw):
+    """HEADER_1 announce -> (part that is signed after the destination hash, app_data), Identity.py:817-837."""
+    data, ratchet = raw[19:], 32 if raw[0] & 0x20 else 0
+    head = 64 + 10 + 10 + ratchet
+    return data[:head], data[head + 64:]
+
+
+def signed_announce(raw, prv, head, app):
+    """The announce `raw` with other contents, correctly signed by `prv` for its own lxmf.delivery destination."""
+    ident = RNS.Identity.from_bytes(prv)
+    dest = RNS.Destination.hash(ident, "lxmf", "delivery")
+    head = ident.get_public_key() + head[64:]
+    return raw[:2] + dest + raw[18:19] + head + ident.sign(dest + head + app) + app
+
+
+def verify_stamp_enforcement(anns, bothy_dest):
+    """D44: what a node with STAMPS_ENFORCED = True does with Bothy's announces, and with altered ones."""
+    renamed = bytes.fromhex(anns["ANN-13"]["raw"])
+    res = validate(renamed, enforced=True)
+    name = LXMF.display_name_from_app_data(RNS.Identity.recall_app_data(bothy_dest))
+    expect("ANN-13", "Rust->Py", "C ABI", f"{anns['ANN-13']['label']}: accepted with STAMPS_ENFORCED = True",
+           res is True and name == anns["ANN-13"]["name"] and renamed[18] == RNS.Packet.PATH_RESPONSE,
+           f"validate_announce -> {res!r}; display name {name!r}")
+
+    good = bytes.fromhex(anns["ANN-5"]["raw"])
+    head, app = announce_parts(good)
+    expect("ANN-11", "Py", "python", "control: Bothy's stamped announce signed again by Python, unchanged: accepted when enforced",
+           validate(signed_announce(good, BOTHY_PRV, head, app), enforced=True) is True)
+    broken = bytearray(good)
+    broken[-10] ^= 0x01                 # inside the 14 stamp bytes; the stamp is checked before the signature
+    res = validate(bytes(broken), enforced=True)
+    expect("ANN-11", "Rust->Py", "C ABI", "Bothy's announce with one stamp bit flipped: rejected", res == "invalid_stamp",
+           f"validate_announce -> {res!r}")
+    broken = bytearray(good)
+    broken[-20] ^= 0x01                 # app_data before the extension: the stamp stays valid, the signature does not
+    res = validate(bytes(broken), enforced=True)
+    expect("ANN-11", "Rust->Py", "C ABI", "Bothy's announce with one app_data bit flipped, stamp intact: rejected (signature)",
+           res is False, f"validate_announce -> {res!r}")
+    bad_app = bytearray(app)
+    bad_app[-10] ^= 0x01
+    resigned = signed_announce(good, BOTHY_PRV, head, bytes(bad_app))
+    res = validate(resigned, enforced=True)
+    expect("ANN-11", "Rust->Py", "C ABI", "altered stamp, signed again with Bothy's key: rejected (stamp value)", res == "invalid_stamp",
+           f"validate_announce -> {res!r}")
+    res = validate(signed_announce(good, PY2_PRV, head, app), enforced=True)
+    expect("ANN-11", "Rust->Py", "C ABI", "Bothy's stamp in another identity's announce: rejected (stamp material)",
+           res == "invalid_stamp", f"validate_announce -> {res!r}")
+
+    # The whole inbound path of a node that enforces stamps, in the order it hears a new Bothy: unstamped, then stamped.
+    iface = CaptureInterface("a9-enforcing")
+    RNS.Reticulum.get_instance()._add_interface(iface)
+    RNS.Identity._reset_validation_caches()
+    RNS.Transport.path_table.pop(bothy_dest, None)
+    RNS.Transport.STAMPS_ENFORCED = True
+    try:
+        for label, raw, learned in [("before the stamp exists: ignored", bytes.fromhex(anns["ANN-9"]["raw"]), False),
+                                    ("altered stamp: ignored", resigned, False),
+                                    ("stamped: path learned", good, True)]:
+            filtered = iface.afrxc
+            RNS.Transport.inbound(raw, iface)
+            deadline = time.time() + (5 if learned else 1)
+            while not RNS.Transport.has_path(bothy_dest) and time.time() < deadline:
+                time.sleep(0.05)
+            path = RNS.Transport.has_path(bothy_dest)
+            expect("ANN-12", "Rust->Py", "C ABI", f"Bothy announce through Transport.inbound with STAMPS_ENFORCED = True, {label}",
+                   path == learned and iface.afrxc - filtered == (0 if learned else 1),
+                   f"has_path={path}, filtered by the interface: {iface.afrxc - filtered}")
+    finally:
+        RNS.Transport.STAMPS_ENFORCED = False
+        RNS.Identity._reset_validation_caches()
+
+
 # ---- Python verifies Rust output, then encrypts LXMF to Bothy -------------------------------------
 
 def python_verify_rust(emit, py_dest, ifaces_by_label):
@@ -445,6 +517,8 @@ def python_verify_rust(emit, py_dest, ifaces_by_label):
         time.sleep(0.05)
     expect("IFAC-6", "Rust->Py", "C ABI", "Rust-masked Bothy announce through Transport.inbound on an IFAC interface: path learned",
            RNS.Transport.has_path(bothy_dest), f"hops={RNS.Transport.hops_to(bothy_dest)}")
+
+    verify_stamp_enforcement(anns, bothy_dest)
 
     # Voice memo Bothy -> Python: LXMF 1.3.1's own unpacker, then upstream Codec2 on the frames.
     for a in emit["audio"]:

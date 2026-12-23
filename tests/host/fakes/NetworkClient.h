@@ -1,6 +1,8 @@
 // A TCP client on one end of a socketpair; the test holds the other end (fake::hubFd).
 #pragma once
 #include <cstdint>
+#include <map>
+#include <utility>
 #include <sys/ioctl.h>
 #include <sys/socket.h>
 #include <unistd.h>
@@ -8,6 +10,7 @@
 namespace fake {
 inline int hubFd = -1, clientFd = -1;
 inline bool connectOk = true;
+inline std::map<std::pair<int, int>, int> options;  // of the last connection
 inline void hubCloses() { ::close(hubFd); hubFd = -1; }
 }
 
@@ -16,6 +19,7 @@ public:
     ~NetworkClient() { stop(); }
     int connect(const char*, uint16_t, int32_t) {
         stop();
+        fake::options.clear();
         if (!fake::connectOk) return 0;
         int fds[2];
         if (socketpair(AF_UNIX, SOCK_STREAM, 0, fds)) return 0;
@@ -44,7 +48,10 @@ public:
         return ::recv(_fd, &b, 1, MSG_DONTWAIT) == 1 ? b : -1;
     }
     int setNoDelay(bool) { return 0; }
-    int setSocketOption(int, int, const void*, size_t) { return 0; }
+    int setSocketOption(int level, int option, const void* value, size_t) {
+        fake::options[{level, option}] = *static_cast<const int*>(value);
+        return 0;
+    }
 
 private:
     int _fd = -1;

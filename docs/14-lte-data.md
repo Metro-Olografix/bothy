@@ -63,8 +63,7 @@ link needs no hub), and `lte mode off|demand|always` is the Mobile data setting 
   session. A resource transfer in progress keeps the link up, within the cap.
 - *Lost sessions.* When the network ends PPP, ESP-IDF 5.5 only posts `IP_EVENT_PPP_LOST_IP`. `DataLink` then reads the
   phase of lwIP's PPP block (the same event also comes 120 s after an earlier session, from the lost-IP timer) and
-  reports the link as failed, so it is dialled again. Not covered: a session that dies without LCP Terminate. LCP echo
-  is off (`CONFIG_LWIP_ENABLE_LCP_ECHO`).
+  reports the link as failed, so it is dialled again. A session that dies without LCP Terminate: §6 "Silent drops".
 - *Cancelling a dial.* The DNS query and `ATD*99#` count as "starting" for the policy. If the link is no longer wanted,
   the modem's answer is awaited and a CONNECT is closed at once with LCP Terminate, so the DLCI is not left in PPP mode.
 - *Command mode before a dial.* After a session or a dial whose end was not seen, the modem may still be in data mode.
@@ -220,9 +219,35 @@ interface if the network uses it (`13` §8). It is milestone M3 "LTE data link" 
 connects only while PPP is up; the hub address is set in Settings > Interfaces > LTE (or `hub <host> <port>`) and
 applied live (D25). IFAC on the hub interface: Reticulum > Advanced (16-byte tag, the RNS TCP default).
 
-**Known limit (2026-12-24, owner decision pending):** LCP echo is off, so a PPP session that dies silently (no
-Terminate, no NO CARRIER) is not noticed by PPP itself; the link looks up until the hub connection fails or the
-session ends. Turning the echo on would detect it, at the price of traffic that keeps the modem out of sleep.
+**Silent drops (2026-12-24, D43; host-tested, not yet run on the device).** A session can die without LCP Terminate or
+NO CARRIER. Three checks, because PPP ends at the modem and cannot see the radio side:
+
+| What died | Who notices | After | Then |
+|---|---|---|---|
+| Modem, UART or data DLCI | LCP echo: every 20 s, limit 3 (`CONFIG_LWIP_LCP_*`) | 60-80 s, plus 12 s of LCP Terminate | `NETIF_PPP_PEERDEAD` → link Failed → command-mode check (`ModemDataCheck.h`, up to a modem restart) → dialled again if still wanted |
+| The hub's TCP connection (half open) | TCP keepalive: LTE 60 s + 4 × 15 s, Wi-Fi 30 s + 3 × 10 s (`NetworkTiming.h`) | 120 s on LTE, 60 s on Wi-Fi | hub reconnects, pauses 1 s to 1 min |
+| The radio bearer, modem still answering | `src/net/LinkWatch.h`: hub not connected and no IPv4 packet for 10 s (60 s once the session is 2 min old), then three DNS questions 5 s apart | 25 s for a session that never worked; about 135 s for one that dies with the hub connected | PPP closed and dialled again |
+
+- *Unacknowledged data.* lwIP has no `TCP_USER_TIMEOUT` (Python RNS uses 24 s). Its keepalive does the same job:
+  `tcp_slowtmr` closes the connection when nothing has arrived for idle + count × interval, data in flight or not.
+- *Hub down or bearer dead.* Any IPv4 packet from the modem proves the bearer (`src/net/PppRx.h`): a RST from the hub's
+  machine, or the answer of the operator's resolver (Quad9 if the network gave none, D27). The question is for the
+  root's address, so it names nobody. With an answer LTE is not redialled, however long the hub is down.
+  The modem task sends the question, bound to the PPP interface; one that could not be sent does not count.
+- *Backoff.* At least 5, 10, 20, 40, then 60 min between redials that do not help; it starts over once traffic is seen
+  10 min or more after the last one. It does not stop at a number of tries: a bearer that is really dead would then stay
+  "Up" for ever. A redial is the same session for `DataPolicy`: On demand still ends at its 5 min cap. The 60 s
+  of a requested or timed sync count again when the link comes up, within that cap, so a dead bearer is found and
+  redialled once inside them. That dial starts at once (no 1 min pause) and waiting work keeps the link wanted for up to
+  90 s meanwhile, within the same cap.
+- *Echo limit.* Whether the A7682E answers LCP echo is **to be verified**. The limit counts only after its first answer
+  (log line, `lte`); a modem that never answers loses nothing, and the other two checks still work.
+- *Cost in Always mode* (computed from packet sizes, IPv4 + TCP = 40 bytes, no PPP framing). LCP echo: no mobile data.
+  A hub running RNS on Linux probes its clients after 5 s of silence (`TCPInterface.py`, `TCP_PROBE_AFTER`):
+  720 × 80 bytes = **about 58 KB/h, 1.4 MB a day**, whatever Bothy does, and Bothy's own probe then never fires. With a
+  hub that does not probe: 60 × 80 bytes = about 5 KB/h. While the hub is down: one DNS question a
+  minute (one every 10 s in the first 2 min), about 13 KB/h (*estimate*), plus the connection attempts. The 5 s probes probably also keep the radio connected all the time
+  (*inferred*, Q19); only the hub's side can change them.
 
 **Pending sync (2026-12-24):** a timed or requested sync whose window ran out without coverage gets a new 90 s window
 when the modem registers again, three times at most per request (`src/net/DataPolicy.h`, tested).

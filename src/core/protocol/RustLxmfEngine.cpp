@@ -561,7 +561,9 @@ void RustLxmfEngine::settleStorage(Ticket ticket) {
 bool RustLxmfEngine::receiptHook(void* context, handheld::TxReceipt receipt, handheld::TxReceiptEvent event) {
     auto& owner = *static_cast<RustLxmfEngine*>(context);
     static_assert(RustLinkManager::RequestReceiptSlot >= RustIncomingDelivery::ReceiptCount &&
-                  RustLinkManager::VoiceReceiptSlot < ReceiptBase, "Receipt namespaces must not overlap");
+                  RustLinkManager::CloseReceiptSlot < ReceiptBase, "Receipt namespaces must not overlap");
+    if (receipt.slot == RustLinkManager::CloseReceiptSlot)
+        return owner._d.links && owner._d.links->closeReceipt(receipt, event);
     if (receipt.slot == RustLinkManager::VoiceReceiptSlot)
         return owner._d.links && owner._d.links->voiceReceipt(receipt, event);
     if (receipt.slot == RustLinkManager::RrcReceiptSlot)
@@ -684,6 +686,18 @@ uint64_t RustLxmfEngine::resourceSendBinding(Ticket ticket, uint8_t iface, const
     if (!active || _d.links->activeLinkIface(peer) != iface || memcmp(active, linkId, 16) ||
         !_d.links->receiptBinding(iface, linkId, slot, generation)) return 0;
     return (uint64_t(generation) << 8) | slot;
+}
+
+bool RustLxmfEngine::needsLink(const uint8_t peer[16]) const {
+    if (_inbox.usesNode(peer) || (_relay.ticket.valid() && !_relay.direct && !memcmp(_relay.node, peer, 16))) return true;
+    for (const auto& value : _rows) {
+        if (memcmp(value.peer, peer, 16) || value.flags & Suppressed || value.waitingUplink) continue;
+        switch (value.phase) {
+        case Phase::Free: case Phase::Query: case Phase::Settled: case Phase::Relay: break;
+        default: return true; // Grace included: its proof may still come over this Link
+        }
+    }
+    return false;
 }
 
 void RustLxmfEngine::finishRouteFailure(Ticket ticket) {

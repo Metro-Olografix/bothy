@@ -91,6 +91,9 @@ public:
     // announces and genuinely pathless endpoint traffic use sendAll().
     bool sendTo(uint8_t ifaceId, const uint8_t* data, size_t len);
     bool sendAll(const uint8_t* data, size_t len);
+    // BOTHY (D44): one packet to the live interfaces in `targets` (bit = id). Returns those that accepted it.
+    uint8_t sendTargets(const uint8_t* data, size_t len, uint8_t targets);
+    uint8_t liveTargets() const;
     // Retaining producers capture once, then use the same lease for every retry.
     bool captureLease(uint8_t ifaceId, const uint8_t* data, size_t len,
                       handheld::TxLease& lease);
@@ -120,7 +123,6 @@ private:
     static bool accepted(handheld::TxOffer offer) {
         return offer == handheld::TxOffer::Started || offer == handheld::TxOffer::Queued;
     }
-    uint8_t liveTargets() const;
     uint32_t syncGeneration(uint8_t ifaceId);
     bool syncInterfaceFacts();
     void invalidateInterface(uint8_t ifaceId);

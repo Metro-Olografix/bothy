@@ -15,6 +15,7 @@
 #include "Backend.h"
 #include "net/DataPolicy.h"
 #include "net/LinkPolicy.h"
+#include "net/LinkWatch.h"
 #include "app/RrcBridge.h"
 #include "voice/MemoUi.h"
 
@@ -128,6 +129,7 @@ private:
     uint32_t battery_at_ = 0;  // the current call started as an incoming one (for the call log)
     // D25: LTE data on demand.
     net::DataPolicy data_;
+    net::LinkWatch watch_;      // D43: an LTE session that is up but carries nothing
     uint32_t uplink_at_ = 0;  // millis() of the last uplink change
     void requestSync(bool over_hub);  // Operation::PropagationSync; over_hub = it serves DataPolicy::wantSync()
     void applyModemPower(bool on);

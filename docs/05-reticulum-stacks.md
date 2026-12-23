@@ -95,9 +95,9 @@ rns-embedded-core/runtime, reticulum-rs-*), "awesome-reticulum" list for more.
 - Python LXMF clients announce ratchets. With ratspeak's Rust core ratchets are supported. With microReticulum (no
   ratchets) you lose forward secrecy, and destinations that **enforce** ratchets would reject you — verify against the
   network's settings before choosing microReticulum.
-- **RNS 1.6.2 will drop unstamped announces, path requests and link requests by default** (Bothy: announce and
-  path-request stamps are in the C ABI since 2026-11-25; link-request stamps are not yet) (RNS Changelog, 1.6.x
-  phased transition). The MCU stack must emit network stamps before the owner's network upgrades.
+- **RNS 1.6.2 will drop unstamped announces, path requests and link requests by default** (Bothy: path requests are
+  stamped since 2026-12-08 and announces since 2026-12-24, D44, see "Announce stamp"; link-request stamps are not in the
+  C ABI yet) (RNS Changelog, 1.6.x phased transition). The MCU stack must emit network stamps before the owner's network upgrades.
 - (2026-12-08: the owner's network, as heard from the device, uses **no IFAC**; D8 stays the owner's call.)
 - If the network uses IFAC (interface access codes) on LoRa, check the stack supports IFAC on the LoRa interface
   (microReticulum: yes; Trail Mate: pending; ratspeak: implemented in rns-lite-core and byte-identical to Python RNS
@@ -130,6 +130,42 @@ rns-embedded-core/runtime, reticulum-rs-*), "awesome-reticulum" list for more.
    SMS threads), audio route switching. (Built as `app/Telephony`; since D24 it mainly owns the CMUX/PPP data link,
    with cellular calls/SMS frozen except 112.) Reference: Meck `ModemManager.cpp` (MIT), LilyGO `factory.ino` phone runtime.
 8. Power manager tying it together (`03`).
+
+## Announce stamp (D44, 2026-12-24)
+
+Checked against Python RNS 1.6.1 (`tools/interop`, rows ANN-9 to ANN-13) and host-tested; not run on the device yet.
+
+What RNS 1.6.1 does (`RNS/` of the pinned wheel):
+
+| Rule | Source |
+|---|---|
+| Stamp = 14 bytes with SHA-256(destination hash + public key + name hash + stamp) under a target. The material is fixed per identity: app data (the name), ratchet and time are not in it | `Destination.py:381-382`, `Identity.py:86`, `Identity.py:870-873` |
+| Made at value **25.0** (`DESTINATION_VALUE`), 2^25 = 33.5 million hashes on average; an enforcing node asks for **23.5** (`DESTINATION_COST`) or its interface's `destination_cost` | `Transport.py:200-201`, `Identity.py:801-803` |
+| **No expiry.** The stamp file has a `generated` time that nothing reads; a stored stamp is made again only when its value is below the target | `Stamps.py:988`, `Stamps.py:1014`, `Destination.py:268-272` |
+| Added to the end of the app data, inside the signature: `0xC1`, flags 0, stamp, link cost (2 bytes, 12.5 by default) | `Destination.py:348-357`, `Transport.py:204` |
+| Path responses are announces too and carry it | `Destination.py:369` |
+| An announce without a stamp waits for it (background worker) and is not sent before | `Destination.py:297-301`, `Transport.py:1529-1569` |
+| Enforcement is off by default in 1.6.1; when on, an unstamped or weak announce is dropped | `Transport.py:192`, `Identity.py:891-897` |
+
+What Bothy does (`src/core/protocol/DestinationStamp.h`, `ProtocolRuntime::pollDestinationStamp`; the search and the check are
+in the Rust core, `protocol/src/netpolicy.rs`):
+
+- **At boot** the stamp in NVS `bothy_stamp` (one 56-byte record per destination hash) is checked by the core and used from the
+  first announce. No record, another identity, a damaged stamp or a higher target: a new search. An interrupted search
+  goes on where it was.
+- **The search** starts one minute after boot, on the service task: 16 ms of work per pass, then the usual 10 ms wait, in
+  which the chip can sleep. It stops while a path request, a message stamp, a message being stored, a transfer or a
+  voice note needs the task. Progress is saved every minute and before a restart from the menu.
+- **Until it ends** announces and path responses go out unstamped (the deliberate difference from RNS, D44). Then one more
+  announce follows, tracked per interface: it goes only where an unstamped one went and no stamped one was accepted yet.
+  An interface that refuses it (a full hub socket while LoRa takes it) is tried again alone after a minute, one that is
+  down as soon as it is back. Any other announce of ours that an interface accepts first counts as well.
+- **Change of name:** same stamp. **Change of identity:** its own record and search; the old one is kept for a switch back. A
+  factory reset erases them all.
+- **Cost, estimate:** one hash has the same price as in a path-request stamp (2^15.8 on average), so this one takes about 590
+  times as long. The few path-request stamps timed on the device (0.3 to 6 s) suggest some 25 000 hashes/s, so about 20 min
+  of work and 40 min of clock time on average; that rate may be off by a factor of 2 to 3. The search has a long tail: 5% of
+  the identities need more than 3 times the average. Once per identity. The device logs the real figure.
 
 ## Delivery behaviour (code review fixes, 2026-12-24)
 
@@ -166,6 +202,15 @@ Host-tested where marked; none of it has run on the device yet.
   - Two facts are only in RAM and lost on a reboot: the interface a peer was last reached on (a message that waited for
     its uplink then has no known route and is sent as for an unknown peer), and "a direct copy may have arrived" (a
     later relay failure then ends FAILED instead of UNCONFIRMED). Keeping them needs a new record format.
+- **Full link table:** there are 4 links, both directions together, and keepalives hold idle ones open (a Python peer
+  closes its own after 10 min). When a new one is needed, a lost handshake goes first, then the link unused for longest
+  (10 s at least), closed with LINKCLOSE as RNS does. A link with a transfer, request, message or proof on it, or
+  used by a relay chat, is never closed; if all are in use the request is refused and logged. An incoming request takes
+  a slot only once its keys are derived and its proof is accepted by the interface, and while one incoming handshake is
+  unconfirmed another cannot close an established link. LINKCLOSE is kept (3 at most) and offered again until it is
+  sent, for 30 s or until its interface session ends (`LinkCloses.h`, tested). It only goes out on the session the link
+  was opened on: after a hub reconnect nothing is sent and the peer closes by its own timeout. Before this a fifth link
+  request was dropped without a trace (e2e `hub-large`, passes since; `LinkSlots.h`, tested).
 - **Failed conversation delete:** the surviving outbox messages are sent again without a reboot.
 - **Boot announces** are requested once the service task is running; the earlier request could be refused and lost.
 - **"REPLY UNSUPPORTED" in a propagation sync** means a waiting message was not sent by the node (gone, or above the

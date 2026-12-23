@@ -38,4 +38,15 @@ void setModemDns(uint32_t primary, uint32_t secondary);
 void setDns(::esp_netif_obj* nif, uint32_t primary, uint32_t secondary);
 ::esp_netif_obj* pppNetif();  // nullptr before init()
 
+// D43, silent drops (docs/14). IPv4 packets received from the modem since boot: proof that the bearer carries traffic,
+// which an LCP echo reply is not (the modem answers it by itself).
+uint32_t ipPackets();
+bool echoAnswered();          // the modem answers LCP echo, so three unanswered ones end the session
+uint32_t session();           // changes every time PPP comes up
+// One DNS question (the root's address, 17 bytes) to a resolver of the PPP interface, sent through that interface
+// whatever the default route is. asked() counts those that went out while their session was up. The answer is not read,
+// it only has to arrive (ipPackets()). Modem task (phone::askResolver): it waits for lwIP's task.
+void askResolver();
+uint32_t asked();
+
 }  // namespace bothy::fw::datalink

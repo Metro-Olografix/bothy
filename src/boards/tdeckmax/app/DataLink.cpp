@@ -6,11 +6,15 @@
 #include <esp_netif_net_stack.h>
 #include <esp_netif_ppp.h>
 #include <lwip/dns.h>
+#include <lwip/sockets.h>
 #include <netif/ppp/ppp.h>
 
 #include <atomic>
+#include <cerrno>
 
-#if !CONFIG_ESP_NETIF_SET_DNS_PER_DEFAULT_NETIF
+#include "net/PppRx.h"
+
+#if !CONFIG_ESP_NETIF_SET_DNS_PER_DEFAULT_NETIF || !CONFIG_LWIP_ENABLE_LCP_ECHO
 #error "sdkconfig is older than config/sdkconfig.defaults: delete the generated sdkconfig.<env> and build again"
 #endif
 
@@ -28,6 +32,10 @@ std::atomic<State> st{State::Down};
 std::atomic<bool> closingNow{false};  // stop() asked for the close, lwIP has not reported it yet
 std::atomic<uint32_t> ip{0};
 std::atomic<uint32_t> modemDns[2] = {{0}, {0}};
+net::PppRx ppprx;                      // modem task only
+std::atomic<uint32_t> ipIn{0};
+std::atomic<bool> echoProven{false};
+std::atomic<uint32_t> sessions{0}, askedOk{0};
 
 esp_err_t transmit(void*, void* buffer, size_t len) {
     if ((st.load() == State::Down && !closingNow.load()) || !writer) return ESP_FAIL;
@@ -64,6 +72,21 @@ esp_err_t peekPpp(void* ctx) {
     out->dead = pcb->phase == PPP_PHASE_DEAD;
     out->dns[0] = pcb->ipcp_gotoptions.dnsaddr[0];
     out->dns[1] = pcb->ipcp_gotoptions.dnsaddr[1];
+    return ESP_OK;
+}
+
+// LCP echo (D43). lwIP asks every CONFIG_LWIP_LCP_ECHOINTERVAL seconds and ends the session (NETIF_PPP_PEERDEAD, onPpp)
+// after CONFIG_LWIP_LCP_MAXECHOFAILS questions without an answer. RFC 1661 obliges the modem to answer, but that is not
+// yet seen on the A7682E, and one that does not would lose every session after a minute. So the limit counts only once
+// lwIP has accepted an answer; that is remembered until the next boot. ESP-IDF writes the limit again at every start
+// (esp_netif_start_ppp), hence once per session. Runs in lwIP's context.
+esp_err_t limitEcho(void*) {
+    auto* nif = static_cast<struct netif*>(esp_netif_get_netif_impl(netif));
+    auto* pcb = nif ? static_cast<ppp_pcb*>(nif->state) : nullptr;
+    if (!pcb) return ESP_FAIL;
+    // lwIP ignores an answer that carries our own magic number: then questions are still pending.
+    if (!echoProven && pcb->lcp_echo_number && !pcb->lcp_echos_pending) echoProven = true;
+    pcb->settings.lcp_echo_fails = echoProven ? CONFIG_LWIP_LCP_MAXECHOFAILS : 0;
     return ESP_OK;
 }
 
@@ -104,6 +127,7 @@ void onIp(void*, esp_event_base_t, int32_t id, void* data) {
                                      : "[lte] the network gave no DNS: using Quad9 (D27)");
         }
         setDns(netif, d1.addr, d2.addr);
+        if (was == State::Starting) ++sessions;  // before Up, so that nobody sees the new session under the old number
         State expected = State::Starting;
         if (!st.compare_exchange_strong(expected, State::Up) && expected != State::Up) {
             ip = 0;  // stopped meanwhile
@@ -168,10 +192,21 @@ void start(Writer toModem) {
     closingNow = false;
     st = State::Starting;
     esp_netif_action_start(netif, nullptr, 0, nullptr);
+    esp_netif_tcpip_exec(limitEcho, nullptr);
 }
 
 void input(const uint8_t* data, size_t len) {
-    if (netif && (st.load() != State::Down || closingNow.load())) esp_netif_receive(netif, const_cast<uint8_t*>(data), len, nullptr);
+    if (!netif || (st.load() == State::Down && !closingNow.load())) return;
+    esp_netif_receive(netif, const_cast<uint8_t*>(data), len, nullptr);
+    const uint32_t echoes = ppprx.echoReplies();
+    ppprx.feed(data, len);
+    ipIn = ppprx.ipPackets();
+    // PppRx counts at the closing flag, and this runs in lwIP's task behind the bytes just handed over: lwIP has the
+    // whole answer by then.
+    if (!echoProven && ppprx.echoReplies() != echoes) {
+        esp_netif_tcpip_exec(limitEcho, nullptr);
+        if (echoProven) Serial.println("[lte] the modem answers LCP echo: a dead data channel ends the session");
+    }
 }
 
 void stop() {
@@ -215,6 +250,52 @@ void setDns(esp_netif_obj* nif, uint32_t primary, uint32_t secondary) {
         &args);
 }
 esp_netif_obj* pppNetif() { return netif; }
+
+uint32_t ipPackets() { return ipIn.load(); }
+bool echoAnswered() { return echoProven.load(); }
+
+uint32_t session() { return sessions.load(); }
+uint32_t asked() { return askedOk.load(); }
+
+void askResolver() {
+    const uint32_t current = sessions.load();
+    if (!netif || st.load() != State::Up) return;
+    static uint32_t turn = 0;  // the two resolvers in turn
+    esp_netif_dns_info_t dns = {};
+    const auto usable = [&dns] { return dns.ip.type == ESP_IPADDR_TYPE_V4 && dns.ip.u_addr.ip4.addr; };
+    esp_netif_get_dns_info(netif, turn++ % 2 ? ESP_NETIF_DNS_BACKUP : ESP_NETIF_DNS_MAIN, &dns);
+    if (!usable()) esp_netif_get_dns_info(netif, ESP_NETIF_DNS_MAIN, &dns);
+    if (!usable()) {
+        Serial.println("[lte] no resolver to ask");
+        return;
+    }
+    const uint16_t id = uint16_t(esp_random());
+    // RFC 1035 §4.1: id, recursion desired, one question: name "." (empty), type A, class IN.
+    const uint8_t question[17] = {uint8_t(id >> 8), uint8_t(id), 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 1};
+    ifreq ppp = {};
+    sockaddr_in to = {};
+    to.sin_family = AF_INET;
+    to.sin_port = htons(53);
+    to.sin_addr.s_addr = dns.ip.u_addr.ip4.addr;
+    const int fd = ::socket(AF_INET, SOCK_DGRAM, 0);
+    const bool sent = fd >= 0 && esp_netif_get_netif_impl_name(netif, ppp.ifr_name) == ESP_OK &&
+                      ::setsockopt(fd, SOL_SOCKET, SO_BINDTODEVICE, &ppp, sizeof ppp) == 0 &&
+                      ::sendto(fd, question, sizeof question, MSG_DONTWAIT, reinterpret_cast<const sockaddr*>(&to),
+                               sizeof to) == int(sizeof question);
+    const int error = errno;
+    if (fd >= 0) ::close(fd);
+    if (sent) {
+        if (st.load() == State::Up && sessions.load() == current) ++askedOk;
+        return;
+    }
+    Serial.printf("[lte] the question to the resolver was not sent (errno %d)\n", error);
+    // Up here but dead in lwIP: its event was lost (esp_event_post does not wait for room in the queue).
+    Peek now;
+    if (esp_netif_tcpip_exec(peekPpp, &now) == ESP_OK && now.dead && sessions.load() == current && sessionLost()) {
+        ip = 0;
+        Serial.println("[lte] PPP had ended without telling");
+    }
+}
 
 State state() { return st.load(); }
 uint32_t ipv4() { return ip.load(); }

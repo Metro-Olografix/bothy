@@ -83,7 +83,7 @@ class Fake:
                          "state": "connected" if self.wifi else "off"},
                    lte="down", uplink="wifi" if self.wifi else "none", hub={"set": True, "connected": self.connected, "ifac_saved": True,
                                                    "override": self.override},
-                   propagation=False, stamps_enforced=False, ratchets_enforced=False, clock=True, paths=0, links=0,
+                   propagation=False, announces_stamped=True, stamps_enforced=False, ratchets_enforced=False, clock=True, paths=0, links=0,
                    queued=len(self.waiting), submitted=0, heap={"free": 1, "min": 1, "largest": 1},
                    uptime_ms=int((time.monotonic() - self.boot) * 1000), reset=self.reset)
 

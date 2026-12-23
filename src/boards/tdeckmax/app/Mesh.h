@@ -57,14 +57,25 @@ struct Gnss {
     bool powered = false;  // receiver rail on (D38: on demand, src/power/GnssPolicy.h)
 };
 Gnss gnss();
+// D44: the proof-of-work stamp of this device's announces, as the service task last saw it. Without it they are ignored
+// by nodes that enforce stamps.
+struct AnnounceStamp {
+    enum class State : uint8_t { Off, Searching, Held, Failed } state = State::Off;
+    uint32_t mega_tries = 0;  // 2^20 candidates tried
+    uint32_t work_s = 0;      // time spent searching, reboots included
+    uint16_t value_fp = 0;    // 256 = 1.0: the value held, else the value searched for
+};
+AnnounceStamp announceStamp();
 bool hubConnected();                          // the TCP interface to the hub is connected (updated by the service task)
 // D29: an IP uplink (Wi-Fi or LTE) is active. A change of uplink calls reconnectHub(): a TCP connection is bound to
 // the link it was opened on, so the hub opens a new one over the new default netif.
-void setUplinkUp(bool up);  // call it on every change, also from one uplink to the other
+// `metered` = LTE: the hub's keepalive is slower there (D43).
+void setUplinkUp(bool up, bool metered);  // call it on every change, also from one uplink to the other
 void reconnectHub();
 
 // Serial console commands for bring-up without the UI (M1 acceptance by hand). Returns true if `line` was one.
 //   mesh            status line         announce        send an announce now
+//   stamp           the stamp of the own announces: held, or how far the search is
 //   nodes           discovered nodes    send <hex> <t>  LXMF message to a destination hash
 //   hub             hub and TCP state   (hub <host> <port> is handled in main.cpp, through the settings)
 bool command(const char* line);

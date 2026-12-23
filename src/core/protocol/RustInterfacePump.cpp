@@ -578,18 +578,21 @@ bool RustInterfacePump::sendAll(const uint8_t* data, size_t len) {
 }
 
 bool RustInterfacePump::sendAllExcept(const uint8_t* data, size_t len, uint8_t excludedIface) {
-    if (!_ctx || !_clock || !data || !len) return false;
+    return sendTargets(data, len, excludedIface <= WIFI_AP_IFACE_ID ? uint8_t(~(1u << excludedIface)) : UINT8_MAX) != 0;
+}
+
+uint8_t RustInterfacePump::sendTargets(const uint8_t* data, size_t len, uint8_t targets) {
+    if (!_ctx || !_clock || !data || !len) return 0;
     handheld::TxLease lease;
     if (rs_handheld_rns_capture_outbound_lifetime(_ctx, data, len, _clock->nowMs(), lease.token) !=
-            RS_HANDHELD_OK) return false;
-    const uint8_t targets = liveTargets() &
-        (excludedIface <= WIFI_AP_IFACE_ID ? ~(1u << excludedIface) : UINT8_MAX);
-    bool sent = false;
+            RS_HANDHELD_OK) return 0;
+    targets &= liveTargets();
+    uint8_t sent = 0;
     for (uint8_t id = 0; id <= WIFI_AP_IFACE_ID; ++id) {
-        if (id == excludedIface || !(targets & (1u << id))) continue;
+        if (!(targets & (1u << id))) continue;
         lease.interfaceId = id;
         lease.generation = syncGeneration(id);
-        sent |= accepted(writeLeased(data, len, lease));
+        if (accepted(writeLeased(data, len, lease))) sent |= uint8_t(1u << id);
     }
     if (sent) ++_counters.txFrames;
     else ++_counters.txDropped;
