@@ -45,12 +45,16 @@ pick() {  # pick <dir> <time_ms>: the last snapshot taken at or before time_ms
 # ---- tour 1: home, apps, an LXMF conversation, mesh, settings, a public warning ----
 run_tour "$WORK/t1" 50000 \
     "1500:touch=center" "4000:key=m" "7000:tap=120,112" "9000:type=Heading up to the ridge" "10000:key=enter" \
-    "20000:touch=center" "22000:key=r" "26000:touch=center" "28000:key=s" "32000:touch=center" \
+    "20000:touch=center" "22000:key=e" "26000:touch=center" "28000:key=s" "32000:touch=center" \
     "34000:touch=center" "43000:alert"
 
 # ---- tour 2: Rooms (Reticulum Relay Chat): connect to the scripted hub, open #hut ----
 run_tour "$WORK/t2" 30000 \
     "1500:touch=center" "3000:tap=60,72" "5000:rrc_connect" "13000:tap=60,128" "14000:key=enter" "17000:rrc"
+
+# ---- tour 3: Tools (D45): Status, then three minutes of a range test ----
+run_tour "$WORK/t3" 215000 \
+    "1500:touch=center" "3500:key=t" "8000:tap=60,300" "11000:tap=100,66" "14000:tap=100,66" "17000:tap=205,32"
 
 SHOTS=(
     "t1|7000|home|The home face"
@@ -58,6 +62,8 @@ SHOTS=(
     "t1|11000|messages|Messages over LXMF"
     "t1|24000|conversation|Sent over LoRa, delivered, answered"
     "t1|29000|mesh|Mesh: identity, interfaces, nodes"
+    "t3|12500|tools|Tools: is it working?"
+    "t3|214900|range|Range test over LoRa"
     "t1|35000|settings|Settings by Reticulum interface"
     "t2|29900|rooms|Rooms: Reticulum Relay Chat"
     "t1|49990|warning|A public warning (IT-alert)"
@@ -80,6 +86,6 @@ for s in "${SHOTS[@]}"; do
     tiles+=("$WORK/tile-$name.png")
 done
 
-magick montage "${tiles[@]}" -tile 4x -geometry +28+24 -background "$PAPER" "$WORK/gallery.png"
+magick montage "${tiles[@]}" -tile 5x -geometry +28+24 -background "$PAPER" "$WORK/gallery.png"
 magick "$WORK/gallery.png" -bordercolor "$PAPER" -border 24 -strip "$OUT/gallery.png"
 echo "screenshots in $OUT"

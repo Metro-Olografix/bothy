@@ -14,7 +14,7 @@ Messages travel as LXMF over the LoRa mesh, and over the internet through LTE or
 goes out as Codec2 voice notes.
 
 <p align="center">
-  <img src="images/screens/gallery.png" alt="Eight screens of the Bothy UI: home face, apps, messages, a LoRa conversation, mesh, settings, a Reticulum Relay Chat room and a public warning" width="900">
+  <img src="images/screens/gallery.png" alt="Ten screens of the Bothy UI: home face, apps, messages, a LoRa conversation, mesh, the Tools status page, a range test, settings, a Reticulum Relay Chat room and a public warning" width="900">
 </p>
 
 ## Contents
@@ -23,6 +23,7 @@ goes out as Codec2 voice notes.
 - [On real hardware](#on-real-hardware)
 - [The name](#the-name)
 - [What works](#what-works)
+- [Checking the network in the field](#checking-the-network-in-the-field)
 - [Try it without the hardware](#try-it-without-the-hardware)
 - [Build and flash](#build-and-flash)
 - [Repository map](#repository-map)
@@ -86,6 +87,8 @@ Everything below runs on the device. `docs/09-bringup-and-test-plan.md` keeps th
 - Voice notes, recorded through the ES8311 codec and encoded with Codec2 700C on the device. Sending them to a peer
   and playing them back are still being tested.
 - Rooms, a client for Reticulum Relay Chat (RRC). It connects only when you pick a hub.
+- Tools: whether everything works, a LoRa range test and a log of network events
+  ([below](#checking-the-network-in-the-field)). New, not yet tested on the device.
 - An e-paper UI designed around what a refresh costs. The home face changes only when something does. While you
   type, the panel refreshes about every 0.75 s, and since the keyboard and the panel have their own tasks the UI
   never waits for the panel.
@@ -98,6 +101,20 @@ Everything below runs on the device. `docs/09-bringup-and-test-plan.md` keeps th
 Cellular calls and SMS are switched off at build time (`BOTHY_CELLULAR=0`), and so is the 112 call for now (`BOTHY_EMERGENCY_CALL=0`). Live voice calls
 over Reticulum (LXST) are planned. Encryption at rest and a lock screen that actually protects anything come after
 everything else has been tested. Until then, keys and settings are stored in plaintext.
+
+## Checking the network in the field
+
+The Tools app (`T` in the app list) is for a quick look while you are out.
+
+- **Status** says in words whether Bothy is connected over Wi-Fi or LTE, and when LoRa last heard anybody. A
+  problem comes with its reason, and opens the settings page where you can put it right.
+- **Range test** asks a node of your choice once a minute, for up to 30 minutes, and shows which questions were
+  answered, how strong the answer was and over how many hops. With Wi-Fi or LTE connected it asks over them too, and
+  counts those answers apart.
+- **Events** lists what happened: links that came and went, the hub, failed deliveries, announces.
+
+Events and range tests are also saved as CSV files in `/bothy/tools/` on the SD card. They never contain message text,
+names or network names. A range test records where you were only if you switch that on for that test.
 
 ## Try it without the hardware
 
@@ -144,7 +161,7 @@ under ASan/UBSan, the simulator, the firmware builds and an interop run against 
 | `src/ui/`, `src/epd/` | The UI and the e-paper refresh policy. Plain LVGL and standard C++, shared by the firmware and the simulator |
 | `src/boards/tdeckmax/` | Board configuration, HAL, and the app modules: mesh, modem, PPP data link, Wi-Fi, RRC bridge |
 | `src/modem/` | The modem core: AT parsing, SMS PDUs, cell broadcast, a 27.010 CMUX decoder. Portable C++, host-tested and fuzzed |
-| `src/net/` | LTE on-demand and uplink policies. Header-only, host-tested |
+| `src/net/` | LTE on-demand and uplink policies, network events, the range test. Header-only, host-tested |
 | `src/core/`, `protocol/` | The Reticulum runtime and the C ABI around the Rust core, from ratspeak-handheld |
 | `src/audio/` | Codec2 adapter for voice notes |
 | `sim/` | The desktop simulator |

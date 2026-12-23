@@ -116,6 +116,9 @@ XL9555 P02 through `bothyGnssPower` (`main.cpp`, which also leaves GPS_TX as an 
 | Daily refresh | 24 h after the last window, clock synchronized | the next GNSS time sync, or 15 min |
 | Console hold | `gps on` (15 min), `gps ubx` while off (5 min) | the hold expires |
 | Location | Settings: GNSS location on (default off) | the setting goes off (same as before D38) |
+| Range test | Tools > Range test with "Save my position" on (D45, default off) | the test ends |
+
+If the expander does not confirm that the rail is off, the write is repeated every second and the receiver counts as on.
 
 Nothing is lost: the clock is set as before (GNSS, SNTP, network time as the UI's fallback); indoors without a clock
 the retries get slower (worst case 4 h until the next try outdoors, `gps on` forces one). The status bar shows the
@@ -149,6 +152,8 @@ measurement can be read without taking the card out.
 
 Only levels, counts and states: no message text, names, numbers, positions or network names. With USB connected the
 current is the charge current: analyse the rows with `usb` = 0.
+
+The events and range tests of Tools (D45, `app/ToolsLog`) go to `/bothy/tools/` with the same 5-minute rule: `05` "Tools".
 
 ## First battery log (2026-12-10 evening, before any power work)
 

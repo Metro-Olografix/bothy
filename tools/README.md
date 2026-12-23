@@ -18,9 +18,9 @@ Use the JPG sources: the PNGs carry an alpha channel whose transparent pixels do
 
 ## make-demo-gif.sh
 
-Regenerates `images/bothy-sim-demo.gif`, a captioned tour of the simulator: boot, the home face, unlock, the app
-list, an LXMF conversation over LoRa (sending → sent → delivered, then a reply), the Mesh app, an incoming call, an
-SMS that only buzzes, a sync that asks before turning mobile data on, and locking. Needs the simulator built
+Regenerates `images/bothy-sim-demo.gif`, a captioned tour of the simulator: boot, the home face, the app list,
+an LXMF conversation over LoRa (sending → sent → delivered, then a reply), Tools (status, a range test, events), the
+Mesh app and a new message that only buzzes. Needs the simulator built
 (`sim/README.md`) and ImageMagick 7.
 
 ```bash
@@ -34,8 +34,8 @@ it after UI changes and check that taps (e.g. `tap=120,112` on "Base camp") stil
 
 ## make-screenshots.sh
 
-Regenerates the README screenshots in `images/screens/`: eight screens from two scripted simulator tours (the home
-face, apps, Messages, an LXMF conversation over LoRa, Mesh, Settings, a Rooms chat, a public warning), each a real
+Regenerates the README screenshots in `images/screens/`: ten screens from three scripted simulator tours (the home
+face, apps, Messages, an LXMF conversation over LoRa, Mesh, Tools, a range test, Settings, a Rooms chat, a public warning), each a real
 panel refresh at 2× with no smoothing, plus `gallery.png` with captions. Needs the simulator built and ImageMagick 7.
 
 ```bash

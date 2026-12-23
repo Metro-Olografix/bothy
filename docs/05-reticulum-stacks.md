@@ -253,3 +253,57 @@ In `src/core/radio` and `src/core/transport`. Tested on the host: the SX1262 dri
 - **IFAC and the MTU:** the tag rides on top of the 500 bytes, as in Python. With IFAC on, the Rust mask refuses a
   Header1 packet of 485-500 bytes once the hub wrap adds 16. Reticulum's MDU leaves 483 at most, so none is expected;
   the pump now drops a packet a driver can never send instead of holding back those behind it.
+
+## Tools: status, range test, events (D45, 2026-12-24)
+
+`src/ui/apps/Tools.cpp`; the logic is portable and host-tested: `src/ui/Health.*`, `src/net/RangeTest.h`,
+`src/net/NetEvents.h`. The firmware looks at the state once a second in the UI loop's own passes
+(`FirmwareBackend::pollTools`), so it wakes nothing.
+
+**Status.** "Connected" is said only of the hub, whose connection is checked. For LoRa the page says when a Reticulum
+frame was last heard ("LoRa heard 5 min ago"; after an hour it no longer counts): that proves somebody was in range, not that
+they hear this device, and there is no better proof without transmitting. "All working" needs the hub; with LoRa alone the
+headline is "No problems". Good / fair / weak goes by SNR on LoRa (5 dB and -3 dB; SF 8 decodes to about -10 dB), by
+dBm on Wi-Fi (-65, -75) and by the modem's bars. The reasons for "No internet" are those of the console's `lte`
+(`net::whyNoDial`). Radio silence does not stop LoRa yet, and the page says so.
+
+**Range test.** One question is a path request, one answer a path response, as with the console's `probe`
+(`src/core/protocol/ProbeWatch.h`, host-tested):
+
+- The request is followed by its random tag to the moment the radio starts to send it; the time counts from there. A
+  question that never left over LoRa is not counted.
+- The answer is a path response for that destination, on a link the question had left by; dBm and SNR are those of its
+  own frame. **Limit:** a path response carries no tag, so one meant for another node that asked for the same
+  destination in the same seconds counts as ours.
+- The route in use is not dropped: the core reports a path response it already knew as ignored, after checking the
+  signature, and that counts as an answer.
+- The answer comes from the nearest node that knows the way, not necessarily from the node asked for.
+- **It cannot be kept to LoRa.** The core sends a path request on every link that is up, whatever interface it is
+  given (`transport.rs`, `retained_outbound_select`: `PathRequest => 0x7f`). An answer over the hub does not end the
+  question: LoRa still has its 20 s, and only then is it counted apart, as "over the internet".
+- Stop, leaving the page, radio silence, a LoRa failure and the time limit take the question back: its stamp or its place
+  in the queue no longer leads to a transmission. Only a frame already on the air goes out. The core has no call to
+  abandon a stamp, so that work may go on for up to 15 s, and its result is thrown away.
+- At least a minute between two questions and at most 30 in any hour, also across Stop and Start (not across a restart). Counted from
+  when the question is asked, not from when it leaves: a stamp or a busy channel can bring two closer on the air.
+- Stop in the last milliseconds before a transmission can still let that one question out: the last check is made just
+  before the TX command, not at the SPI transfer itself (accepted, 2026-12-24).
+- Airtime at SF 8, 125 kHz, CR 4/5 (computed): question 84 bytes = 287 ms, answer about 230 bytes = about 0.67 s
+  from the node that answers. One a minute for 30 minutes = 8.6 s of ours and 20 s of theirs: 0.24 % and 0.56 % of
+  the hour. The limit is 1 %.
+- It ends after 30 minutes, when its page is left, under radio silence or if LoRa fails. The lock screen does not end it.
+
+**On the SD card** (`app/ToolsLog`): rows wait in RAM and are appended every 5 minutes, at the end of a range test and
+before a restart or power off. The storage worker writes them (`Operation::AppendLog`), one sector per hold of the SPI
+bus; the UI loop never waits for the card. Past 1 MB a file becomes `*.1.csv`, replacing the older one; if that fails
+nothing more is appended to it. After each write the file's size is read back: a batch cut short goes on from its last
+complete row (the cut row stays as a broken line, also
+after a restart: the file's last byte is looked at before every append), and one that cannot be checked is dropped and counted in the log.
+
+| File in `/bothy/tools/` | Columns |
+|---|---|
+| `events.csv` | `utc` (0 = clock not set), `up_s`, `event`, `a`, `b` (two numbers whose meaning depends on the event, `NetEvents.h`) |
+| `range.csv` | `utc`, `up_s`, `to` (first 8 digits of the address asked for), `answered`, `by` (lora / hub), `ms`, `hops`, `rssi`, `snr`, `lat`, `lon` (empty unless switched on for that test; off again however the test ends) |
+
+Not available from the core, so not shown: a list of paths (only their number), the interface a node was heard on, byte
+counters.

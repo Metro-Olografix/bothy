@@ -19,55 +19,52 @@ command -v magick >/dev/null || { echo "ImageMagick 7 (magick) not found" >&2; e
 
 # ---- the tour: "time|event" (simulator --event) ----
 EVENTS=(
-  "2500|key=1"          # any key on the locked face opens the PIN pad; a digit is the first PIN digit
-  "3200|type=234"
-  "3600|key=enter"      # unlock → app list
-  "6000|key=m"          # Messages
-  "8500|tap=120,112"    # "Base camp" (LXMF echo bot)
-  "10500|type=Heading up to the ridge"
-  "11500|key=enter"     # send over LoRa: sending → sent → delivered, then the echo comes back
-  "21500|touch=center"  # circle → app list
-  "23000|key=r"         # Mesh
-  "26500|touch=center"  # app list
-  "27500|touch=center"  # face
-  "29500|call"          # incoming call over the face
-  "32000|key=enter"     # answer
-  "36500|hangup"
-  "39000|sms"           # an SMS only buzzes; the count appears at the bottom of the face
-  "42000|touch=center"  # app list
-  "43500|key=y"         # sync: data is off, so Bothy asks first
-  "45500|key=tab"
-  "46000|key=enter"     # turn on data on demand → data.. → data → off again
-  "53500|key=l"         # lock: full refresh, back to the quiet face
+  "2500|touch=center"   # circle → app list
+  "5000|key=m"          # Messages
+  "7500|tap=120,112"    # "Base camp" (LXMF echo bot)
+  "9500|type=Heading up to the ridge"
+  "10500|key=enter"     # send over LoRa: sending → sent → delivered, then the echo comes back
+  "20500|touch=center"  # app list
+  "22500|key=t"         # Tools: Status
+  "26500|tap=60,300"    # Range test
+  "29500|tap=100,66"    # Ask: the nodes heard
+  "32000|tap=100,66"    # the first of them
+  "34500|tap=205,32"    # Start
+  "41500|touch=left"    # heart = back: ends the test
+  "43500|tap=180,300"   # Events
+  "47000|touch=center"  # app list
+  "49000|key=e"         # Mesh
+  "52500|touch=center"  # app list
+  "54000|touch=center"  # face
+  "56500|lxmf"          # a new message only buzzes; the count appears at the bottom of the face
 )
 
 # ---- captions: "time|text", shown from that time on (same clock as EVENTS; negative = during boot) ----
 CAPTIONS=(
   "-99999|Boot: one square per hardware stage"
   "0|Home: time and day; status on top, messages below"
-  "2500|Press any key: the PIN pad appears"
-  "3600|Unlocked: straight to the app list"
-  "6000|Messages: LXMF, SMS and bridged chats in one list"
-  "8500|A conversation over the LoRa mesh"
-  "11500|Sent over LoRa: sending, sent, delivered"
-  "17000|The reply arrives over the mesh"
-  "21500|Circle key: back to the app list"
-  "23000|Mesh: identity, LoRa interface, nodes heard"
-  "26500|Circle key: the app list"
-  "27500|Circle again: the quiet home face"
-  "29500|Incoming call: speakerphone, answer or decline"
-  "32000|On the call: minutes only, so the panel stays still"
-  "36500|Call ended"
-  "38500|A new SMS only buzzes: the count shows below"
-  "42000|App list with unread and missed counts"
-  "43200|Sync asks before turning mobile data on"
-  "46000|Data goes up for the sync, then off again"
-  "53500|Locked: full refresh, no ghost of the last screen"
+  "2500|Circle key: the app list"
+  "5000|Messages over LXMF"
+  "7500|A conversation over the LoRa mesh"
+  "10500|Sent over LoRa: sending, sent, delivered"
+  "16500|The reply arrives over the mesh"
+  "20500|Circle key: back to the app list"
+  "22500|Tools: is it working, and through what"
+  "26500|Range test: a question a minute over the air"
+  "29500|Ask one of the nodes heard"
+  "34500|Each answer: how strong, how many hops"
+  "41500|Leaving the page ends the test"
+  "43500|Events: what happened on the network"
+  "47000|Circle key: the app list"
+  "49000|Mesh: address, LoRa interface, nodes heard"
+  "52500|Circle key: the app list"
+  "54000|Circle again: the quiet home face"
+  "55800|A new message only buzzes: the count shows below"
 )
 
 args=()
 for e in "${EVENTS[@]}"; do args+=(--event "${e%%|*}:${e#*|}"); done
-"$SIM" --headless --run-ms 64000 --snap-dir "$WORK" "${args[@]}" >"$WORK/log.txt" 2>&1
+"$SIM" --headless --run-ms 66000 --snap-dir "$WORK" "${args[@]}" >"$WORK/log.txt" 2>&1
 
 # Shell start = boot done; snapshot names carry absolute simulated ms.
 start=$(sed -n 's/^\[boot\] \([0-9]*\) ms: boot done.*/\1/p' "$WORK/log.txt" | head -1)

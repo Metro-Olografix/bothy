@@ -435,3 +435,11 @@ The scope in `14` and `15` adds an IP link and a gateway. Security rules that fo
   the top).
 - Argon2id cost on the S3 with PSRAM; RX latency of sealing incoming messages at rest.
 - A published side-channel break of the S3 XTS-AES engine (none known; Espressif says "theoretical").
+
+## Tools logs (D45, 2026-12-24)
+
+`/bothy/tools/events.csv` and `range.csv` are plain text on the SD card, like the power log. An event is a kind and two
+numbers: the type has no text field, so no message, name, network name or access code can get in. They still tell when
+the device was on, and when and how it was connected. `range.csv` holds the first 8 digits of the address asked for and,
+only if switched on for that test, **where the device was**. That position is never written to NVS
+(`GPSManager::setLocationSaved`). Phase C should cover both files; until then, delete them before handing over the card.
