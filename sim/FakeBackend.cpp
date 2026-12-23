@@ -99,6 +99,7 @@ void FakeBackend::load(Model& m) {
         alice.messages.push_back(msg(true, "Where are you now?", 1500, Via::LoRa));
         alice.messages.push_back(msg(false, "Reached the hut, signal is good here. Città, perché: accents fold to ASCII.", 1200, Via::LoRa));
         alice.unread = 1;
+        base.older = true;
         m.conversations = {base, bob, alice};
 
         CallLogEntry missed;
@@ -193,11 +194,17 @@ void FakeBackend::poll(Model&, uint32_t now_ms, std::vector<Change>& out) {
 
 bool FakeBackend::unlock(const std::string& pin) {
     const bool ok = pin == cfg_.pin;
+    if (ok) {
+        locked_ = false;
+        rrcShowRoom();
+        emit(Change::Rrc);
+    }
     std::printf("[sec] %u ms: unlock %s\n", unsigned(now_ms_), ok ? "ok" : "rejected");
     return ok;
 }
 
 void FakeBackend::locked() {
+    locked_ = true;
     std::printf("[pwr] %u ms: lock screen drawn with a full refresh; light sleep allowed\n", unsigned(now_ms_));
 }
 
@@ -214,6 +221,7 @@ Message* FakeBackend::message(uint32_t conv, uint32_t msg) {
 void FakeBackend::setState(uint32_t conv, uint32_t msg, Delivery d, Via via) {
     if (Message* x = message(conv, msg)) {
         x->state = d;
+        x->retryable = d == Delivery::Failed && !x->audio_ms;
         x->via = via;
         emit(Change::Message, conv, msg);
     }
@@ -247,21 +255,80 @@ uint32_t FakeBackend::openConversation(Kind kind, const std::string& address, co
     return c.id;
 }
 
-void FakeBackend::sendMessage(uint32_t conv, const std::string& text) {
+// The stored history: two older pages of eight messages for Base camp, half a second each.
+bool FakeBackend::historyPage(int dir) {
+    if (dir > 0 || history_busy_ || !m_->rrc.open_room.empty()) return false;
+    Conversation* c = nullptr;
+    for (auto& x : m_->conversations)
+        if (x.address == kBase) c = &x;
+    if (!c || !c->older || !history_pages_) return false;
+    history_busy_ = true;
+    std::printf("[store] %u ms: older history asked\n", unsigned(now_ms_));
+    after(500, [this, id = c->id] {
+        history_busy_ = false;
+        Conversation* x = m_->conversation(id);
+        if (!x) return;
+        std::vector<Message> page;
+        for (int i = 8; i > 0; --i) {
+            Message msg;
+            msg.id = uint32_t(100 + history_pages_ * 10 - i);
+            msg.outgoing = i % 3 == 0;
+            msg.state = msg.outgoing ? Delivery::Delivered : Delivery::Received;
+            msg.time = x->messages.front().time - i * 1800;
+            msg.text = "Older message " + std::to_string((history_pages_ - 1) * 8 + 9 - i);
+            page.push_back(msg);
+        }
+        x->messages.insert(x->messages.begin(), page.begin(), page.end());
+        x->older = --history_pages_ > 0;
+        emit(Change::Message, id, 0);
+    });
+    return true;
+}
+
+void FakeBackend::historyAtNewest(bool at_bottom) {
+    std::printf("[store] %u ms: reader %s\n", unsigned(now_ms_), at_bottom ? "follows new messages" : "reads older messages");
+    if (m_->rrc.open_room.empty()) return;
+    at_newest_ = at_bottom;
+    rrcShowRoom();
+    emit(Change::Rrc);
+}
+
+void FakeBackend::dropMessage(uint32_t conv, uint32_t msg) {
     Conversation* c = m_->conversation(conv);
     if (!c) return;
+    c->messages.erase(std::remove_if(c->messages.begin(), c->messages.end(),
+                                     [&](const Message& x) { return x.id == msg && x.unsent; }),
+                      c->messages.end());
+    emit(Change::Message, conv, 0);
+}
+
+bool FakeBackend::sendMessage(uint32_t conv, const std::string& text, std::string& why) {
+    Conversation* c = m_->conversation(conv);
+    if (!c || service_busy_ || text.size() > 4096) {
+        why = !c ? "Conversation not found" : service_busy_ ? "The service is busy; try again" : "Longer than 4096 bytes";
+        std::printf("[msg] %u ms: send refused\n", unsigned(now_ms_));
+        return false;
+    }
     Message x;
     x.id = next_msg_++;
     x.outgoing = true;
     x.text = bothy::text::sanitizeUntrusted(text);
     x.time = now();
     x.state = Delivery::Sending;
-    x.via = c->kind == Kind::Sms ? Via::Cellular : Via::LoRa;
+    x.via = c->kind == Kind::Sms ? Via::Cellular : Via::Unknown;
     c->messages.push_back(x);
     emit(Change::Message, conv, x.id);
     emit(Change::Conversations);
     std::printf("[msg] %u ms: send in conversation %u (%zu bytes)\n", unsigned(now_ms_), unsigned(conv), text.size());
+    if (text.find("refuse") != std::string::npos) {
+        after(900, [this, conv, id = x.id] {
+            if (Message* m = message(conv, id)) m->unsent = true;
+            setState(conv, id, Delivery::Failed, Via::Unknown);
+        });
+        return true;
+    }
     deliverOutgoing(conv, x.id);
+    return true;
 }
 
 void FakeBackend::deliverOutgoing(uint32_t conv, uint32_t id) {
@@ -287,12 +354,12 @@ void FakeBackend::deliverOutgoing(uint32_t conv, uint32_t id) {
             const Via via = lora ? Via::LoRa : Via::Lte;
             if (!lora && !m_->status.hub_up) {
                 // Waits for LoRa TX or the LTE hub; On demand brings LTE up after the grace period.
-                setState(conv, id, Delivery::Queued, Via::LoRa);
+                setState(conv, id, Delivery::Queued, Via::Unknown);
                 return;
             }
-            setState(conv, id, Delivery::Sending, via);
+            setState(conv, id, Delivery::Sending, Via::Unknown);  // the route is shown once it was used
             after(1200, [this, conv, id, via, fail] {
-                setState(conv, id, fail ? Delivery::Failed : Delivery::Sent, via);
+                setState(conv, id, fail ? Delivery::Failed : Delivery::Sent, fail ? Via::Unknown : via);
                 if (fail) return;
                 after(3000, [this, conv, id, via] { setState(conv, id, Delivery::Delivered, via); });
             });
@@ -308,6 +375,7 @@ void FakeBackend::deliverOutgoing(uint32_t conv, uint32_t id) {
 void FakeBackend::markRead(uint32_t conv) {
     if (Conversation* c = m_->conversation(conv); c && c->unread) {
         c->unread = 0;
+        std::printf("[msg] %u ms: conversation %u read\n", unsigned(now_ms_), unsigned(conv));
         emit(Change::Conversations);
     }
 }
@@ -403,6 +471,10 @@ void FakeBackend::markCallsSeen() {
 void FakeBackend::startMemo(uint32_t conv) {
     Conversation* c = m_->conversation(conv);
     if (!c || c->kind != Kind::Lxmf || m_->memo.phase != MemoState::Phase::Idle) return;
+    if (!m_->settings.mic) {
+        std::printf("[memo] %u ms: refused, the microphone is off\n", unsigned(now_ms_));
+        return;
+    }
     m_->memo = MemoState{MemoState::Phase::Recording, conv, 0, 0};
     memo_started_ms_ = now_ms_;
     const uint32_t gen = ++memo_gen_;
@@ -481,9 +553,15 @@ void FakeBackend::acknowledgeWarning(uint32_t id) {
 // ---------------------------------------------------------------- mesh
 
 void FakeBackend::announce() {
-    m_->mesh.last_announce = now();
-    std::printf("[lora] %u ms: announce sent\n", unsigned(now_ms_));
+    m_->mesh.announce_state = AnnounceState::Asked;
     emit(Change::Mesh);
+    after(400, [this] {
+        const bool ok = m_->status.lora_ok && m_->settings.loraTransmits();
+        m_->mesh.announce_state = ok ? AnnounceState::Sent : AnnounceState::Failed;
+        if (ok) m_->mesh.last_announce = now();
+        std::printf("[lora] %u ms: announce %s\n", unsigned(now_ms_), ok ? "sent" : "not sent");
+        emit(Change::Mesh);
+    });
 }
 
 void FakeBackend::syncPropagation() {
@@ -552,6 +630,30 @@ void FakeBackend::saveSettings(const Settings& s) {
         std::printf("[rns] %u ms: network policy: IFAC LoRa %s, hub %s; stamps %s, ratchets %s enforced\n",
                     unsigned(now_ms_), s.lora_ifac.on() ? "on" : "off", s.hub_ifac.on() ? "on" : "off",
                     s.stamps_enforced ? "" : "not", s.ratchets_enforced ? "" : "not");
+    auto ifac = [this](const Ifac& was, const Ifac& now_, Ifac Settings::*field, IfacState Model::*state) {
+        if (was == now_) return;
+        m_->*state = IfacState::Pending;
+        after(700, [this, was, now_, field, state] {
+            const bool refused = now_.passphrase.find("refuse") != std::string::npos;
+            m_->*state = refused ? IfacState::Refused : IfacState::InForce;
+            if (refused) {
+                m_->settings.*field = applied_.*field = was;
+                bothy::ui::shell::toast("Access code refused", "The previous setting stays in use");
+            }
+            emit(Change::Settings);
+        });
+    };
+    ifac(old.lora_ifac, s.lora_ifac, &Settings::lora_ifac, &Model::lora_ifac);
+    ifac(old.hub_ifac, s.hub_ifac, &Settings::hub_ifac, &Model::hub_ifac);
+    if (!s.mic && (m_->memo.phase == MemoState::Phase::Recording || m_->memo.phase == MemoState::Phase::Recorded)) {
+        std::printf("[memo] %u ms: the microphone was turned off\n", unsigned(now_ms_));
+        stopMemo(false);
+    }
+    if (s.radio_silence && m_->wifi_scanning) {
+        ++scan_gen_;
+        m_->wifi_scanning = false;
+        m_->wifi_scan_problem = "Radio silence is on (Privacy): no scan.";
+    }
     if (old.frontlight != s.frontlight) setFrontlight(s.frontlight);
     emit(Change::Status);
 }
@@ -590,10 +692,17 @@ const SimAp* simAp(const std::string& ssid) {
 }  // namespace
 
 void FakeBackend::wifiScan() {
-    m_->wifi_scanning = true;
     m_->wifi_scan.clear();
+    m_->wifi_scan_problem.clear();
+    if (m_->settings.radio_silence) {
+        m_->wifi_scan_problem = "Radio silence is on (Privacy): no scan.";
+        emit(Change::Status);
+        return;
+    }
+    m_->wifi_scanning = true;
     emit(Change::Status);
-    after(2500, [this] {
+    after(2500, [this, gen = ++scan_gen_] {
+        if (gen != scan_gen_) return;
         m_->wifi_scan.clear();
         for (const auto& a : kSimAps) m_->wifi_scan.push_back({a.ssid, a.rssi, a.secure});
         m_->wifi_scanning = false;
@@ -717,16 +826,50 @@ void FakeBackend::saveContact(const Contact& c) {
     std::printf("[store] %u ms: contact %u saved (/bothy/contacts, encrypted on the device)\n", unsigned(now_ms_), unsigned(c.id));
 }
 
-void FakeBackend::restart() {
-    std::printf("[pwr] %u ms: restart requested (mesh quiesced)\n", unsigned(now_ms_));
-    after(800, [this] { restart_ = true; });
+// Same steps as the firmware: finish the writes (or say that they did not), then act. flush_fail and flush_stall make
+// them fail or outlast the wait.
+void FakeBackend::shutdown(bool off, bool force) {
+    namespace shell = bothy::ui::shell;
+    std::printf("[pwr] %u ms: %s requested%s\n", unsigned(now_ms_), off ? "power off" : "restart", force ? " (forced)" : "");
+    if (saving_ && !force) {  // the same writes serve the latest choice (app/ShutdownRequest.h)
+        shutdown_off_ = off;
+        return shell::shutdownFailed(off, "The last request is still saving.", true);
+    }
+    shutdown_off_ = off;
+    saving_ = false;
+    const uint32_t gen = ++shutdown_gen_;
+    if (force) {
+        after(200, [this, off] { shutdownDone(off); });
+    } else if (flush_fails_) {
+        flush_fails_ = false;
+        after(1500, [off] { shell::shutdownFailed(off, "Saving the messages failed.", false); });
+    } else if (flush_stalls_) {
+        flush_stalls_ = false;
+        saving_ = true;
+        after(5000, [this, gen] {
+            if (gen == shutdown_gen_) shell::shutdownFailed(shutdown_off_, "Saving is taking longer than expected.", true);
+        });
+        after(30000, [this, gen] {
+            if (gen == shutdown_gen_) shutdownDone(shutdown_off_);
+        });
+    } else {
+        after(800, [this, off] { shutdownDone(off); });
+    }
 }
+
+void FakeBackend::restart(bool force) { shutdown(false, force); }
 
 // The simulated battery path is cut once the off picture is drawn; the window keeps showing it (as e-paper does).
 // With the "charge" event active the device is on USB, where cutting the battery cannot switch it off.
-void FakeBackend::powerOff() {
-    std::printf("[pwr] %u ms: power off requested\n", unsigned(now_ms_));
-    after(2500, [this] {
+void FakeBackend::powerOff(bool force) { shutdown(true, force); }
+
+void FakeBackend::shutdownDone(bool off) {
+    bothy::ui::shell::shutdownReady(off);
+    if (!off) {
+        restart_ = true;
+        return;
+    }
+    after(1700, [this] {
         if (m_->status.charging) {
             std::printf("[pwr] %u ms: still powered by USB\n", unsigned(now_ms_));
             bothy::ui::shell::powerOffFailed("USB is connected. Unplug it, then power off.");
@@ -737,6 +880,7 @@ void FakeBackend::powerOff() {
 }
 
 void FakeBackend::alert(Alert a) {
+    ++alerts_;
     const char* what = a == Alert::Message ? "message" : a == Alert::MissedCall ? "missed call"
                      : a == Alert::PublicWarning ? "public warning" : "low battery";
     std::printf("[haptic] %u ms: buzz (%s)\n", unsigned(now_ms_), what);
@@ -749,7 +893,8 @@ void FakeBackend::setFrontlight(uint8_t level) {
 // ---------------------------------------------------------------- the outside world
 
 const char* FakeBackend::injectHelp() {
-    return "sms, call, lxmf, memo, rrc, rrc_connect, rrc_drop, alert, hangup, announce, battery=N, charge, tray";
+    return "sms, call, lxmf, memo, rrc, rrc_connect, rrc_drop, rrc_dir_fail, alert, hangup, announce, battery=N, charge, tray, "
+           "service_busy, flush_fail, flush_stall";
 }
 
 bool FakeBackend::inject(const std::string& name, const std::string& arg) {
@@ -837,6 +982,14 @@ bool FakeBackend::inject(const std::string& name, const std::string& arg) {
         m_->mesh.announces.push_back(a);
         ++m_->mesh.paths;
         emit(Change::Mesh);
+    } else if (name == "service_busy") {
+        service_busy_ = !service_busy_;
+    } else if (name == "flush_fail") {
+        flush_fails_ = true;
+    } else if (name == "flush_stall") {
+        flush_stalls_ = true;
+    } else if (name == "rrc_dir_fail") {
+        dir_fails_ = true;
     } else if (name == "battery") {
         st.battery_pct = int8_t(std::clamp(arg.empty() ? 8 : std::atoi(arg.c_str()), 0, 100));
         emit(Change::Status);

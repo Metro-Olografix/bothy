@@ -88,7 +88,7 @@ for the area you are touching. Upstream code and datasheets are fetched with `sc
 - GNSS (u-blox MIA-M10Q, UART2 38400, P02): **powered on demand** (D38, `src/power/GnssPolicy.h`: clock sync at boot, daily refresh, `gps on`; location opt-in keeps it on). NMEA verified; first fix 2026-12-09 with a weak sky view (4 satellites, clock set).
   The clock does not wait for a fix (D35): until it is synchronized, `GPSManager` polls UBX-NAV-TIMEUTC every 5 s
   (`src/core/hal/UbxTime.h`) and trusts it with validTOW, validWKN, validUTC and accuracy < 1 s. The status bar shows
-  the satellites in use (`➤N`, check mark on a fix) from `mesh::gnss()`, polled every 10 s by `FirmwareBackend`.
+  the satellites in use (`GPS 4 sat`, `GPS 7 fix` with a position) from `mesh::gnss()`, polled every 10 s by `FirmwareBackend`.
 - Wake GPIOs (all RTC-capable): LoRa DIO1 5, modem RI 7, keyboard INT 15, touch INT 12, IMU INT 21, BOOT 0. All but
   the IMU are level interrupts that wake the chip from light sleep (`pm::wakeAttach`): the handler masks its pin,
   the task arms it again once the level is gone (`docs/03` "Wake pins"). Never attach a plain edge interrupt to one.

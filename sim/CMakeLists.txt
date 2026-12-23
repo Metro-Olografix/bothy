@@ -59,3 +59,10 @@ add_executable(test_text tests/test_text.cpp ${BOTHY_ROOT}/src/ui/Text.cpp)
 target_include_directories(test_text PRIVATE ${BOTHY_ROOT}/src/ui)
 target_compile_options(test_text PRIVATE -Wall -Wextra)
 add_test(NAME text COMMAND test_text)
+
+# The real UI on the fake backend: what counts as read in a thread and in a room.
+add_executable(test_read_state tests/test_read_state.cpp FakeBackend.cpp FakeRrc.cpp)
+target_link_libraries(test_read_state PRIVATE bothy_ui)
+target_include_directories(test_read_state PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${BOTHY_ROOT}/src)
+target_compile_options(test_read_state PRIVATE -Wall -Wextra)
+add_test(NAME read_state COMMAND test_read_state)

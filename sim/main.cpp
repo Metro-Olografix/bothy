@@ -19,6 +19,7 @@
 #include "InputQueue.h"
 #include "Shell.h"
 #include "Theme.h"
+#include "TouchGate.h"
 #include "lvgl.h"
 
 #ifndef BOTHY_VERSION
@@ -66,6 +67,7 @@ struct Sim {
     std::vector<uint8_t> frame = std::vector<uint8_t>(size_t(kW) * kH, 0);
     uint32_t now = 0;
     bothy::ui::InputQueue input;  // keyboard + touch keys in press order (src/ui/InputQueue.h)
+    bothy::ui::TouchGate gate;     // no taps on a page the panel does not show yet (src/ui/TouchGate.h)
     bool mouse_down = false;
     int mouse_x = 0, mouse_y = 0;
     uint32_t release_at = 0;  // scripted tap: when to lift the finger
@@ -199,7 +201,7 @@ void pumpInput() {
 void pointerRead(lv_indev_drv_t*, lv_indev_data_t* data) {
     data->point.x = lv_coord_t(std::clamp(g.mouse_x, 0, kW - 1));
     data->point.y = lv_coord_t(std::clamp(g.mouse_y, 0, kH - 1));
-    data->state = g.mouse_down ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
+    data->state = g.gate.filter(g.mouse_down) ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
 }
 
 void keypadRead(lv_indev_drv_t*, lv_indev_data_t* data) {
@@ -369,6 +371,9 @@ void runEvent(const TimedEvent& e) {
 
 void requestFullRefresh() { g.panel->requestFull(g.now); }
 void typing() { g.panel->typing(g.now); }
+void afterInput(std::function<void()> fn) { g.input.action(std::move(fn)); }
+void interruptInput(void (*type)(uint32_t)) { g.input.interrupt(type); }
+void screenChanged() { g.gate.changed(g.now); }
 
 // ---- output ----
 
@@ -504,6 +509,9 @@ int main(int argc, char** argv) {
         bothy::ui::shell::Hooks hooks;
         hooks.request_full_refresh = requestFullRefresh;
         hooks.typing = typing;
+        hooks.after_input = afterInput;
+        hooks.interrupt_input = interruptInput;
+        hooks.screen_changed = screenChanged;
         bothy::ui::shell::Options so;
         so.start_locked = g.opt.start_locked && !g.opt.no_lock;
         so.auto_lock = !g.opt.no_lock;
@@ -625,6 +633,7 @@ int main(int argc, char** argv) {
         }
         lv_timer_handler();
         panel.tick(g.now);
+        g.gate.update(lv_disp_get_default()->inv_p == 0, panel.policy().pending(), panel.busy(), g.now);
 
         if (g.opt.run_ms && g.now >= g.opt.run_ms) quit = true;
 

@@ -23,6 +23,16 @@
 - **LVGL direct mode** (2026-12-09): LVGL redraws only the invalidated areas into one screen-sized buffer, and the
   flush copies and diffs only those (`src/ui/EpdFlush.h`, `src/epd/FrameDiff.h`). With `full_refresh` it redrew and
   diffed all 76,800 pixels for every typed letter. `LV_DISP_DEF_REFR_PERIOD` is 30 ms (was 100).
+- **Taps wait for the picture** (`src/ui/TouchGate.h`, 2026-12-24): after a change of page, dialog or layout, a press
+  that begins before the panel has shown the result is ignored until the finger lifts (at most 4 s); it was aimed at
+  the old page. New data does not rebuild a page under a finger. Keys and touch keys are not gated. On-screen Send,
+  Save and Back go through the keyboard's queue (`InputQueue::action`), so they act after the letters typed before.
+  A lock, a call or a dialog in between puts the waiting letters into the draft and drops the button. A BOOT scroll
+  and a chat list that moved count as a change of layout.
+- **Conversations** (`src/ui/ChatList`, 2026-12-24) keep the reader's place: only a reader at the bottom follows new
+  messages, a delivery mark changes in place, and BOOT pages through the stored history (8 messages at a time).
+  A message that comes while the reader is at older ones buzzes and stays unread, in threads and rooms, until they
+  scroll or page down to the newest.
 - **Boot screen** (2026-12-08): the panel and LVGL start right after the XL9555, before the other peripherals, and
   `src/ui/BootScreen` shows each stage (keyboard & touch, mesh, modem); a stage is drawn before it blocks.
 - Refreshes run in their own task (`epd`, stack in PSRAM, D33, 2026-12-09). Before that a refresh **blocked the UI

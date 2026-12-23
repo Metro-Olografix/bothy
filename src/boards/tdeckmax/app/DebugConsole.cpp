@@ -19,6 +19,7 @@
 #include <vector>
 
 #include "Shell.h"
+#include "app/FirmwareBackend.h"
 #include "app/Mesh.h"
 #include "entropy/Sha256.h"
 #include "hal/ClockConfidence.h"
@@ -26,7 +27,7 @@
 #include "runtime/ServiceClient.h"
 #include "storage/Hex.h"
 
-void bothyShutdown(bool off, bool ready);  // main.cpp
+bothy::fw::ShutdownRequest& bothyShutdown();  // main.cpp
 
 namespace bothy::fw::dbg {
 namespace {
@@ -491,7 +492,7 @@ void reboot() {
             if (mesh::debug::netUnsaved())  // edited while the core was finishing its writes
                 return fail("reboot", "network settings edited meanwhile, not restarted; the mesh is stopped");
             reply("{\"cmd\":\"reboot\",\"ok\":true}");
-            bothyShutdown(false, true);
+            bothyShutdown().now(false);  // everything is written
         }))
         fail("reboot", "busy");
 }

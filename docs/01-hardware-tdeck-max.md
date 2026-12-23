@@ -162,8 +162,8 @@ reports 0 satellites but sends NMEA with a plausible time. **First fix (2026-12-
 use, oscillating; one valid RMC with 4 satellites set the clock (`[GPS] System time synced`, `[time] clock set (GNSS)`),
 then the fix was lost again. A fix with a clear sky view is still to be seen. **UBX on the same UART works (2026-12-09):** the module answers a
 UBX-NAV-TIMEUTC poll at 38400 baud alongside NMEA (flags 0x37: validTOW, validWKN, validUTC, UTC standard 3;
-accuracy ~110 ns with 5-6 satellites); D35 uses it to set the clock before a fix. Before that, the owner reported no clock after a day outdoors. The status bar now shows the satellites in use ("➤N", with a
-check mark on a fix; `FirmwareBackend::pollGnss`) so the next outdoor run can tell "no satellites" from "not long enough". Haptics: the part is a **DRV2605L** (STATUS device id 7).
+accuracy ~110 ns with 5-6 satellites); D35 uses it to set the clock before a fix. Before that, the owner reported no clock after a day outdoors. The status bar now shows the satellites in use ("GPS 4 sat",
+"GPS 7 fix" with a position; `FirmwareBackend::pollGnss`) so the next outdoor run can tell "no satellites" from "not long enough". Haptics: the part is a **DRV2605L** (STATUS device id 7).
 Touch: **CST66xx** family (Hynitron), 3 touch keys, 240 x 320 (`09` Q1).
 
 ### Modem A7682E (via RS0104 level shifter; VCCA = modem VDD_EXT 1.8 V)

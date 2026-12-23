@@ -157,6 +157,23 @@ std::string wifiState() {
     return "off";
 }
 
+// The three interfaces in one line of the root page: what is up, not the state of each (that is one tap away and did not
+// fit: the line ended in dots).
+std::string interfacesText() {
+    const Model& m = shell::model();
+    std::string t = "LoRa " + loraState();
+    const Uplink up = m.status.uplink;
+    if (m.settings.radio_silence) return t + " · silenced";
+    if (up == Uplink::None) return t + (m.settings.hub_host.empty() ? " · no hub" : " · hub not connected");
+    return t + (m.status.hub_up ? " · hub via " : " · ") + (up == Uplink::Wifi ? "Wi-Fi" : "LTE");
+}
+
+const char* ifacText(const Ifac& code, IfacState st) {
+    if (st == IfacState::Pending) return "applying...";
+    if (st == IfacState::Refused) return code.on() ? "refused, old one kept" : "refused, still off";
+    return code.on() ? "On" : "Off";
+}
+
 std::string uplinkText() {
     switch (shell::model().status.uplink) {
         case Uplink::Wifi: return "via Wi-Fi";
@@ -185,14 +202,32 @@ public:
         if (fields_[0]) return;  // never rebuild under a text field being edited
         // Only the pages that show live state follow Status/Mesh: a rebuild is an e-paper refresh.
         const bool live = k == kRoot || k == kInterfaces || k == kLora || k == kLte || k == kHub || k == kAbout ||
-                          k == kReticulum || k == kWifi || k == kWifiScan || k == kPropagation;
+                          k == kReticulum || k == kWifi || k == kWifiScan || k == kPropagation || k == kAdvanced;
         if (c.what == Change::Settings || (live && (c.what == Change::Status || c.what == Change::Mesh)))
             invalidate();
     }
 
+    // The page's own main control: Save where there is one, else its inverted button or header action.
+    bool onAction() override {
+        if (on_save_) save_();
+        else if (top().kind == kWifi) addNetwork();
+        else if (top().kind == kWifiScan) shell::backend().wifiScan();
+        else if (top().kind == kSecurity) shell::lock();
+        else return false;
+        return true;
+    }
+
 protected:
+    // Text fields survive the lock screen and a call.
+    void leaving(const Page&) override {
+        for (int i = 0; i < 2; ++i) kept_[i] = fields_[i] ? lv_textarea_get_text(fields_[i]) : "";
+    }
+
     void build(lv_obj_t* root, const Page& p) override {
         fields_[0] = fields_[1] = nullptr;
+        fields_built_ = 0;
+        if (!rebuilding_) kept_[0] = kept_[1] = "";
+        on_save_ = nullptr;
         lv_obj_t* pg = w::page(root);
         notes_.clear();
         if (p.kind == kHelp) {
@@ -263,11 +298,7 @@ private:
         w::valueRow(body, label, value, std::move(fn));
     }
     void info(lv_obj_t* body, const std::string& label, const std::string& value) {
-        w::valueRow(body, label, "", {});
-        lv_obj_t* r = lv_obj_get_child(body, lv_obj_get_child_cnt(body) - 1);
-        lv_obj_t* v = lv_label_create(r);
-        lv_obj_remove_style_all(v);
-        lv_label_set_text(v, text::foldForFont(value).c_str());
+        w::infoRow(body, label, value);
     }
     void note(lv_obj_t* body, const std::string& t) { notes_.push_back(w::label(body, t, theme::kFontSmall)); }
     void link(lv_obj_t* body, const std::string& title, const std::string& sub, int page, uint32_t arg = 0) {
@@ -283,7 +314,8 @@ private:
             lv_textarea_set_password_mode(f, true);
             lv_textarea_set_password_show_time(f, 0);  // no delayed masking: it would be one more refresh
         }
-        lv_textarea_set_text(f, value.c_str());
+        const int i = fields_built_++ & 1;
+        lv_textarea_set_text(f, rebuilding_ ? kept_[i].c_str() : value.c_str());
         return f;
     }
     std::vector<lv_obj_t*> notes_;  // this page's explanations, in order (fitWithoutScrolling)
@@ -292,6 +324,7 @@ private:
     void save_() {
         if (!on_save_) return;
         if (on_save_()) {
+            on_save_ = nullptr;
             fields_[0] = fields_[1] = nullptr;
             changed();
             onBack();
@@ -303,8 +336,7 @@ private:
         w::header(pg, "Settings");
         body_ = w::scrollBody(pg);
         const Settings& s = cfg();
-        link(body_, "Interfaces", "LoRa " + loraState() + " · Wi-Fi " + wifiState() + " · LTE " + lteState(),
-             kInterfaces);
+        link(body_, "Interfaces", interfacesText(), kInterfaces);
         link(body_, "Reticulum", s.display_name + " · announce " + minutesText(s.announce_min), kReticulum);
         link(body_, "Privacy", s.radio_silence ? "radio silence ON" : "radio silence, mic, home screen", kPrivacy);
         link(body_, "Security", "auto-lock " + autoLockText(s.auto_lock_s), kSecurity);
@@ -436,7 +468,7 @@ private:
     }
 
     void buildHub(lv_obj_t* pg) {
-        w::header(pg, "Reticulum hub", "Save", [this] { save_(); });
+        w::header(pg, "Reticulum hub", "Save", [this] { ordered([this] { save_(); }); });
         body_ = w::scrollBody(pg);
         lv_obj_set_style_pad_all(body_, 4, 0);
         w::label(body_, "Host", theme::kFontSmall);
@@ -486,22 +518,31 @@ private:
                                                if (i < n.size()) std::rotate(n.begin(), n.begin() + long(i), n.begin() + long(i) + 1);
                                                changed();
                                            }});
-                       opts.push_back({"Forget", [i] {
-                                           auto& n = cfg().wifi_networks;
-                                           if (i < n.size()) n.erase(n.begin() + long(i));
-                                           changed();
+                       opts.push_back({"Forget", [ssid] {
+                                           w::confirm("Forget " + ssid + "?",
+                                                      "Its password is removed from this device. To use it again you "
+                                                      "type it again.",
+                                                      "Forget", [ssid] {
+                                                          auto& n = cfg().wifi_networks;
+                                                          n.erase(std::remove_if(n.begin(), n.end(),
+                                                                                 [&](const WifiNetwork& x) { return x.ssid == ssid; }),
+                                                                  n.end());
+                                                          changed();
+                                                      });
                                        }});
                        w::choose(ssid, opts);
                    });
         }
         if (s.wifi_networks.empty()) note(body_, "No saved networks yet.");
-        w::button(w::buttonRow(body_), LV_SYMBOL_PLUS " Add network", [this] {
-            shell::backend().wifiScan();
-            push(kWifiScan);
-        }, true);
+        w::button(w::buttonRow(body_), LV_SYMBOL_PLUS " Add network", [this] { addNetwork(); }, true);
         note(body_,
              "Saved networks are tried in this order. Passwords are stored unencrypted on the device until storage "
              "encryption comes (after testing). Wi-Fi stays connected while it is on: a few mA, far below LTE data.");
+    }
+
+    void addNetwork() {
+        shell::backend().wifiScan();
+        push(kWifiScan);
     }
 
     void buildWifiScan(lv_obj_t* pg) {
@@ -509,12 +550,13 @@ private:
         w::header(pg, "Add network", "Scan", [] { shell::backend().wifiScan(); });
         body_ = w::scrollBody(pg);
         if (m.wifi_scanning) note(body_, "Scanning...");
+        else if (!m.wifi_scan_problem.empty()) note(body_, LV_SYMBOL_WARNING " " + m.wifi_scan_problem);
         for (size_t i = 0; i < m.wifi_scan.size(); ++i) {
             const auto& r = m.wifi_scan[i];
             w::row(body_, (r.secure ? LV_SYMBOL_EYE_CLOSE " " : "") + r.ssid, rssiText(r.rssi), LV_SYMBOL_RIGHT,
                    [this, i] { push(kWifiAdd, uint32_t(i)); });
         }
-        if (!m.wifi_scanning && m.wifi_scan.empty()) note(body_, "No networks found. Scan again, or type the name.");
+        if (!m.wifi_scanning && m.wifi_scan.empty() && m.wifi_scan_problem.empty()) note(body_, "No networks found. Scan again, or type the name.");
         link(body_, "Other network", "type the name (hidden networks)", kWifiAdd, kManual);
     }
 
@@ -523,7 +565,7 @@ private:
         const bool manual = idx == kManual || idx >= m.wifi_scan.size();
         const std::string ssid = manual ? std::string() : m.wifi_scan[idx].ssid;
         const bool secure = manual || m.wifi_scan[idx].secure;
-        w::header(pg, manual ? "Other network" : ssid, "Save", [this] { save_(); });
+        w::header(pg, manual ? "Other network" : ssid, "Save", [this] { ordered([this] { save_(); }); });
         body_ = w::scrollBody(pg);
         lv_obj_set_style_pad_all(body_, 4, 0);
         int f = 0;
@@ -549,18 +591,37 @@ private:
                 shell::toast("Not saved", "A WPA password has at least 8 characters");
                 return false;
             }
-            auto& list = cfg().wifi_networks;
-            for (auto it = list.begin(); it != list.end(); ++it)
-                if (it->ssid == n.ssid) {
-                    list.erase(it);
-                    break;
-                }
-            list.insert(list.begin(), n);  // the network just added is tried first
-            if (list.size() > 8) list.resize(8);
-            cfg().wifi_on = true;
+            const auto& list = cfg().wifi_networks;
+            const bool known = std::any_of(list.begin(), list.end(), [&](const WifiNetwork& x) { return x.ssid == n.ssid; });
+            if (!known && list.size() >= kMaxNetworks) {
+                const std::string last = list.back().ssid;
+                w::confirm("Replace " + last + "?",
+                           "Bothy keeps " + std::to_string(kMaxNetworks) + " networks. Saving this one forgets the last of the "
+                           "list and its password.",
+                           "Replace", [this, n] {
+                               storeNetwork(n);
+                               on_save_ = nullptr;
+                               fields_[0] = fields_[1] = nullptr;
+                               changed();
+                               onBack();
+                               onBack();
+                           });
+                return false;
+            }
+            storeNetwork(n);
             onBack();  // leave the scan page too: save_() pops this page
             return true;
         };
+    }
+
+    static constexpr size_t kMaxNetworks = 8;  // what the firmware stores (NVS "bothy_wifi")
+    static void storeNetwork(const WifiNetwork& n) {
+        auto& list = cfg().wifi_networks;
+        list.erase(std::remove_if(list.begin(), list.end(), [&](const WifiNetwork& x) { return x.ssid == n.ssid; }),
+                   list.end());
+        list.insert(list.begin(), n);  // the network just added is tried first
+        if (list.size() > kMaxNetworks) list.resize(kMaxNetworks);
+        cfg().wifi_on = true;
     }
 
     // ------------------------------------------------------------ reticulum
@@ -605,7 +666,7 @@ private:
     }
 
     void buildName(lv_obj_t* pg) {
-        w::header(pg, "Display name", "Save", [this] { save_(); });
+        w::header(pg, "Display name", "Save", [this] { ordered([this] { save_(); }); });
         body_ = w::scrollBody(pg);
         lv_obj_set_style_pad_all(body_, 4, 0);
         fields_[0] = field("Shown in your announces", cfg().display_name, 63);
@@ -626,8 +687,8 @@ private:
              "These must match your Reticulum network (D8). A wrong value silently cuts Bothy off from it: change them "
              "only with the network's settings at hand.");
         w::section(body_, "Access codes (IFAC)");
-        option(body_, "LoRa", s.lora_ifac.on() ? "On" : "Off", [this] { push(kIfac, 0); });
-        option(body_, "LTE hub", s.hub_ifac.on() ? "On" : "Off", [this] { push(kIfac, 1); });
+        option(body_, "LoRa", ifacText(s.lora_ifac, shell::model().lora_ifac), [this] { push(kIfac, 0); });
+        option(body_, "Hub", ifacText(s.hub_ifac, shell::model().hub_ifac), [this] { push(kIfac, 1); });
         w::section(body_, "Stamps and ratchets");
         option(body_, "Require stamps", onOff(s.stamps_enforced), [] {
             cfg().stamps_enforced = !cfg().stamps_enforced;
@@ -645,7 +706,7 @@ private:
 
     void buildIfac(lv_obj_t* pg, uint32_t which) {
         Ifac& ifac = which == 0 ? cfg().lora_ifac : cfg().hub_ifac;
-        w::header(pg, which == 0 ? "LoRa access code" : "Hub access code", "Save", [this] { save_(); });
+        w::header(pg, which == 0 ? "LoRa access code" : "Hub access code", "Save", [this] { ordered([this] { save_(); }); });
         body_ = w::scrollBody(pg);
         lv_obj_set_style_pad_all(body_, 4, 0);
         w::label(body_, "Network name", theme::kFontSmall);
@@ -723,9 +784,9 @@ private:
             cfg().mic = !cfg().mic;
             changed();
         });
-        note(body_, shell::model().features.phone()
-                        ? "Off means the power rail is off. The call microphone belongs to the modem."
-                        : "Off means the power rail is off.");
+        note(body_, std::string("Off: Bothy records nothing, and a voice note being recorded is stopped and discarded. It "
+                                "is a switch in the software: the microphone has no power switch of its own.") +
+                        (shell::model().features.phone() ? " Calls use another microphone, wired to the modem." : ""));
         w::section(body_, "Home screen");
         option(body_, "Messages", previewText(cfg().lock_preview), [] {
             w::choose("Home screen shows", {{"No message icons", [] {
@@ -807,6 +868,8 @@ private:
     }
 
     lv_obj_t* fields_[2] = {nullptr, nullptr};
+    int fields_built_ = 0;
+    std::string kept_[2];
     std::function<bool()> on_save_;
 };
 

@@ -21,6 +21,11 @@
 
 #include "config/BoardConfig.h"
 
+// Settings > Privacy > Microphone (FirmwareBackend). Off until the settings are read. Checked here because every capture
+// passes here, the console's included: with it off no capture starts, and one that is running gets no more samples.
+static std::atomic<bool> micAllowed{false};
+void bothyMicAllow(bool on) { micAllowed = on; }
+
 // Provided by the firmware (main.cpp): amplifier on/off through the XL9555 (P06), only while playing.
 void bothyAudioSpeaker(bool on);
 
@@ -157,6 +162,11 @@ bool AudioDevice::prepare(uint8_t value, bool record) {
 
 bool AudioDevice::capture(bool enabled) {
     if (!_ready) return false;
+    if (enabled && !micAllowed) {
+        _ready = false;
+        _error = Code::AudioUnavailable;
+        return false;
+    }
     if (enabled == _capture && (_rx || _tx)) return true;
     // Stop one clock owner before enabling the other.
     bothyAudioSpeaker(false);
@@ -196,7 +206,7 @@ bool AudioDevice::inputHealthy() {
 }
 
 size_t AudioDevice::read(int16_t* pcm, size_t samples) {
-    if (!_ready || !_capture || !chan || !chanRx || samples != 160) return 0;
+    if (!micAllowed || !_ready || !_capture || !chan || !chanRx || samples != 160) return 0;
     if (!inputHealthy()) return 0;
     // 20 ms at 16 kHz = 320 stereo frames = 1280 bytes, exactly _io. Keep slot kMicSlot, in place.
     size_t bytes = 0;
@@ -210,6 +220,10 @@ size_t AudioDevice::read(int16_t* pcm, size_t samples) {
     }
     _rate.down(_io, pcm, 160);
     std::memset(_io, 0, sizeof _io);
+    if (!micAllowed) {  // switched off while the DMA read was waiting: these samples do not count either
+        std::memset(pcm, 0, samples * sizeof *pcm);
+        return 0;
+    }
     return samples;
 }
 

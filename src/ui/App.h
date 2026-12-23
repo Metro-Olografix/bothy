@@ -6,6 +6,7 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
 #include <vector>
 
 #include "Backend.h"
@@ -36,6 +37,8 @@ public:
     virtual bool onKey(uint32_t) { return false; }  // keyboard key before LVGL sees it; true = consumed
     virtual bool onAction() { return false; }    // right touch key (primary action)
     virtual void tick(uint32_t /*now_ms*/) {}
+    // BOOT paged past the end of what is on screen (dir as in shell::scrollPage): load more if there is more.
+    virtual void onScrollEdge(int /*dir*/) {}
 
     // Intent from another app or a notification: show item `id` (a conversation, a contact, a note) next time the
     // app is shown. Called before onStart() if the app is closed.
@@ -67,6 +70,9 @@ protected:
     void invalidate() { dirty_ = true; }
     bool isOpen() const { return root_ != nullptr; }
     const Page& top() const { return stack_.back(); }
+    // For an on-screen button that uses typed text (Send, Save): runs `fn` after the keys typed before the tap have
+    // reached their field (InputQueue), and only if this page is still the one on screen.
+    void ordered(std::function<void()> fn);
 
     // Build page `p` into `root` (already cleaned, with a fresh focus group). Set body_ to the scrollable body so
     // its scroll position can be kept.
@@ -74,6 +80,7 @@ protected:
     virtual void leaving(const Page&) {}  // before the page is torn down: save drafts here
 
     lv_obj_t* body_ = nullptr;
+    bool rebuilding_ = false;  // during build(): the same page again (new data, back from the lock screen), not a visit
 
 private:
     void save();
@@ -84,6 +91,7 @@ private:
     std::vector<Page> stack_;
     bool dirty_ = false;
     bool navigated_ = false;  // the page on screen is no longer the top of the stack
+    uint32_t page_serial_ = 0;  // +1 on every navigation: which page a queued button belongs to
 };
 
 namespace apps {

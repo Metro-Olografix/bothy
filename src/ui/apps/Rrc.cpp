@@ -9,6 +9,7 @@
 #include <cstring>
 #include <map>
 
+#include "../ChatList.h"
 #include "../Shell.h"
 #include "../Text.h"
 #include "../Theme.h"
@@ -23,7 +24,6 @@ using namespace bothy::model;
 
 enum PageKind { kHome, kRoom, kDirectory, kJoin, kHub };
 
-constexpr lv_coord_t kBubbleTextW = 172;
 constexpr size_t kShownLines = 30;  // older lines stay in the store (RAM is for the radio stacks)
 
 const char* phaseText(RrcPhase p) {
@@ -56,8 +56,8 @@ const char* roomStateText(RrcRoomState s) {
 const char* lineStateText(Delivery d) {
     switch (d) {
         case Delivery::Sending: return "sending";
-        case Delivery::Sent: return LV_SYMBOL_OK;
-        case Delivery::Delivered: return LV_SYMBOL_OK LV_SYMBOL_OK;  // the hub confirmed it
+        case Delivery::Sent: return "sent " LV_SYMBOL_OK;
+        case Delivery::Delivered: return "in the room " LV_SYMBOL_OK LV_SYMBOL_OK;  // the hub confirmed it
         case Delivery::Failed: return LV_SYMBOL_WARNING " not sent";
         default: return "";
     }
@@ -80,7 +80,7 @@ public:
     const char* id() const override { return "rrc"; }
     const char* name() const override { return "Rooms"; }
     const char* icon() const override { return LV_SYMBOL_COPY; }  // LIST is Contacts
-    char shortcut() const override { return 'o'; }  // rOoms ('r' is Mesh)
+    char shortcut() const override { return 'r'; }
     uint32_t badge() const override { return shell::model().rrc.unreadTotal(); }
 
     void onStop() override {
@@ -92,11 +92,27 @@ public:
         if (!isOpen()) return;
         const int page = top().kind;
         if (page == kRoom) {
-            if (c.what == Change::RrcLines) fillLines();
-            if (c.what == Change::Rrc) updateRoomStatus();
+            if (c.what == Change::RrcLines) lines_dirty_ = true;
+            if (c.what == Change::Rrc) {
+                takeBackRefused();
+                updateRoomStatus();
+            }
             return;
         }
         if (c.what == Change::Rrc) invalidate();
+    }
+
+    void tick(uint32_t now_ms) override {
+        PagedApp::tick(now_ms);
+        if (!isOpen() || top().kind != kRoom || !chat_.attached()) return;
+        if (lines_dirty_ && !w::pointerDown()) fillLines();
+        if (chat_.follows() != followed_) {
+            followed_ = chat_.follows();
+            shell::backend().historyAtNewest(followed_);
+        }
+    }
+    void onScrollEdge(int dir) override {
+        if (top().kind == kRoom && shell::backend().historyPage(dir)) chat_.paging(dir);
     }
 
     bool onKey(uint32_t k) override {
@@ -139,7 +155,6 @@ public:
 protected:
     void build(lv_obj_t* root, const Page& p) override {
         compose_ = nullptr;
-        lines_ = nullptr;
         status_ = nullptr;
         join_name_ = nullptr;
         nick_ = nullptr;
@@ -148,6 +163,7 @@ protected:
         // A field's draft lives while its page is on top; another page starts the next edit afresh.
         if (p.kind != kHub) nick_editing_ = false;
         if (p.kind != kJoin) join_draft_.clear();
+        takeBackRefused();
         lv_obj_t* pg = w::page(root);
         switch (p.kind) {
             case kHome: buildHome(pg); break;
@@ -160,15 +176,24 @@ protected:
 
     // Text being typed survives a page rebuild (the page is rebuilt whenever model.rrc changes).
     void leaving(const Page& p) override {
-        if (p.kind == kRoom && compose_) drafts_[room_] = lv_textarea_get_text(compose_);
+        if (p.kind == kRoom) {
+            if (compose_) drafts_[room_key_] = lv_textarea_get_text(compose_);
+            chat_.detach();
+        }
         if (p.kind == kHub && nick_) nick_draft_ = lv_textarea_get_text(nick_);
         if (p.kind == kJoin && join_name_) join_draft_ = lv_textarea_get_text(join_name_);
     }
 
 private:
     void openRoom(const std::string& name) {
-        room_ = name;
+        enterRoom(name);
         push(kRoom);
+    }
+    // The same name on another hub is another room: drafts and the reading position belong to hub + room.
+    void enterRoom(const std::string& name) {
+        room_ = name;
+        room_key_ = shell::model().rrc.hub + "/" + name;
+        chat_.forget();
     }
 
     // ------------------------------------------------------------ home
@@ -260,9 +285,7 @@ private:
         lv_obj_set_style_border_side(status_, LV_BORDER_SIDE_BOTTOM, 0);
         lv_obj_set_style_border_color(status_, theme::ink(), 0);
 
-        lines_ = w::scrollBody(pg);
-        lv_obj_set_style_pad_all(lines_, 4, 0);
-        lv_obj_set_style_pad_row(lines_, 6, 0);
+        chat_.attach(w::scrollBody(pg), room_key_);
         fillLines();
 
         lv_obj_t* bar = lv_obj_create(pg);
@@ -281,9 +304,9 @@ private:
         lv_obj_set_width(compose_, 10);
         lv_obj_set_height(compose_, LV_SIZE_CONTENT);
         lv_obj_set_style_max_height(compose_, 52, 0);
-        lv_textarea_set_text(compose_, drafts_[room_].c_str());
+        lv_textarea_set_text(compose_, drafts_[room_key_].c_str());
         w::on(compose_, LV_EVENT_VALUE_CHANGED, [this] { updateRoomStatus(); });
-        w::button(bar, LV_SYMBOL_RIGHT, [this] { send(); }, true);
+        w::button(bar, LV_SYMBOL_RIGHT, [this] { ordered([this] { send(); }); }, true);
         updateRoomStatus();
         lv_group_focus_obj(compose_);
     }
@@ -295,7 +318,7 @@ private:
         const RrcRoom* rm = r.room(room_);
         const size_t used = compose_ ? std::strlen(lv_textarea_get_text(compose_)) : 0;
         std::string s;
-        if (!r.online()) s = std::string("Hub ") + phaseText(r.phase) + ": sending waits";
+        if (!r.online()) s = std::string("Hub ") + phaseText(r.phase) + ": cannot send now";
         else if (!rm || rm->state != RrcRoomState::Joined)
             s = rm && !rm->problem.empty() ? rm->problem
                 : rm ? std::string("Room ") + roomStateText(rm->state) : std::string("Not joined");
@@ -307,77 +330,49 @@ private:
     }
 
     void fillLines() {
-        if (!lines_) return;
-        lv_obj_clean(lines_);
+        lines_dirty_ = false;
         const Rrc& r = shell::model().rrc;
         const int64_t now = shell::now();
-        lv_obj_t* last = nullptr;
+        std::vector<ChatItem> items;
+        ChatList::State st;
+        st.empty = "No messages here yet.";
+        st.loading = true;
         if (r.open_room == room_) {
-            const size_t first = r.lines.size() > kShownLines ? r.lines.size() - kShownLines : 0;
-            for (size_t i = first; i < r.lines.size(); ++i) last = bubble(lines_, r.lines[i], now);
+            st.loading = r.lines_loading;
+            st.older = r.older;
+            st.newer = r.newer;
+            for (size_t i = r.lines.size() > kShownLines ? r.lines.size() - kShownLines : 0; i < r.lines.size(); ++i) {
+                const RrcLine& l = r.lines[i];
+                ChatItem it;
+                it.id = l.id;
+                it.outgoing = l.outgoing;
+                if (!l.outgoing) it.nick = text::foldForFont(shortNick(l.nick));  // outgoing ones are yours
+                it.body = text::foldForFont(l.text);
+                it.meta = text::shortTime(l.time, now);
+                if (l.outgoing) it.meta += std::string(" - ") + lineStateText(l.state);
+                items.push_back(std::move(it));
+            }
         }
-        if (!last) w::label(lines_, "No messages here yet.", theme::kFontSmall);
-        if (last) {
-            lv_obj_update_layout(lines_);
-            lv_obj_scroll_to_view(last, LV_ANIM_OFF);
-        }
+        chat_.show(std::move(items), st);
         updateRoomStatus();
     }
 
-    lv_obj_t* bubble(lv_obj_t* parent, const RrcLine& l, int64_t now) {
-        lv_obj_t* line = lv_obj_create(parent);
-        lv_obj_remove_style_all(line);
-        lv_obj_set_size(line, LV_PCT(100), LV_SIZE_CONTENT);
-        lv_obj_set_flex_flow(line, LV_FLEX_FLOW_ROW);
-        lv_obj_set_flex_align(line, l.outgoing ? LV_FLEX_ALIGN_END : LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START,
-                              LV_FLEX_ALIGN_START);
-        lv_obj_clear_flag(line, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
-
-        lv_obj_t* b = lv_obj_create(line);
-        lv_obj_remove_style_all(b);
-        lv_obj_set_style_border_color(b, theme::ink(), 0);
-        lv_obj_set_style_border_width(b, l.outgoing ? 2 : 1, 0);
-        lv_obj_set_style_radius(b, 6, 0);
-        lv_obj_set_style_pad_all(b, 4, 0);
-        lv_obj_set_style_pad_row(b, 1, 0);
-        lv_obj_set_flex_flow(b, LV_FLEX_FLOW_COLUMN);
-        lv_obj_set_size(b, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
-        lv_obj_clear_flag(b, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
-
-        // Incoming lines say who wrote them; outgoing ones are yours.
-        const std::string nick = l.outgoing ? std::string() : text::foldForFont(shortNick(l.nick));
-        const std::string body = text::foldForFont(l.text);
-        std::string meta = text::shortTime(l.time, now);
-        if (l.outgoing) meta += std::string(" ") + lineStateText(l.state);
-
-        lv_point_t sz, nsz{0, 0}, msz;
-        lv_txt_get_size(&sz, body.c_str(), theme::kFontBody, 0, 0, kBubbleTextW, LV_TEXT_FLAG_NONE);
-        if (!nick.empty()) lv_txt_get_size(&nsz, nick.c_str(), theme::kFontSmall, 0, 0, kBubbleTextW, LV_TEXT_FLAG_NONE);
-        lv_txt_get_size(&msz, meta.c_str(), theme::kFontSmall, 0, 0, kBubbleTextW, LV_TEXT_FLAG_NONE);
-        const lv_coord_t width = std::max({sz.x, nsz.x, msz.x}) + 2;
-
-        if (!nick.empty()) {
-            lv_obj_t* n = lv_label_create(b);
-            lv_obj_remove_style_all(n);
-            lv_obj_set_style_text_font(n, theme::kFontSmall, 0);
-            lv_obj_set_style_text_decor(n, LV_TEXT_DECOR_UNDERLINE, 0);
-            lv_obj_set_width(n, width);
-            lv_label_set_long_mode(n, LV_LABEL_LONG_DOT);
-            lv_label_set_text(n, nick.c_str());
+    // The bridge took a message and could not send it after all: the text goes back where it was typed.
+    void takeBackRefused() {
+        const Rrc& r = shell::model().rrc;
+        if (r.send_refused == refused_seen_) {
+            if (!r.sending) sent_text_.clear();
+            return;
         }
-        lv_obj_t* t = lv_label_create(b);
-        lv_obj_remove_style_all(t);
-        lv_label_set_long_mode(t, LV_LABEL_LONG_WRAP);
-        lv_obj_set_width(t, width);
-        lv_label_set_text(t, body.c_str());
-
-        lv_obj_t* mt = lv_label_create(b);
-        lv_obj_remove_style_all(mt);
-        lv_obj_set_style_text_font(mt, theme::kFontSmall, 0);
-        lv_obj_set_width(mt, width);
-        lv_obj_set_style_text_align(mt, l.outgoing ? LV_TEXT_ALIGN_RIGHT : LV_TEXT_ALIGN_LEFT, 0);
-        lv_label_set_text(mt, meta.c_str());
-        return line;
+        refused_seen_ = r.send_refused;
+        if (sent_text_.empty()) return;
+        const bool here = compose_ && isOpen() && top().kind == kRoom && room_key_ == sent_key_;
+        std::string typed = here ? lv_textarea_get_text(compose_) : drafts_[sent_key_];
+        const std::string all = typed.empty() ? sent_text_ : sent_text_ + "\n" + typed;
+        drafts_[sent_key_] = all;
+        if (here) lv_textarea_set_text(compose_, all.c_str());
+        sent_text_.clear();
+        shell::toast(LV_SYMBOL_WARNING " Not sent, text kept", r.send_error);
     }
 
     void send() {
@@ -409,9 +404,17 @@ private:
             shell::toast("Not sent", "Hub commands (/...) are not supported here");
             return;
         }
-        shell::backend().rrcSend(txt);
-        drafts_.erase(room_);
+        std::string why;
+        if (!shell::backend().rrcSend(txt, why)) {
+            shell::toast(LV_SYMBOL_WARNING " Not sent, text kept", why);
+            return;
+        }
+        sent_text_ = txt;  // until it settles (takeBackRefused)
+        sent_key_ = room_key_;
+        drafts_.erase(room_key_);
         lv_textarea_set_text(compose_, "");
+        chat_.toNewest();
+        lines_dirty_ = true;
         updateRoomStatus();
     }
 
@@ -425,6 +428,8 @@ private:
             return;
         }
         if (r.directory_pending) w::label(body_, "Asking the hub...", theme::kFontSmall);
+        else if (!r.directory_problem.empty())
+            w::label(body_, LV_SYMBOL_WARNING " " + r.directory_problem, theme::kFontSmall);
         for (const auto& t : r.directory) {
             const std::string name = t.name;
             const RrcRoom* mine = r.room(name);
@@ -434,13 +439,13 @@ private:
                 openRoom(name);
             });
         }
-        if (r.directory.empty() && !r.directory_pending)
+        if (r.directory.empty() && !r.directory_pending && r.directory_problem.empty())
             w::label(body_, "The hub has not listed its rooms. Tap Refresh, or join one by name.", theme::kFontSmall);
     }
 
     // ------------------------------------------------------------ join by name
     void buildJoin(lv_obj_t* pg) {
-        w::header(pg, "Join a room", "Join", [this] { joinTyped(); });
+        w::header(pg, "Join a room", "Join", [this] { ordered([this] { joinTyped(); }); });
         body_ = w::scrollBody(pg);
         lv_obj_set_style_pad_hor(body_, 4, 0);
         w::section(body_, "Room name");
@@ -454,14 +459,14 @@ private:
 
     void joinTyped() {
         if (top().kind != kJoin || !join_name_) return;
-        std::string name = lv_textarea_get_text(join_name_);
-        while (!name.empty() && name.back() == ' ') name.pop_back();
-        size_t start = 0;
-        while (start < name.size() && (name[start] == ' ' || name[start] == '#')) ++start;
-        name = name.substr(start);
-        if (name.empty()) return;
+        // The core trims and lowercases room names ("HUT" is "hut"): the page must open under the same name.
+        const std::string name = text::roomName(lv_textarea_get_text(join_name_));
+        if (name.empty()) {
+            shell::toast("Join a room", "Type its name first (at most 64 bytes)");
+            return;
+        }
         shell::backend().rrcJoin(name, true);
-        room_ = name;
+        enterRoom(name);
         replace(kRoom);
     }
 
@@ -495,7 +500,7 @@ private:
         lv_textarea_set_text(nick_, nick_draft_.c_str());
         lv_obj_set_flex_grow(nick_, 1);
         lv_obj_set_width(nick_, 10);
-        w::button(row, "Set", [this] { saveNick(); });
+        w::button(row, "Set", [this] { ordered([this] { saveNick(); }); });
         buildHubRows(false);
         lv_group_focus_obj(nick_);
     }
@@ -511,12 +516,16 @@ private:
         shell::toast("Nickname", n);
     }
 
-    std::string room_;
-    std::map<std::string, std::string> drafts_;
+    std::string room_, room_key_;  // name, and hub + name
+    std::string sent_text_, sent_key_;  // the message in flight and its room
+    uint32_t refused_seen_ = 0;
+    ChatList chat_;
+    bool lines_dirty_ = false;
+    bool followed_ = true;
+    std::map<std::string, std::string> drafts_;  // by room_key_
     std::string nick_draft_, join_draft_;
     bool nick_editing_ = false;  // the Hub page's field holds the user's text, not model.rrc.nickname
     lv_obj_t* compose_ = nullptr;
-    lv_obj_t* lines_ = nullptr;
     lv_obj_t* status_ = nullptr;
     lv_obj_t* join_name_ = nullptr;
     lv_obj_t* nick_ = nullptr;

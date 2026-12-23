@@ -7,7 +7,11 @@
 // Behaviour is scripted and deterministic (no randomness), with timings that only aim to feel plausible. Nothing
 // here is a measurement; see docs/09 for what still has to be verified on hardware.
 //  - "Base camp" is an echo bot: every LXMF message sent to it is answered after a few seconds.
-//  - A message whose text contains "fail" fails.
+//  - A message whose text contains "fail" fails; "refuse" is refused by the service after it was accepted; more than
+//    4096 bytes, or --event service_busy, is refused at once.
+//  - An access code whose passphrase contains "refuse" is refused by the core.
+//  - --event flush_fail: the next restart / power off cannot finish its writes; flush_stall: it takes 30 s.
+//  - Base camp has two older pages of history (BOOT held).
 #pragma once
 
 #include <cstdint>
@@ -46,7 +50,10 @@ public:
     bool unlock(const std::string& pin) override;
     void locked() override;
     uint32_t openConversation(bothy::model::Kind kind, const std::string& address, const std::string& title) override;
-    void sendMessage(uint32_t conv, const std::string& text) override;
+    bool sendMessage(uint32_t conv, const std::string& text, std::string& why) override;
+    void dropMessage(uint32_t conv, uint32_t msg) override;
+    bool historyPage(int dir) override;
+    void historyAtNewest(bool at_bottom) override;
     void markRead(uint32_t conv) override;
     void dial(const std::string& number) override;
     void answer() override;
@@ -70,16 +77,17 @@ public:
     void rrcJoin(const std::string& room, bool join) override;
     void rrcOpenRoom(const std::string& room) override;
     void rrcClearHistory(const std::string& room) override;
-    void rrcSend(const std::string& text) override;
+    bool rrcSend(const std::string& text, std::string& why) override;
     void wifiScan() override;
-    void restart() override;
-    void powerOff() override;
+    void restart(bool force) override;
+    void powerOff(bool force) override;
     bool takeRestart() {  // sim/main: reboot like F5
         const bool r = restart_;
         restart_ = false;
         return r;
     }
     void alert(bothy::ui::Alert a) override;
+    uint32_t alerts() const { return alerts_; }  // tests: how many times it buzzed
     void setFrontlight(uint8_t level) override;
 
 private:
@@ -111,6 +119,8 @@ private:
     void rrcShowRoom();
     bothy::model::RrcRoom* rrcRoom(const std::string& name);
     void flushQueued();
+    void shutdown(bool off, bool force);
+    void shutdownDone(bool off);
 
     Config cfg_;
     Boot boot_;
@@ -146,5 +156,15 @@ private:
     std::vector<RrcRoomLines> rrc_lines_;
     uint32_t rrc_gen_ = 0;  // invalidates session timers after a disconnect
     uint32_t rrc_next_line_ = 1;
+    bool locked_ = false;        // the open thread or room is not being read
+    bool at_newest_ = true;      // the reader of the open room is at its newest line
+    uint32_t alerts_ = 0;
+    bool service_busy_ = false;  // --event service_busy: refuse everything at once
+    bool dir_fails_ = false;     // --event rrc_dir_fail: the next room list does not come
+    bool flush_fails_ = false, flush_stalls_ = false;
+    int history_pages_ = 2;      // older pages of Base camp not loaded yet
+    bool history_busy_ = false;
+    uint32_t scan_gen_ = 0, shutdown_gen_ = 0;
+    bool saving_ = false, shutdown_off_ = false;
     int rrc_rot_ = 0;
 };

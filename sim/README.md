@@ -25,7 +25,7 @@ The UI aims for as little friction and distraction as possible:
   PIN digit) and goes away again after 20 s.
 - **Circle** goes from the face to the app list (Messages, Phone, Contacts, Mesh, Settings, Lock), and back. From
   inside an app it goes to the app list, so switching apps takes two presses. Unlocking lands on the app list too.
-  On the face, a letter opens its app directly (M, P, C, R, S; L locks).
+  On the face, a letter opens its app directly; the app list shows the letter of each (M, R, C, E, S; L locks).
 - **New messages only buzz.** Their counts show on the face and in the app list. Banners over the open app are
   opt-in (Settings > Display). Settings > Privacy > Home screen chooses between no message icons, counts
   (default) and counts plus the newest message's text. Calls, public warnings and a low battery are the only
@@ -82,7 +82,7 @@ the battery is charging (the `charge` event), as on USB on the device.
 | typed text, Enter, Backspace | the shell first (PIN, app letters, send in a thread, call on the keypad), then the focused field |
 | Esc | back (from the app list: the face) |
 | Tab / Shift+Tab, Up / Down | move the keyboard focus (the device has no arrows or trackball; this stands in for its key combos) |
-| letters on the face or app list | **M**essages, **P**hone, **C**ontacts, **R** Mesh, **S**ettings, **L**ock; s**Y**nc (propagation node) on the app list |
+| letters on the face or app list | **M**essages, **R**ooms, **C**ontacts, M**e**sh, **S**ettings, **L**ock (**P**hone with `--cellular`); s**Y**nc (propagation node) on the app list |
 | Ctrl+1 … Ctrl+9 | incoming SMS, incoming call, incoming LXMF, incoming voice note, remote hang-up, announce heard, battery 8 %, pull/insert the SIM+SD tray, public warning |
 | F4 | keyboard mic key: start / send a voice note in an LXMF conversation (D21) |
 | F5 / F6 / F7 / F8 / F9 | reboot / outline the last refreshed area (red partial, blue full) / full refresh / screenshot / lock |
@@ -93,9 +93,12 @@ the battery is charging (the `charge` event), as on USB on the device.
 
 Times count from the moment the shell starts (after the boot screen). Names: `sms`, `call`, `lxmf`, `alert` (public warning, D19),
 `memo` (incoming voice note), `rrc` (a line in a joined RRC room, D31; scripted hub in `FakeRrc.cpp`), `rrc_connect`
-(connect to the scripted hub; never at boot, D32), `rrc_drop` (RRC connection lost, back after 3 s), `hangup`, `announce`, `battery=N`, `charge`, `tray`, plus input: `tap=X,Y`, `type=TEXT`,
+(connect to the scripted hub; never at boot, D32), `rrc_drop` (RRC connection lost, back after 3 s), `rrc_dir_fail` (the next
+room list does not come), `service_busy` (toggle: every send is refused at once), `flush_fail` / `flush_stall` (the
+next restart or power off cannot finish its writes / needs 30 s), `hangup`, `announce`, `battery=N`, `charge`, `tray`, plus input: `tap=X,Y`, `type=TEXT`,
 `key=enter|esc|tab|up|down|left|right|bksp`, `touch=left|center|right`, `scroll=down|up`, `lock`, `open=APP`
-(`messages`, `phone`, `contacts`, `mesh`, `settings`). Example: a headless tour that unlocks,
+(`messages`, `rrc`, `phone`, `contacts`, `mesh`, `settings`). A tap before the panel shows the page is ignored, as on
+the device: leave about 2 s after a change of page. Example: a headless tour that unlocks,
 opens Messages and receives a call, with one BMP per panel refresh:
 
 ```bash
@@ -108,7 +111,9 @@ opens Messages and receives a call, with one BMP per panel refresh:
 Deterministic and scripted; timings only aim to feel plausible and are **not** measurements.
 
 - The modem registers 5 s after start. SMS fail if the modem is not registered; any message whose text contains
-  "fail" fails.
+  "fail" fails; "refuse" is refused by the service after it was accepted (the bubble offers to send it again).
+- An access code whose passphrase contains "refuse" is refused, and Settings goes back to the previous one.
+- "Base camp" has two older pages of history (hold BOOT / `scroll=up` at the top).
 - "Base camp" is an echo bot: every LXMF message you send it comes back a few seconds later. LXMF messages go
   sending → sent → delivered (delivery proof).
 - LoRa TX off ("RX only", radio silence) or LoRa down queues LXMF messages. With a hub set (the seed sets

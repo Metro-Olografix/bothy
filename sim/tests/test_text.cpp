@@ -89,6 +89,18 @@ static void formatting() {
     CHECK(shortHash("abcd") == "abcd");
 }
 
+static void roomNames() {
+    CHECK(roomName("HUT") == "hut");
+    CHECK(roomName("  #Hut Talk \n") == "hut talk");
+    CHECK(roomName("CITT\xC3\x80") == "citt\xC3\xA0");              // À
+    CHECK(roomName("\xD0\x9C\xD0\x98\xD0\xA0") == "\xD0\xBC\xD0\xB8\xD1\x80");  // МИР
+    CHECK(roomName("\xC5\xBD\xC5\x81") == "\xC5\xBE\xC5\x82");  // ŽŁ
+    CHECK(roomName(" # ").empty());
+    CHECK(roomName(std::string(64, 'A')) == std::string(64, 'a'));
+    CHECK(roomName(std::string(65, 'A')).empty());
+    CHECK(roomName("a\xC3").size() <= 2);  // cut sequence: no read past the end
+}
+
 int main() {
     sanitizeStripsControls();
     sanitizeStripsBidiAndInvisible();
@@ -98,6 +110,7 @@ int main() {
     smsLengthGsm7();
     smsLengthUcs2();
     formatting();
+    roomNames();
     std::printf("text: all tests passed\n");
     return 0;
 }

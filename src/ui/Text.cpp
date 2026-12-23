@@ -238,4 +238,35 @@ std::string shortHash(const std::string& hex, size_t n) {
     return hex.substr(0, n) + ".." + hex.substr(hex.size() - n);
 }
 
+std::string roomName(const std::string& typed) {
+    auto space = [](char c) { return c == ' ' || (c >= '\t' && c <= '\r'); };
+    size_t a = 0, b = typed.size();
+    while (a < b && (space(typed[a]) || typed[a] == '#')) ++a;
+    while (b > a && space(typed[b - 1])) --b;
+    std::string out;
+    for (size_t i = a; i < b; ++i) {
+        const uint8_t c = uint8_t(typed[i]);
+        if (c < 0x80) {
+            out += (c >= 'A' && c <= 'Z') ? char(c + 32) : char(c);
+            continue;
+        }
+        if ((c & 0xE0) != 0xC0 || i + 1 >= b) {  // three and four byte sequences: no case handled
+            out += char(c);
+            continue;
+        }
+        uint32_t u = uint32_t(c & 0x1F) << 6 | (uint8_t(typed[++i]) & 0x3F);
+        if (u >= 0xC0 && u <= 0xDE && u != 0xD7) u += 32;                                       // Latin-1
+        else if (u >= 0x100 && u <= 0x137 && u != 0x130) u |= 1;                                // Latin Extended-A
+        else if ((u >= 0x139 && u <= 0x148) || (u >= 0x179 && u <= 0x17E)) u += u & 1;
+        else if (u >= 0x14A && u <= 0x177) u |= 1;
+        else if (u == 0x178) u = 0xFF;
+        else if (u >= 0x391 && u <= 0x3A9 && u != 0x3A2) u += 32;                               // Greek
+        else if (u >= 0x410 && u <= 0x42F) u += 32;                                             // Cyrillic
+        else if (u >= 0x400 && u <= 0x40F) u += 80;
+        out += char(0xC0 | (u >> 6));
+        out += char(0x80 | (u & 0x3F));
+    }
+    return out.size() <= 64 ? out : std::string();
+}
+
 }  // namespace bothy::text

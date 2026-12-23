@@ -24,7 +24,8 @@ enum class Kind : uint8_t {
 };
 
 // Link that carried (or will carry) a message.
-enum class Via : uint8_t { LoRa, Cellular, Propagation, Lte };  // Lte: the Reticulum hub over LTE (D24)
+// Unknown: the backend does not know, and the UI then says nothing (the core's history has no route per message).
+enum class Via : uint8_t { Unknown, LoRa, Cellular, Propagation, Lte };  // Lte: the Reticulum hub over LTE (D24)
 
 enum class Delivery : uint8_t {
     Received,
@@ -41,9 +42,11 @@ struct Message {
     std::string text;  // sanitised for display when it entered the Model (ui/Text.h)
     int64_t time = 0;  // unix seconds
     Delivery state = Delivery::Received;
-    Via via = Via::LoRa;
+    Via via = Via::Unknown;
     uint16_t audio_ms = 0;      // voice note length (D21), 0 = text only
     bool audio_played = false;  // incoming voice note listened to
+    bool retryable = false;     // Failed, and `text` is the whole message: the UI offers to send it again
+    bool unsent = false;        // only in RAM: the service refused it, no stored record (Backend::dropMessage)
 };
 
 struct Conversation {
@@ -53,6 +56,8 @@ struct Conversation {
     std::string address;  // LXMF destination hash (hex) or phone number
     uint16_t unread = 0;
     std::vector<Message> messages;
+    bool loading = false;             // the thread's history is being read
+    bool older = false, newer = false;  // more stored messages before / after `messages` (Backend::historyPage)
 };
 
 // ---------------------------------------------------------------- contacts and calls
@@ -143,6 +148,8 @@ struct Announce {
     bool propagation_node = false;
 };
 
+enum class AnnounceState : uint8_t { None, Asked, Queued, Sent, Failed };
+
 struct Mesh {
     std::string identity_hash;  // own LXMF delivery destination, hex
     std::string lora_summary;   // "EU868 · network profile": the real parameters come from the owner's network (docs/05)
@@ -150,6 +157,7 @@ struct Mesh {
     std::string sync_state;        // last propagation sync result in words, empty = never synced this boot
     int64_t last_sync = 0;         // propagation node, unix seconds; 0 = never
     int64_t last_announce = 0;
+    AnnounceState announce_state = AnnounceState::None;  // the last announce asked for from the UI
     uint32_t paths = 0;
     std::vector<Announce> announces;
 };
@@ -205,9 +213,14 @@ struct Rrc {
     std::vector<RrcRoom> rooms;           // joined and saved rooms of the session's hub
     std::vector<RrcTopic> directory;      // the hub's room list (/list)
     bool directory_pending = false;
+    std::string directory_problem;        // the list is old, partial or did not come; empty = fine
     std::string open_room;                // room whose lines are loaded, empty = none
     std::vector<RrcLine> lines;           // newest last
+    bool lines_loading = false;           // the room's history is being read
+    bool older = false, newer = false;    // more stored lines (Backend::historyPage)
     bool sending = false;                 // a message to open_room is on its way (one at a time)
+    uint32_t send_refused = 0;            // +1 each time an accepted message was not sent after all
+    std::string send_error;               // why, for the last one
 
     bool online() const { return phase == RrcPhase::Online; }
     const RrcRoom* room(const std::string& name) const {
@@ -342,6 +355,10 @@ struct Settings {
 
 // ---------------------------------------------------------------- the whole thing
 
+// An access code (IFAC) the user saved is applied by another task, and the core can refuse it. Refused: the previous
+// one stays in use, and Settings carries that one again.
+enum class IfacState : uint8_t { InForce, Pending, Refused };
+
 // What the device offers (set by the backend at load). D24: the modem is a data link; cellular calls and SMS are
 // frozen behind a flag that is off. D39: the 112 call is off too for now, behind its own flag.
 struct Features {
@@ -365,6 +382,8 @@ struct Model {
     Rrc rrc;  // D31
     std::vector<WifiScanResult> wifi_scan;  // last scan, strongest first
     bool wifi_scanning = false;
+    std::string wifi_scan_problem;  // why there is no scan (radio silence...), empty = fine
+    IfacState lora_ifac = IfacState::InForce, hub_ifac = IfacState::InForce;
 
     Conversation* conversation(uint32_t id) {
         for (auto& c : conversations)

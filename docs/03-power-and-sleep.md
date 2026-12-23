@@ -497,7 +497,10 @@ LTE data stays off while Wi-Fi is connected, so at home the expensive link is no
 ## Power off and restart (2026-12-08)
 
 App list > Power: **Restart** or **Power off**. Both first run the core's maintenance barrier (`Operation::Restart` /
-`PowerOff`: radio quiesced, storage writes finished; 8 s fallback). Power off draws an "off" picture (e-paper keeps it),
+`PowerOff`: radio quiesced, storage writes finished). If the writes fail, or are not done after 20 s, nothing is cut: a dialog says so and only
+its **Force** button goes ahead without them (2026-12-24; before, a failure or 8 s without an answer counted as
+success). While the writes run the latest choice wins, and a forced one is final (`app/ShutdownRequest.h`). Power
+off draws an "off" picture (e-paper keeps it),
 turns the modem off (`AT+CPOF`), holds the touch controller in reset (as LilyGO's `ui_shutdown_on()`), then sets
 BATFET_DIS (charger REG09 bit 5, SY6970 and BQ25896, XPowersLib) to cut the battery path. With USB connected (REG0B
 VBUS status not 0) that cannot switch the device off, so Bothy refuses before stopping anything. Turning it back on:

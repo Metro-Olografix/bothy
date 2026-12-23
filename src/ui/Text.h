@@ -40,4 +40,9 @@ std::string duration(uint32_t seconds);
 // First `n` and last `n` hex digits: "a3f1…9c02" written as "a3f1..9c02" (font has no ellipsis).
 std::string shortHash(const std::string& hex, size_t n = 4);
 
+// A typed RRC room name as the core keeps it (protocol/src/rrc.rs rs_handheld_rrc_normalize: trimmed, lowercase, at most
+// 64 bytes), without the leading '#' people write. "" if nothing is left or it is too long. Lowercases Latin, Greek and
+// Cyrillic letters; other scripts with case (Armenian, Georgian...) are left as typed.
+std::string roomName(const std::string& typed);
+
 }  // namespace bothy::text

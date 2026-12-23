@@ -80,7 +80,15 @@ struct State {
 
     int64_t last_missed_seen = 0;
     bool low_batt_warned = false;
+
+    // A restart or power off that did not finish, waiting to be shown (not over the lock screen).
+    struct {
+        bool pending = false, off = false, trying = false;
+        std::string why;
+    } shutdown;
 } s;
+
+uint32_t epoch = 0;  // +1 on every start, stop and lock: a button queued before must not run after
 
 constexpr uint32_t kToastMs = 5000;
 constexpr uint32_t kPinIdleMs = 20000;  // PIN pad left alone this long → back to the face
@@ -168,11 +176,11 @@ void buildBar() {
     s.bar_batt = lbl(s.bar);
 }
 
-// GNSS: satellites in use, with a check mark once there is a fix ("GPS 0" indoors, "GPS 7 ✓" outdoors).
-// Empty while the receiver is off or silent.
+// GNSS in words: "GPS 4 sat" while searching (satellites in use), "GPS 7 fix" with a position. Empty while the
+// receiver is off or silent.
 std::string gnssText(const Status& st) {
     if (st.gnss_sats < 0) return "";
-    return std::string(LV_SYMBOL_GPS) + std::to_string(st.gnss_sats) + (st.gnss_fix ? LV_SYMBOL_OK : "");
+    return "GPS " + std::to_string(st.gnss_sats) + (st.gnss_fix ? " fix" : " sat");
 }
 
 // Calm bar: time, battery and signal always; everything else only when it is unusual or costs battery
@@ -190,20 +198,20 @@ void updateBar() {
 
     std::string r;
     if (st.wifi == WifiState::Connected) r += LV_SYMBOL_WIFI " ";  // D29
-    if (st.gnss_sats >= 0) r += gnssText(st) + " ";
-    if (!st.lora_ok) r += "no LoRa ";
-    else if (!s.m.loraTransmits()) r += "LoRa RX ";
+    if (st.gnss_sats >= 0) r += gnssText(st) + "  ";
+    if (!st.lora_ok) r += "no LoRa  ";
+    else if (!s.m.loraTransmits()) r += "LoRa RX  ";
     bool show_sig = false;
     switch (st.modem) {
         case ModemState::Off: r += "LTE off"; break;
-        case ModemState::Booting:
-        case ModemState::Registering: r += "LTE.."; break;
+        case ModemState::Booting: r += "LTE start"; break;
+        case ModemState::Registering: r += "LTE search"; break;
         case ModemState::NoSim: r += "no SIM"; break;
-        case ModemState::Error: r += "LTE!"; break;
+        case ModemState::Error: r += "LTE error"; break;
         case ModemState::Idle:
             r += st.rat;
             // D24/D25: the data link costs battery, so it shows while it is up (docs/13 §14).
-            if (st.data == DataLink::Up) r += st.hub_up ? " " LV_SYMBOL_SHUFFLE : " IP";
+            if (st.data == DataLink::Up) r += st.hub_up ? " hub" : " data";
             show_sig = st.signal_bars >= 0;
             break;
     }
@@ -369,8 +377,9 @@ void buildStatusRow(lv_obj_t* parent) {
         }
         case ModemState::Off: indicator(left, "LTE off"); break;
         case ModemState::NoSim: indicator(left, "no SIM"); break;
-        case ModemState::Error: indicator(left, "LTE !"); break;
-        default: indicator(left, "LTE.."); break;
+        case ModemState::Error: indicator(left, "LTE error"); break;
+        case ModemState::Booting: indicator(left, "LTE start"); break;
+        case ModemState::Registering: indicator(left, "LTE search"); break;
     }
     if (!st.lora_ok) indicator(left, LV_SYMBOL_SHUFFLE " off");
     else indicator(left, m.loraTransmits() ? LV_SYMBOL_SHUFFLE : LV_SYMBOL_SHUFFLE " RX");
@@ -540,6 +549,20 @@ void buildPin() {
 
 // ---------------------------------------------------------------- menu
 
+// A row of the app list with the key that does the same (here and on the face).
+void shortcutRow(lv_obj_t* body, const std::string& title, const std::string& right, char key, w::Fn fn) {
+    lv_obj_t* r = w::row(body, title, "", right, std::move(fn));
+    lv_obj_t* k = lv_label_create(lv_obj_get_child(r, 0));
+    lv_obj_remove_style_all(k);
+    lv_obj_set_style_text_font(k, theme::kFontSmall, 0);
+    lv_obj_set_style_border_width(k, 1, 0);
+    lv_obj_set_style_border_color(k, theme::ink(), 0);
+    lv_obj_set_style_radius(k, 3, 0);
+    lv_obj_set_style_text_align(k, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_set_width(k, 18);
+    lv_label_set_text_fmt(k, "%c", std::toupper(uint8_t(key)));
+}
+
 void buildMenu() {
     lv_obj_clean(s.menu_scr);
     const int focus = w::focusedIndex();
@@ -555,9 +578,10 @@ void buildMenu() {
         if (std::string(app->id()) == "phone" && m.missedCalls()) right = std::to_string(m.missedCalls()) + " missed";
         // RRC rooms (D31): counted here only, not on the face, which is also the lock screen.
         if (std::string(app->id()) == "rrc" && m.rrc.unreadTotal()) right = std::to_string(m.rrc.unreadTotal()) + " new";
-        w::row(body, std::string(app->icon()) + "   " + app->name(), "", right, [app] { openApp(app->id()); });
+        shortcutRow(body, std::string(app->icon()) + "   " + app->name(), right, app->shortcut(),
+                    [app] { openApp(app->id()); });
     }
-    w::row(body, LV_SYMBOL_EYE_CLOSE "   Lock", "", "", [] { lock(); });
+    shortcutRow(body, LV_SYMBOL_EYE_CLOSE "   Lock", "", 'l', [] { lock(); });
     w::row(body, LV_SYMBOL_POWER "   Power", "restart, power off", "", [] { powerMenu(); });
     if (!m.status.storage_ok) w::label(body, "No SD card: messages are not saved.", theme::kFontSmall);
     w::focusIndex(focus);
@@ -716,6 +740,8 @@ void present() {
                                                     : Screen::Face;
     const Screen was = s.shown;
     if (want != was) {
+        if (was == Screen::App && (want == Screen::Call || want == Screen::Warning)) interruptInput();
+        screenChanged();
         // Face, PIN pad, menu and call screens are cheap: build them when needed, drop them when left.
         lv_obj_t*& scr = screenObj(want);
         if (!scr) scr = theme::createScreen();
@@ -750,6 +776,8 @@ void present() {
         }
         updateBar();
     }
+    // A finger is down: rebuilding now would delete what it presses (see PagedApp::tick).
+    if (want == was && w::pointerDown()) return;
     if (s.shown == Screen::Face && s.face_dirty) buildFace();
     if (s.shown == Screen::Pin && s.pin_dirty) buildPin();
     if (s.shown == Screen::Menu && s.menu_dirty) buildMenu();
@@ -783,13 +811,12 @@ bool bannersAllowed() {
 
 void notifyMessage(const Change& c) {
     Conversation* cv = s.m.conversation(c.conv);
-    if (!cv || cv->unread == 0) return;  // the open thread already marked it read
+    if (!cv || cv->unread == 0) return;  // the open thread showed it, and marked it read
     const Message* msg = nullptr;
     for (const auto& mm : cv->messages)
         if (mm.id == c.msg) msg = &mm;
-    if (!msg) return;
     s.be->alert(Alert::Message);  // a buzz is the whole notification unless banners are on
-    if (bannersAllowed()) showToast(cv->title, msg->text, cv->id);
+    if (msg && bannersAllowed()) showToast(cv->title, msg->text, cv->id);
 }
 
 void handle(const Change& c) {
@@ -828,7 +855,7 @@ void handle(const Change& c) {
         case Change::RrcLines:
             // D32: while a session is open (it only ever is when the user opened it), new lines in an unmuted room
             // notify like messages: a buzz, plus the banner if banners are on. A line in the room on screen buzzes
-            // only when the device is locked. The count stays off the face (it is the lock screen).
+            // only when the device is locked, or as Change::Rrc when the reader is at older lines. The count stays off the face (it is the lock screen).
             s.menu_dirty = true;
             if (c.incoming && (c.what == Change::Rrc || s.locked)) {
                 s.be->alert(Alert::Message);
@@ -859,10 +886,15 @@ void handle(const Change& c) {
 
 }  // namespace
 
+namespace {
+void showShutdownFailure();
+}
+
 // ---------------------------------------------------------------- public
 
 void start(Backend& be, lv_indev_t* keypad, const Hooks& hooks, const Options& opt) {
     if (s.running) stop();
+    ++epoch;
     s.be = &be;
     s.hooks = hooks;
     s.opt = opt;
@@ -883,6 +915,7 @@ void start(Backend& be, lv_indev_t* keypad, const Hooks& hooks, const Options& o
 
 void stop() {
     if (!s.running) return;
+    ++epoch;
     w::closeModal();
     if (s.app) s.app->onStop();
     lv_obj_t* act = lv_scr_act();
@@ -934,6 +967,7 @@ void tick(uint32_t now_ms) {
     }
 
     present();
+    if (s.shutdown.pending && !s.locked && s.shown != Screen::Call && s.shown != Screen::Warning) showShutdownFailure();
     if (s.app && s.shown == Screen::App) s.app->tick(now_ms);
 }
 
@@ -1026,7 +1060,11 @@ void touchKey(TouchKey k) {
     if (!s.running || s.off) return;
     activity();
     const KeyAction act = s.m.settings.touch_keys[uint8_t(k) % 3];
+    // A dialog is the visible page: the action key presses its primary button, a page key pages through a long list,
+    // anything else closes it.
     if (w::modalOpen()) {
+        if (act == KeyAction::Action) return w::acceptModal();
+        if (act == KeyAction::ScrollDown || act == KeyAction::ScrollUp) return scrollPage(act == KeyAction::ScrollDown ? 1 : -1);
         w::closeModal();
         if (act != KeyAction::Home) return;
     }
@@ -1090,6 +1128,23 @@ uint32_t uptimeMs() { return s.now_ms; }
 
 void defer(std::function<void()> fn) { s.deferred.push_back(std::move(fn)); }
 
+bool appVisible() { return s.running && !s.locked && s.shown == Screen::App; }
+
+void afterInput(std::function<void()> fn) {
+    if (!s.hooks.after_input) return fn();
+    s.hooks.after_input([e = epoch, fn = std::move(fn)] {
+        if (e == epoch && s.running && !s.off && !s.locked) fn();
+    });
+}
+
+void interruptInput() {
+    if (s.running && s.hooks.interrupt_input) s.hooks.interrupt_input(w::typeKey);
+}
+
+void screenChanged() {
+    if (s.hooks.screen_changed) s.hooks.screen_changed();
+}
+
 void openApp(const char* id) {
     std::string sid = id;
     defer([sid] {
@@ -1129,8 +1184,10 @@ void back() {
 }
 
 void lock() {
+    if (!s.locked) interruptInput();  // what was typed stays in the draft
     defer([] {
         if (s.locked || !s.running) return;
+        ++epoch;
         w::closeModal();
         hideToast();
         s.locked = true;
@@ -1171,12 +1228,19 @@ void scrollPage(int dir) {
     activity();
     // A modal (e.g. a long list of choices) sits on the top layer: page through it instead of the screen below.
     lv_obj_t* sc = findScroller(w::modalOpen() ? lv_layer_top() : lv_scr_act());
-    if (!sc) return;
+    const bool app = !w::modalOpen() && s.app && s.shown == Screen::App;
+    if (!sc) {
+        if (app) s.app->onScrollEdge(dir);
+        return;
+    }
     const lv_coord_t step = lv_obj_get_height(sc) * 4 / 5;  // keep a line of context between pages
     // lv_obj_scroll_by: a negative y moves the content up, i.e. shows what is further down.
     const lv_coord_t room = dir > 0 ? lv_obj_get_scroll_bottom(sc) : lv_obj_get_scroll_top(sc);
     const lv_coord_t d = std::min<lv_coord_t>(step, room);
-    if (d > 0) lv_obj_scroll_by(sc, 0, dir > 0 ? -d : d, LV_ANIM_OFF);
+    if (d > 0) {
+        lv_obj_scroll_by(sc, 0, dir > 0 ? -d : d, LV_ANIM_OFF);
+        screenChanged();  // other rows are under the finger now
+    } else if (app) s.app->onScrollEdge(dir);
 }
 
 void openContact(uint32_t contact) {
@@ -1223,7 +1287,10 @@ void dial(const std::string& number) {
     s.be->dial(number);
 }
 
-void toast(const std::string& title, const std::string& text) { showToast(title, text, 0); }
+// Not over the lock screen: it shows nothing that was not chosen for it (Settings > Privacy > Home screen).
+void toast(const std::string& title, const std::string& text) {
+    if (s.running && !s.off && !s.locked) showToast(title, text, 0);
+}
 
 void sync() { syncRequest(); }
 
@@ -1260,17 +1327,18 @@ void showOff() {
 void powerMenu() {
     w::choose("Power", {{LV_SYMBOL_REFRESH " Restart", [] {
                              showToast(LV_SYMBOL_REFRESH " Restarting", "Saving and stopping the radio", 0);
-                             s.be->restart();
+                             s.be->restart(false);
                          }},
                         {LV_SYMBOL_POWER " Power off", [] {
                              defer([] {
                                  showOff();
-                                 s.be->powerOff();
+                                 s.be->powerOff(false);
                              });
                          }}});
 }
 
-void powerOffFailed(const std::string& why) {
+namespace {
+void leaveOffPicture() {
     if (!s.off) return;
     s.off = false;
     if (s.off_scr) {
@@ -1281,11 +1349,52 @@ void powerOffFailed(const std::string& why) {
         lv_obj_del(o);
     }
     updateBar();
+}
+
+// Losing unsaved data must be a choice: the dialog's main button is the safe one.
+void showShutdownFailure() {
+    s.shutdown.pending = false;
+    const bool off = s.shutdown.off;
+    std::string body = s.shutdown.why;
+    body += s.shutdown.trying ? " Bothy goes on by itself when that is done."
+                              : " Reticulum may stay stopped until a restart.";
+    body += std::string(" Forcing it now can lose messages or settings that are not saved yet.");
+    w::confirmRisky(off ? "Not switched off" : "Not restarted", body, s.shutdown.trying ? "Wait" : "Stay on",
+                    off ? "Force off" : "Force restart", [off] {
+                        defer([off] {
+                            if (off) showOff();
+                            else showToast(LV_SYMBOL_REFRESH " Restarting", "Without waiting for the writes", 0);
+                            if (off) s.be->powerOff(true);
+                            else s.be->restart(true);
+                        });
+                    });
+}
+}  // namespace
+
+void powerOffFailed(const std::string& why) {
+    if (!s.off) return;
+    leaveOffPicture();
     showToast(LV_SYMBOL_POWER " Still on", why, 0);
+}
+
+void shutdownFailed(bool power_off, const std::string& why, bool still_trying) {
+    if (!s.running) return;
+    leaveOffPicture();
+    hideToast();
+    s.last_activity = s.now_ms;
+    s.shutdown = {true, power_off, still_trying, why};  // tick() shows it
+}
+
+void shutdownReady(bool power_off) {
+    if (!s.running) return;
+    s.shutdown.pending = false;
+    w::closeModal();
+    if (power_off && !s.off) showOff();
 }
 
 void settingsChanged() {
     s.be->saveSettings(s.m.settings);
+    if (s.app) s.app->onChange(Change{Change::Settings});  // the page shows the new value (at its next tick)
     updateBar();
     s.menu_dirty = true;
     s.face_dirty = true;

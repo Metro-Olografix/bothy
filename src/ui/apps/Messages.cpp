@@ -1,8 +1,10 @@
 // Messages: one list for LXMF peers and SMS threads; LXMF threads also carry voice notes (D21).
 #include <algorithm>
+#include <cctype>
 #include <cstdio>
 #include <map>
 
+#include "../ChatList.h"
 #include "../Shell.h"
 #include "../Text.h"
 #include "../Theme.h"
@@ -17,25 +19,27 @@ using namespace bothy::model;
 
 enum PageKind { kList, kThread, kNew, kInfo, kAddContact };
 
-constexpr lv_coord_t kBubbleTextW = 172;
+constexpr size_t kShownMessages = 30;  // older ones stay in the store (RAM is for the radio stacks)
 
 const char* deliveryText(Delivery d) {
     switch (d) {
         case Delivery::Queued: return "queued";
         case Delivery::Sending: return "sending";
-        case Delivery::Sent: return LV_SYMBOL_OK;
-        case Delivery::Delivered: return LV_SYMBOL_OK LV_SYMBOL_OK;
+        case Delivery::Sent: return "sent " LV_SYMBOL_OK;
+        case Delivery::Delivered: return "delivered " LV_SYMBOL_OK LV_SYMBOL_OK;
         case Delivery::Failed: return LV_SYMBOL_WARNING " failed";
         case Delivery::Received: return "";
     }
     return "";
 }
 
+// The route that carried it, only when the backend knows it: "" = not known.
 const char* viaText(Via v) {
     switch (v) {
+        case Via::Unknown: return "";
         case Via::LoRa: return "LoRa";
         case Via::Cellular: return "SMS";
-        case Via::Propagation: return "PN";
+        case Via::Propagation: return "propagation";
         case Via::Lte: return "LTE";
     }
     return "";
@@ -47,20 +51,21 @@ int64_t lastTime(const Conversation& c) { return c.messages.empty() ? 0 : c.mess
 std::string linkLine(const Conversation& c, const Model& m) {
     switch (c.kind) {
         case Kind::Lxmf: {
-            // The interfaces that can carry it now (D24): LoRa and/or the LTE hub (on demand counts as available).
+            // The interfaces that can carry it now (D24): LoRa and/or the hub. LTE on demand counts only while the modem
+            // is registered (with no SIM it cannot come up).
             const Settings& set = m.settings;
             std::string via;
             if (m.status.lora_ok) via = m.loraTransmits() ? "LoRa" : "LoRa RX only";
             if (!set.hub_host.empty()) {
-                const char* ipLink = m.status.uplink == Uplink::Wifi ? "Wi-Fi"
-                                     : m.status.uplink == Uplink::Lte ? "LTE"
-                                     : (set.lteData() != LteData::Off && set.uplink_priority != UplinkPriority::WifiOnly &&
-                                        m.status.modem != ModemState::Off)
-                                         ? "LTE"
-                                         : nullptr;
-                if (ipLink) via += std::string(via.empty() ? "" : " + ") + ipLink;
+                const char* hub = nullptr;
+                if (m.status.uplink == Uplink::Wifi) hub = m.status.hub_up ? "hub (Wi-Fi)" : "Wi-Fi, no hub";
+                else if (m.status.uplink == Uplink::Lte) hub = m.status.hub_up ? "hub (LTE)" : "LTE, no hub";
+                else if (set.lteData() != LteData::Off && set.uplink_priority != UplinkPriority::WifiOnly &&
+                         m.status.modem == ModemState::Idle)
+                    hub = "LTE on demand";
+                if (hub) via += std::string(via.empty() ? "" : " + ") + hub;
             }
-            return "LXMF " + text::shortHash(c.address) + " · " + (via.empty() ? "no link: sends wait" : via);
+            return text::shortHash(c.address) + " · " + (via.empty() ? "no link: sends wait" : via);
         }
         case Kind::Sms:
             return "SMS " + c.address + (m.status.modem == ModemState::Idle ? "" : " · modem " + modemText(m.status));
@@ -78,17 +83,39 @@ public:
 
     void openItem(uint32_t conv) override {
         reset(kList);
+        openThread(conv);
+    }
+    void openThread(uint32_t conv) {
+        chat_.forget();  // a visit starts at the newest message; coming back from Info does not
         push(kThread, conv);
+    }
+
+    void tick(uint32_t now_ms) override {
+        PagedApp::tick(now_ms);
+        if (!isOpen() || top().kind != kThread || !chat_.attached()) return;
+        if (chat_dirty_ && !w::pointerDown()) fillThread();
+        if (chat_.follows() != followed_) {
+            followed_ = chat_.follows();
+            shell::backend().historyAtNewest(followed_);
+        }
+        if (!chat_dirty_) markSeen();  // scrolled or paged down to what came meanwhile
+    }
+    void onScrollEdge(int dir) override {
+        if (top().kind == kThread && shell::backend().historyPage(dir)) chat_.paging(dir);
     }
 
     void onChange(const Change& c) override {
         if (!isOpen()) return;
         const int page = top().kind;
         if (page == kList && (c.what == Change::Conversations || c.what == Change::Message)) invalidate();
+        if (page == kNew && (c.what == Change::Mesh || c.what == Change::Settings)) invalidate();
         if (page == kThread && c.what == Change::Message && c.conv == top().arg) {
-            if (c.incoming) shell::backend().markRead(c.conv);
-            refreshThread();
+            // Read only if somebody can read it: behind the lock screen, or below what a reader of older messages
+            // has on screen, it stays new, and it buzzes.
+            if (c.incoming) markSeen();
+            chat_dirty_ = true;
         }
+        if (page == kThread && (c.what == Change::Status || c.what == Change::Settings)) updateLink();
         if (page == kInfo && (c.what == Change::Conversations || c.what == Change::Settings)) invalidate();
         if (page == kThread && c.what == Change::Memo) invalidate();  // swap compose bar <-> voice note panel
     }
@@ -102,6 +129,7 @@ public:
     void toggleMemo() {
         const MemoState& mm = shell::model().memo;
         if (memoActiveHere()) shell::backend().stopMemo(true);
+        else if (!shell::model().settings.mic) shell::toast(LV_SYMBOL_AUDIO " Microphone is off", "Settings > Privacy > Microphone");
         else if (mm.phase == MemoState::Phase::Idle) shell::backend().startMemo(top().arg);
     }
     static std::string memoLength(uint16_t ms) {
@@ -144,6 +172,10 @@ public:
             saveContact();
             return true;
         }
+        if (top().kind == kNew && k == LV_KEY_ENTER && address_ && w::focused() == address_) {
+            writeToAddress();
+            return true;
+        }
         if (top().kind != kThread || !compose_) return false;
         if (k == LV_KEY_ENTER && w::focused() == compose_) {
             send();
@@ -164,15 +196,23 @@ public:
             push(kNew);
             return true;
         }
-        return false;
+        if (top().kind == kNew) writeToAddress();
+        else if (top().kind == kAddContact) saveContact();
+        else if (top().kind == kInfo) {
+            const Conversation* c = shell::model().conversation(top().arg);
+            if (!c || contactFor(*c)) return false;
+            push(kAddContact, top().arg);
+        }
+        return true;
     }
 
 protected:
     void build(lv_obj_t* root, const Page& p) override {
         compose_ = nullptr;
-        thread_ = nullptr;
+        link_ = nullptr;
         counter_ = nullptr;
         contact_name_ = nullptr;
+        address_ = number_ = nullptr;
         lv_obj_t* pg = w::page(root);
         switch (p.kind) {
             case kList: buildList(pg); break;
@@ -184,7 +224,13 @@ protected:
     }
 
     void leaving(const Page& p) override {
-        if (p.kind == kThread && compose_) drafts_[p.arg] = lv_textarea_get_text(compose_);
+        if (p.kind == kThread) {
+            if (compose_) drafts_[p.arg] = lv_textarea_get_text(compose_);
+            chat_.detach();
+        }
+        if (p.kind == kNew && address_) address_draft_ = lv_textarea_get_text(address_);
+        if (p.kind == kNew && number_) number_draft_ = lv_textarea_get_text(number_);
+        if (p.kind == kAddContact && contact_name_) name_draft_ = lv_textarea_get_text(contact_name_);
     }
 
 private:
@@ -209,7 +255,7 @@ private:
             }
             const uint32_t id = c->id;
             lv_obj_t* r = w::row(body_, c->title, preview, text::shortTime(lastTime(*c), now),
-                                 [this, id] { push(kThread, id); });
+                                 [this, id] { openThread(id); });
             lv_obj_t* top_line = lv_obj_get_child(r, 0);
             lv_obj_t* t = w::tag(top_line, kindTag(*c));
             lv_obj_move_to_index(t, 0);
@@ -233,18 +279,17 @@ private:
         // Tells the backend which thread is on screen (idempotent for an existing conversation): the firmware loads
         // that conversation's full history from the message store only while it is shown.
         shell::backend().openConversation(c->kind, c->address, c->title);
-        if (c->unread) shell::backend().markRead(c->id);
         w::header(pg, c->title, "Info", [this, conv_id] { push(kInfo, conv_id); });
-        lv_obj_t* link = w::label(pg, linkLine(*c, m), theme::kFontSmall, false);
-        lv_obj_set_style_border_width(link, 1, 0);
-        lv_obj_set_style_border_side(link, LV_BORDER_SIDE_BOTTOM, 0);
-        lv_obj_set_style_border_color(link, theme::ink(), 0);
+        link_ = w::label(pg, linkLine(*c, m), theme::kFontSmall, false);
+        lv_obj_set_style_border_width(link_, 1, 0);
+        lv_obj_set_style_border_side(link_, LV_BORDER_SIDE_BOTTOM, 0);
+        lv_obj_set_style_border_color(link_, theme::ink(), 0);
 
-        thread_ = w::scrollBody(pg);
-        lv_obj_set_style_pad_all(thread_, 4, 0);
-        lv_obj_set_style_pad_row(thread_, 6, 0);
+        lv_obj_t* list = w::scrollBody(pg);
         thread_conv_ = conv_id;
+        chat_.attach(list, std::to_string(conv_id));
         fillThread();
+        markSeen();
 
         compose_ = nullptr;
         counter_ = nullptr;
@@ -273,7 +318,7 @@ private:
         lv_obj_set_style_max_height(compose_, 52, 0);
         lv_textarea_set_text(compose_, drafts_[conv_id].c_str());
         if (c->kind == Kind::Lxmf) w::button(bar, LV_SYMBOL_AUDIO, [this] { toggleMemo(); });
-        w::button(bar, LV_SYMBOL_RIGHT, [this] { send(); }, true);
+        w::button(bar, LV_SYMBOL_RIGHT, [this] { ordered([this] { send(); }); }, true);
 
         if (c->kind == Kind::Sms) {
             counter_ = w::label(pg, "", theme::kFontSmall, false);
@@ -284,81 +329,98 @@ private:
         lv_group_focus_obj(compose_);
     }
 
+    void updateLink() {
+        const Conversation* c = shell::model().conversation(top().arg);
+        if (!link_ || !c) return;
+        const std::string t = text::foldForFont(linkLine(*c, shell::model()));
+        if (t != lv_label_get_text(link_)) lv_label_set_text(link_, t.c_str());
+    }
+
+    // The thread is on screen, at its newest message: nothing in it is new any more.
+    void markSeen() {
+        if (!shell::appVisible() || !chat_.attached() || !chat_.follows()) return;
+        const Conversation* c = shell::model().conversation(thread_conv_);
+        if (c && c->unread) shell::backend().markRead(c->id);
+    }
+
     void fillThread() {
-        if (!thread_) return;
-        lv_obj_clean(thread_);
-        Conversation* c = shell::model().conversation(thread_conv_);
+        chat_dirty_ = false;
+        const Conversation* c = shell::model().conversation(thread_conv_);
         if (!c) return;
         const int64_t now = shell::now();
-        // Show the last 30 messages: older ones stay in the store (the device keeps RAM for the radio stacks).
-        const size_t first = c->messages.size() > 30 ? c->messages.size() - 30 : 0;
-        lv_obj_t* last = nullptr;
-        for (size_t i = first; i < c->messages.size(); ++i) last = bubble(thread_, c->messages[i], now);
-        if (c->messages.empty()) w::label(thread_, "No messages yet.", theme::kFontSmall);
-        if (last) {
-            lv_obj_update_layout(thread_);
-            lv_obj_scroll_to_view(last, LV_ANIM_OFF);
-        }
+        std::vector<ChatItem> items;
+        for (size_t i = c->messages.size() > kShownMessages ? c->messages.size() - kShownMessages : 0;
+             i < c->messages.size(); ++i)
+            items.push_back(item(c->messages[i], now));
+        ChatList::State st;
+        st.loading = c->loading;
+        st.older = c->older;
+        st.newer = c->newer;
+        chat_.show(std::move(items), st);
     }
 
-    void refreshThread() {
-        fillThread();
-    }
-
-    lv_obj_t* bubble(lv_obj_t* parent, const Message& msg, int64_t now) {
-        lv_obj_t* line = lv_obj_create(parent);
-        lv_obj_remove_style_all(line);
-        lv_obj_set_size(line, LV_PCT(100), LV_SIZE_CONTENT);
-        lv_obj_set_flex_flow(line, LV_FLEX_FLOW_ROW);
-        lv_obj_set_flex_align(line, msg.outgoing ? LV_FLEX_ALIGN_END : LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START,
-                              LV_FLEX_ALIGN_START);
-        lv_obj_clear_flag(line, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
-
-        lv_obj_t* b = lv_obj_create(line);
-        lv_obj_remove_style_all(b);
-        lv_obj_set_style_border_color(b, theme::ink(), 0);
-        lv_obj_set_style_border_width(b, msg.outgoing ? 2 : 1, 0);
-        lv_obj_set_style_radius(b, 6, 0);
-        lv_obj_set_style_pad_all(b, 4, 0);
-        lv_obj_set_style_pad_row(b, 1, 0);
-        lv_obj_set_flex_flow(b, LV_FLEX_FLOW_COLUMN);
-        lv_obj_set_size(b, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
-        lv_obj_clear_flag(b, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
-
-        std::string body = text::foldForFont(msg.text);
+    ChatItem item(const Message& msg, int64_t now) {
+        ChatItem i;
+        i.id = msg.id;
+        i.outgoing = msg.outgoing;
+        i.body = text::foldForFont(msg.text);
+        const uint32_t conv = thread_conv_, id = msg.id;
         if (msg.audio_ms) {
             const MemoState& mm = shell::model().memo;
             const bool playing = mm.phase == MemoState::Phase::Playing && mm.msg == msg.id;
             std::string head = std::string(playing ? LV_SYMBOL_STOP " Playing " : LV_SYMBOL_PLAY " Voice note ") +
                                memoLength(msg.audio_ms);
             if (!msg.outgoing && !msg.audio_played) head += " - new";
-            body = body.empty() ? head : head + "\n" + body;
-            lv_obj_add_flag(b, LV_OBJ_FLAG_CLICKABLE);
-            const uint32_t conv = thread_conv_, id = msg.id;
-            w::onClick(b, [conv, id] { shell::backend().playMemo(conv, id); });
+            i.body = i.body.empty() ? head : head + "\n" + i.body;
+            i.on_click = [conv, id] { shell::backend().playMemo(conv, id); };
+        } else if (msg.outgoing && msg.state == Delivery::Failed && msg.retryable) {
+            i.on_click = [this, conv, id] { retryMenu(conv, id); };
         }
-        std::string meta = text::shortTime(msg.time, now) + " - " + viaText(msg.via);
-        if (msg.outgoing) meta += std::string(" ") + deliveryText(msg.state);
+        i.meta = text::shortTime(msg.time, now);
+        if (*viaText(msg.via)) i.meta += std::string(" - ") + viaText(msg.via);
+        if (msg.outgoing) i.meta += std::string(" - ") + deliveryText(msg.state);
+        if (msg.outgoing && msg.state == Delivery::Failed && msg.retryable) i.meta += ": tap to retry";
+        return i;
+    }
 
-        lv_point_t sz;
-        lv_txt_get_size(&sz, body.c_str(), theme::kFontBody, 0, 0, kBubbleTextW, LV_TEXT_FLAG_NONE);
-        lv_point_t msz;
-        lv_txt_get_size(&msz, meta.c_str(), theme::kFontSmall, 0, 0, kBubbleTextW, LV_TEXT_FLAG_NONE);
-        const lv_coord_t width = std::max(sz.x, msz.x) + 2;
-
-        lv_obj_t* t = lv_label_create(b);
-        lv_obj_remove_style_all(t);
-        lv_label_set_long_mode(t, LV_LABEL_LONG_WRAP);
-        lv_obj_set_width(t, width);
-        lv_label_set_text(t, body.c_str());
-
-        lv_obj_t* mt = lv_label_create(b);
-        lv_obj_remove_style_all(mt);
-        lv_obj_set_style_text_font(mt, theme::kFontSmall, 0);
-        lv_obj_set_width(mt, width);
-        lv_obj_set_style_text_align(mt, msg.outgoing ? LV_TEXT_ALIGN_RIGHT : LV_TEXT_ALIGN_LEFT, 0);
-        lv_label_set_text(mt, meta.c_str());
-        return line;
+    // A failed message keeps its text: send it again, or take it back into the compose box.
+    void retryMenu(uint32_t conv, uint32_t id) {
+        const Message* m = message(conv, id);
+        if (!m) return;
+        std::vector<std::pair<std::string, w::Fn>> opts = {
+            {"Send again", [this, conv, id] {
+                 const Message* x = message(conv, id);
+                 if (!x) return;
+                 const std::string txt = x->text;
+                 std::string why;
+                 if (!shell::backend().sendMessage(conv, txt, why)) return refused(why);
+                 shell::backend().dropMessage(conv, id);
+                 chat_.toNewest();
+                 chat_dirty_ = true;
+             }},
+            {"Edit the text", [this, conv, id] {
+                 const Message* x = message(conv, id);
+                 if (!x || top().kind != kThread || top().arg != conv || !compose_) return;
+                 const std::string typed = lv_textarea_get_text(compose_);
+                 lv_textarea_set_text(compose_, (typed.empty() ? x->text : x->text + "\n" + typed).c_str());
+                 shell::backend().dropMessage(conv, id);
+                 chat_dirty_ = true;
+             }}};
+        if (m->unsent) opts.push_back({"Delete", [this, conv, id] {
+                                           shell::backend().dropMessage(conv, id);
+                                           chat_dirty_ = true;
+                                       }});
+        w::choose("Message not sent", opts);
+    }
+    static const Message* message(uint32_t conv, uint32_t id) {
+        const Conversation* c = shell::model().conversation(conv);
+        if (c)
+            for (const auto& m : c->messages)
+                if (m.id == id) return &m;
+        return nullptr;
+    }
+    static void refused(const std::string& why) {
+        shell::toast(LV_SYMBOL_WARNING " Not sent, text kept", why);
     }
 
     void updateCounter() {
@@ -377,10 +439,13 @@ private:
         Conversation* c = shell::model().conversation(conv);
         if (!c) return;
         auto doSend = [this, conv, txt] {
-            shell::backend().sendMessage(conv, txt);
+            std::string why;
+            if (!shell::backend().sendMessage(conv, txt, why)) return refused(why);  // the draft stays in the box
             drafts_.erase(conv);
-            if (compose_) lv_textarea_set_text(compose_, "");
+            if (compose_ && top().kind == kThread && top().arg == conv) lv_textarea_set_text(compose_, "");
             updateCounter();
+            chat_.toNewest();
+            chat_dirty_ = true;
         };
         // Several SMS segments cost money: ask before sending three or more.
         const auto len = text::smsLength(txt);
@@ -398,8 +463,47 @@ private:
         w::header(pg, "New message");
         body_ = w::scrollBody(pg);
         Model& m = shell::model();
+        buildNewAddress();
         if (m.features.cellular) buildNewSms();
         buildNewContacts(m);
+    }
+
+    // An address somebody gave you, before any announce of theirs was heard (first boot).
+    void buildNewAddress() {
+        w::section(body_, "LXMF address (32 hex digits)");
+        lv_obj_t* r = lv_obj_create(body_);
+        lv_obj_remove_style_all(r);
+        lv_obj_set_size(r, LV_PCT(100), LV_SIZE_CONTENT);
+        lv_obj_set_flex_flow(r, LV_FLEX_FLOW_ROW);
+        lv_obj_set_flex_align(r, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+        lv_obj_set_style_pad_hor(r, 4, 0);
+        lv_obj_set_style_pad_column(r, 4, 0);
+        lv_obj_clear_flag(r, LV_OBJ_FLAG_SCROLLABLE);
+        address_ = w::textarea(r, "a1b2c3...", true);
+        lv_textarea_set_accepted_chars(address_, "0123456789abcdefABCDEF");
+        lv_textarea_set_max_length(address_, 32);
+        lv_obj_set_flex_grow(address_, 1);
+        lv_obj_set_width(address_, 10);
+        if (!rebuilding_) address_draft_.clear();
+        lv_textarea_set_text(address_, address_draft_.c_str());
+        w::button(r, "Write", [this] { ordered([this] { writeToAddress(); }); }, true);
+        lv_group_focus_obj(address_);
+    }
+
+    void writeToAddress() {
+        if (!address_) return;
+        std::string hex = lv_textarea_get_text(address_);
+        for (auto& ch : hex) ch = char(std::tolower(uint8_t(ch)));
+        if (hex.size() != 32) {
+            shell::toast("Not a complete address", std::to_string(hex.size()) + " of 32 hex digits");
+            return;
+        }
+        std::string title = text::shortHash(hex);
+        for (const auto& a : shell::model().mesh.announces)
+            if (a.hash == hex && !a.name.empty()) title = a.name;
+        for (const auto& k : shell::model().contacts)
+            if (k.lxmf == hex) title = k.name;
+        shell::compose(Kind::Lxmf, hex, title);
     }
 
     void buildNewSms() {
@@ -415,12 +519,16 @@ private:
         lv_textarea_set_accepted_chars(num, "+0123456789 ");
         lv_obj_set_flex_grow(num, 1);
         lv_obj_set_width(num, 10);
-        w::button(r, "SMS", [num] {
-            std::string n = lv_textarea_get_text(num);
-            if (n.size() < 3) return;
-            shell::compose(Kind::Sms, n, n);
+        number_ = num;
+        if (!rebuilding_) number_draft_.clear();
+        lv_textarea_set_text(num, number_draft_.c_str());
+        w::button(r, "SMS", [this] {
+            ordered([this] {
+                if (!number_) return;
+                const std::string n = lv_textarea_get_text(number_);
+                if (n.size() >= 3) shell::compose(Kind::Sms, n, n);
+            });
         });
-        lv_group_focus_obj(num);
     }
 
     void buildNewContacts(Model& m) {
@@ -476,8 +584,11 @@ private:
                 w::section(body_, "LXMF destination");
                 w::label(body_, c->address, theme::kFontSmall);
                 w::label(body_,
-                         "End-to-end encrypted by Reticulum. Sent over LoRa; a propagation node keeps messages "
-                         "while the other side is away.",
+                         std::string("End-to-end encrypted by Reticulum. Goes over any interface with a path: LoRa, or the "
+                                     "hub over Wi-Fi or LTE.") +
+                             (m.settings.propagation
+                                  ? " A propagation node can keep it while the other side is away: its bubble then says so."
+                                  : " No propagation node is used (Settings > Reticulum)."),
                          theme::kFontSmall);
                 break;
             case Kind::Sms:
@@ -499,7 +610,7 @@ private:
     // Name the sender and save them as a contact; the conversation takes the name.
     void buildAddContact(lv_obj_t* pg, uint32_t conv_id) {
         const Conversation* c = shell::model().conversation(conv_id);
-        w::header(pg, "Add to contacts", "Save", [this] { saveContact(); });
+        w::header(pg, "Add to contacts", "Save", [this] { ordered([this] { saveContact(); }); });
         body_ = w::scrollBody(pg);
         if (!c) return;
         lv_obj_set_style_pad_hor(body_, 4, 0);
@@ -509,6 +620,7 @@ private:
         // The announced name is a good start; a bare short hash is not a name.
         if (c->title != text::shortHash(c->address) && c->title != c->address)
             lv_textarea_set_text(contact_name_, c->title.c_str());
+        if (rebuilding_) lv_textarea_set_text(contact_name_, name_draft_.c_str());
         w::section(body_, c->kind == Kind::Lxmf ? "LXMF address" : "Phone");
         w::label(body_, c->address, theme::kFontSmall);
         lv_group_focus_obj(contact_name_);
@@ -545,8 +657,14 @@ private:
     lv_obj_t* contact_name_ = nullptr;
     std::map<uint32_t, std::string> drafts_;
     lv_obj_t* compose_ = nullptr;
-    lv_obj_t* thread_ = nullptr;
+    lv_obj_t* link_ = nullptr;     // what can carry a message now, under the title
     lv_obj_t* counter_ = nullptr;
+    lv_obj_t* address_ = nullptr;  // New message: an LXMF address / a phone number typed by hand
+    lv_obj_t* number_ = nullptr;
+    std::string address_draft_, number_draft_, name_draft_;
+    ChatList chat_;
+    bool chat_dirty_ = false;  // refilled at the next tick, not under a finger
+    bool followed_ = true;     // what the backend was told last (historyAtNewest)
     uint32_t thread_conv_ = 0;
 };
 

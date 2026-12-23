@@ -83,18 +83,29 @@ void RrcBridge::command(uint8_t action, const std::string& room, const std::stri
     c.generation = s.generation;
     std::memcpy(c.hub, s.hub, 16);
     std::strncpy(c.room, room.c_str(), sizeof c.room - 1);
+    const uint32_t serial = track_send ? ++send_serial_ : 0;
     const uint32_t id = client().rrcCommand(
         c, reinterpret_cast<const uint8_t*>(body.data()), body.size(),
-        [this, track_send](const Result& r) {
-            if (r.outcome == Outcome::Ok) return;
-            error_ = core::codeName(core::Code(r.next));
-            if (error_.empty()) error_ = "Hub action failed";
-            if (track_send) send_done_ = true;
+        [this, track_send, serial, action](const Result& r) {
+            if (track_send && serial != send_serial_) return;
+            if (r.outcome == Outcome::Ok) {
+                if (track_send) send_saved_ = true;
+                return;
+            }
+            std::string e = core::codeName(core::Code(r.next));
+            if (e.empty()) e = "Hub action failed";
+            if (action == uint8_t(core::Action::Directory)) dir_refused_ = true;
+            if (track_send) {
+                send_error_ = e;  // the Rooms app gives the text back
+                send_done_ = true;
+            } else {
+                error_ = e;
+            }
         },
         true);
     if (!id) {
-        error_ = "Busy; try again";
-        if (track_send) send_done_ = true;
+        if (action == uint8_t(core::Action::Directory)) dir_refused_ = true;
+        if (!track_send) error_ = "Busy; try again";  // send() reports its own
     } else if (track_send) {
         send_id_ = id;
     }
@@ -131,7 +142,11 @@ void RrcBridge::saveHub(const std::string& hub, bool saved) {
 }
 
 void RrcBridge::nickname(const std::string& nick) { command(uint8_t(core::Action::Nickname), "", nick); }
-void RrcBridge::directory() { command(uint8_t(core::Action::Directory), "", ""); }
+void RrcBridge::directory() {
+    dir_asked_ = true;
+    dir_refused_ = false;
+    command(uint8_t(core::Action::Directory), "", "");
+}
 void RrcBridge::join(const std::string& room, bool j) {
     command(uint8_t(j ? core::Action::Join : core::Action::Leave), room, "");
     rooms_wanted_ = true;
@@ -141,6 +156,7 @@ void RrcBridge::openRoom(const std::string& room) {
     if (room == room_) return;
     room_ = room;
     room_changed_ = true;
+    at_newest_ = true;
 }
 
 void RrcBridge::clearHistory(const std::string& room) {
@@ -150,11 +166,25 @@ void RrcBridge::clearHistory(const std::string& room) {
     Serial.println("[rrc] clear history asked");  // never the room's name (AGENTS.md)
 }
 
-void RrcBridge::send(const std::string& body) {
-    if (room_.empty() || body.empty() || send_id_) return;
-    send_done_ = false;
+bool RrcBridge::send(const std::string& body, std::string& why) {
+    const auto refuse = [&why](const char* t) {
+        why = t;
+        return false;
+    };
+    if (!mesh::running()) return refuse("The mesh is not running");
+    if (room_.empty() || body.empty()) return refuse("No room is open");
+    if (send_id_) return refuse("The last message is still on its way");
+    const auto& s = client().status().rrc;
+    if (s.bodyLimit && body.size() > s.bodyLimit) return refuse("Too long for this hub or radio packet");
+    send_done_ = send_saved_ = false;
+    send_error_.clear();
+    send_generation_ = s.generation;
+    send_at_ = millis();
     command(uint8_t(core::Action::Message), room_, body, true);
+    if (!send_id_) return refuse("Busy; try again");
+    client().historyWindow().newest();  // the reader wants to see it, wherever they had paged to
     Serial.printf("[rrc] send %u bytes\n", unsigned(body.size()));  // never the text (AGENTS.md)
+    return true;
 }
 
 void RrcBridge::poll(model::Model& m, uint32_t now_ms, std::vector<ui::Change>& out) {
@@ -245,8 +275,11 @@ void RrcBridge::pollStatus(model::Model& m, uint32_t now_ms, std::vector<ui::Cha
             rooms_busy_ = false;
     }
     // Directory: page through it (8 rows a page) whenever the hub's answer changed.
+    // Every finished request is read again: a new answer can have the same number of rooms.
+    if (s.directoryPending) dir_was_pending_ = true;
     if (s.directoryKnown && !s.directoryPending && !dir_busy_ &&
-        (s.directoryCount != dir_count_ || s.generation != dir_generation_)) {
+        (s.directoryCount != dir_count_ || s.generation != dir_generation_ || dir_was_pending_)) {
+        dir_was_pending_ = false;
         dir_count_ = s.directoryCount;
         dir_generation_ = s.generation;
         dir_partial_.clear();
@@ -294,10 +327,11 @@ void RrcBridge::pollStatus(model::Model& m, uint32_t now_ms, std::vector<ui::Cha
     }
     if (rooms_ready_) {
         rooms_ready_ = false;
-        // A room that gained unread lines while it is not the open one: the shell may notify.
+        // A room that gained unread lines while it is not the open one, or its reader is at older lines: the shell
+        // may notify.
         bool incoming = false;
         for (const auto& now_room : rooms_) {
-            if (now_room.name == r.open_room || now_room.muted) continue;
+            if ((now_room.name == r.open_room && at_newest_) || now_room.muted) continue;
             const auto* before = r.room(now_room.name);
             if (now_room.unread > (before ? before->unread : 0)) incoming = true;
         }
@@ -312,9 +346,37 @@ void RrcBridge::pollStatus(model::Model& m, uint32_t now_ms, std::vector<ui::Cha
         dir_.clear();
         changed = true;
     }
-    if (send_id_ && (send_done_ || (s.sendRevision == send_id_ && s.sendSettled))) {
+    {
+        std::string problem;
+        if (s.directoryPending) {
+            dir_asked_ = false;  // it is on its way; the flags below tell how it ended
+        } else if (dir_refused_) {
+            problem = "The hub was not asked for its list. Tap Refresh.";
+        } else if (!dir_asked_) {
+            if (s.directoryFailed || (s.directoryStale && s.directoryKnown))
+                problem = s.directoryKnown ? "No answer to the refresh: this list may be old."
+                                           : "The hub did not send its list. Tap Refresh.";
+            else if (s.directoryPartial) problem = "Only a part of the list came through.";
+        }
+        if (problem != r.directory_problem) {
+            r.directory_problem = std::move(problem);
+            changed = true;
+        }
+    }
+    // Only the message's own answer ends it. The status alone does not tell: a failed write shows as settled there
+    // before the answer that says so. If the session was replaced the answer may never come: then it is not sent.
+    if (send_id_ && !send_done_ && !send_saved_ && s.generation != send_generation_ && now_ms - send_at_ >= 15000) {
+        send_error_ = "The hub session ended";
+        send_done_ = true;
+        ++send_serial_;
+    }
+    if (send_id_ && (send_done_ || (send_saved_ && (s.sendSettled || s.sendRevision != send_id_)))) {
+        if (send_done_) {
+            r.send_error = send_error_.empty() ? "Hub action failed" : send_error_;
+            ++r.send_refused;
+        }
         send_id_ = 0;
-        send_done_ = false;
+        send_done_ = send_saved_ = false;
         r.sending = false;
         changed = true;
     } else if (r.sending != (send_id_ != 0)) {
@@ -337,6 +399,8 @@ void RrcBridge::pollLines(model::Model& m, std::vector<ui::Change>& out) {
         if (room_.empty() && c.rrcHistory()) c.closeHistory();
         r.open_room = room_;
         r.lines.clear();
+        r.lines_loading = !room_.empty();
+        r.older = r.newer = false;
         out.push_back({ui::Change::RrcLines});
         // How long a room takes to show its lines is the measure of the storage work of D41 (2026-12-10: 74 s
         // with 300 stored lines). Times and counts only, never the room's name or text.
@@ -366,8 +430,14 @@ void RrcBridge::pollLines(model::Model& m, std::vector<ui::Change>& out) {
     if (!watching_ || !c.rrcHistory()) return;
 
     auto& h = c.historyWindow();
-    if (!h.visible() || h.revision() == history_rev_) return;
+    if (!h.visible() || h.revision() == history_rev_) {
+        markRead();  // the device was unlocked with the room open, or the reader came back to the newest line
+        return;
+    }
     history_rev_ = h.revision();
+    r.lines_loading = false;
+    r.older = h.canOlder();
+    r.newer = h.canNewer();
     const uint32_t newest_before = newest_incoming_;
     r.lines.clear();
     for (size_t i = 0; i < h.spanCount(); ++i) {
@@ -400,10 +470,16 @@ void RrcBridge::pollLines(model::Model& m, std::vector<ui::Change>& out) {
                       unsigned(r.lines.size()));
     }
     out.push_back({ui::Change::RrcLines, 0, r.lines.empty() ? 0 : r.lines.back().id,
-                   newest_before && newest_incoming_ > newest_before});
+                   at_newest_ && newest_before && newest_incoming_ > newest_before});  // else pollStatus tells
 
-    // The room is on screen: mark what it shows as read.
-    if (read_through_ > read_sent_) {
+    markRead();
+}
+
+// The room is on screen at its newest line and somebody can read it: mark what it shows as read. The window holds more
+// lines than the screen, so while the reader is at older ones a new line can be in it without being seen.
+void RrcBridge::markRead() {
+    if (reading_ && at_newest_ && read_through_ > read_sent_) {
+        const auto& s = client().status().rrc;
         read_sent_ = read_through_;
         core::Command cmd;
         cmd.action = core::Action::MarkRead;
@@ -411,7 +487,7 @@ void RrcBridge::pollLines(model::Model& m, std::vector<ui::Change>& out) {
         cmd.counter = read_through_;
         std::memcpy(cmd.hub, s.hub, 16);
         std::strncpy(cmd.room, room_.c_str(), sizeof cmd.room - 1);
-        c.rrcCommand(cmd, nullptr, 0, [this](const Result&) { rooms_wanted_ = true; }, true);
+        client().rrcCommand(cmd, nullptr, 0, [this](const Result&) { rooms_wanted_ = true; }, true);
     }
 }
 

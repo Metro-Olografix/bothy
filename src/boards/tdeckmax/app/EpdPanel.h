@@ -41,16 +41,16 @@ public:
     bool idle(uint32_t now_ms) const { return !policy_.pending() && !busy(now_ms); }
 
     const epd::EpdRefreshPolicy& policy() const { return policy_; }
+    // A refresh is queued or running. Only the no-panel path times one: a plain deadline of 0 for "not busy" read as
+    // busy for good once millis() passed 2^31 (24.9 days of uptime): the screen froze (review 2026-12-09).
+    bool busy(uint32_t now_ms) const {
+        return busy_.load(std::memory_order_acquire) || (busy_timed_ && int32_t(busy_until_ - now_ms) > 0);
+    }
 
 private:
     void start(const epd::RefreshRequest& r, uint32_t now_ms);
     static void taskMain(void* self);
     void runJob();
-    // Only the no-panel path times a refresh. A plain deadline of 0 for "not busy" read as busy for good once
-    // millis() passed 2^31 (24.9 days of uptime): the screen froze (review 2026-12-09).
-    bool busy(uint32_t now_ms) const {
-        return busy_.load(std::memory_order_acquire) || (busy_timed_ && int32_t(busy_until_ - now_ms) > 0);
-    }
 
     struct Job {
         bool full = false;

@@ -22,14 +22,30 @@ public:
     const char* id() const override { return "mesh"; }
     const char* name() const override { return "Mesh"; }
     const char* icon() const override { return LV_SYMBOL_SHUFFLE; }
-    char shortcut() const override { return 'r'; }  // Reticulum
+    char shortcut() const override { return 'e'; }  // mEsh ('m' is Messages, 'r' is Rooms)
 
     void onChange(const Change& c) override {
         if (isOpen() && (c.what == Change::Mesh || c.what == Change::Status || c.what == Change::Settings))
             invalidate();
+        // Said once the service answered, not when the button was pressed.
+        if (!asked_ || c.what != Change::Mesh) return;
+        const AnnounceState st = shell::model().mesh.announce_state;
+        if (st == AnnounceState::Asked) return;
+        asked_ = false;
+        if (!isOpen()) return;
+        if (st == AnnounceState::Sent) shell::toast("Announce sent", "On every interface that is up");
+        else if (st == AnnounceState::Queued) shell::toast("Announce queued", "It goes out when an interface is free");
+        else shell::toast(LV_SYMBOL_WARNING " Announce not sent", "The mesh is not ready. Try again.");
     }
+    void onStop() override {
+        asked_ = false;
+        PagedApp::onStop();
+    }
+    // The page's own main control: Announce on the overview, Message on a node.
     bool onAction() override {
-        shell::backend().announce();
+        if (top().kind == kOverview) askAnnounce();
+        else if (top().kind == kNode) messageNode();
+        else return false;
         return true;
     }
 
@@ -45,18 +61,34 @@ protected:
     }
 
 private:
+    void askAnnounce() {
+        if (asked_ && shell::model().mesh.announce_state == AnnounceState::Asked) return;
+        asked_ = true;
+        shell::backend().announce();
+    }
+    const Announce* node() const {
+        for (const auto& x : shell::model().mesh.announces)
+            if (x.hash == selected_) return &x;
+        return nullptr;
+    }
+    void messageNode() {
+        const Announce* a = node();
+        if (a && !a->propagation_node)
+            shell::compose(Kind::Lxmf, a->hash, a->name.empty() ? text::shortHash(a->hash) : a->name);
+    }
+
     void buildOverview(lv_obj_t* pg) {
         Model& m = shell::model();
         const int64_t now = shell::now();
-        w::header(pg, "Mesh", "Announce", [] {
-            shell::backend().announce();
-            shell::toast("Announce sent", "On every interface that is up");
-        });
+        w::header(pg, "Mesh", "Announce", [this] { askAnnounce(); });
         body_ = w::scrollBody(pg);
 
         // One screen, no scrolling (owner, 2026-12-09): the live state of each interface is one page down.
         w::row(body_, m.settings.display_name, "LXMF " + m.mesh.identity_hash, "", {});
-        w::row(body_, "Last announce", "", text::ago(m.mesh.last_announce, now), {});
+        const AnnounceState as = m.mesh.announce_state;
+        w::row(body_, "Last announce", "",
+               as == AnnounceState::Asked ? "asking..." : as == AnnounceState::Queued ? "queued"
+               : as == AnnounceState::Failed ? LV_SYMBOL_WARNING " not sent" : text::ago(m.mesh.last_announce, now), {});
         const Settings& set = m.settings;
         const char* lora = !m.status.lora_ok ? "down" : m.loraTransmits() ? "RX/TX" : "RX only";
         const std::string hub = set.hub_host.empty() ? "no hub"
@@ -126,9 +158,7 @@ private:
     }
 
     void buildNode(lv_obj_t* pg) {
-        const Announce* a = nullptr;
-        for (const auto& x : shell::model().mesh.announces)
-            if (x.hash == selected_) a = &x;
+        const Announce* a = node();
         w::header(pg, a ? (a->name.empty() ? text::shortHash(a->hash) : a->name) : "Node");
         body_ = w::scrollBody(pg);
         if (!a) return;
@@ -142,7 +172,7 @@ private:
         lv_obj_t* r = w::buttonRow(body_);
         const std::string title = an.name.empty() ? text::shortHash(an.hash) : an.name;
         if (!an.propagation_node) {
-            w::button(r, LV_SYMBOL_ENVELOPE " Message", [an, title] { shell::compose(Kind::Lxmf, an.hash, title); },
+            w::button(r, LV_SYMBOL_ENVELOPE " Message", [this] { messageNode(); },
                       true);
             w::button(r, "Add contact", [an, title] {
                 Model& m = shell::model();
@@ -165,6 +195,7 @@ private:
     }
 
     std::string selected_;
+    bool asked_ = false;  // an announce was asked for here and its result not said yet
 };
 
 }  // namespace

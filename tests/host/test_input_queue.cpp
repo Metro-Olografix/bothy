@@ -100,4 +100,62 @@ TEST(burst_is_bounded_and_zero_is_ignored) {
     CHECK(n == InputQueue::kMaxPending);
 }
 
+// The Send button on the screen (review 2026-12-24): a tap in the middle of a burst sent half of it.
+TEST(on_screen_button_waits_for_the_keys_before_it) {
+    InputQueue q;
+    std::string box, sent;
+    for (char c : std::string("0123456789")) q.key(uint32_t(c));
+    q.action([&] {
+        sent = box;
+        box.clear();
+    });
+    q.key('x');  // typed after the tap: the next message
+    for (int i = 0; i < 200 && !q.idle(); ++i) {
+        q.pump([](uint32_t) { return false; }, [](uint8_t) {});
+        uint32_t k;
+        if (q.nextForLvgl(k)) box += char(k);
+    }
+    CHECK(sent == "0123456789");
+    CHECK(box == "x");
+}
+
+TEST(interruption_keeps_the_text_and_drops_the_button) {
+    // 62 keys, Send tapped, then the device locks: 14 bytes were sent and the rest was lost (review 2026-12-24).
+    InputQueue q;
+    std::string typed, box;
+    int sent = 0;
+    for (int i = 0; i < 62; ++i) typed += char('A' + i % 26);
+    for (char c : typed) q.key(uint32_t(c));
+    q.action([&] { ++sent; });
+    q.touch(2);
+    for (int i = 0; i < 14; ++i) {
+        q.pump([](uint32_t) { return false; }, [&](uint8_t) { ++sent; });
+        uint32_t k;
+        if (q.nextForLvgl(k)) box += char(k);
+    }
+    q.pump([](uint32_t) { return false; }, [&](uint8_t) { ++sent; });  // one is with LVGL
+    q.interrupt([&](uint32_t k) { box += char(k); });
+    CHECK(q.idle());
+    CHECK(box == typed);
+    CHECK(sent == 0);
+}
+
+TEST(what_follows_a_lock_key_is_for_the_next_page) {
+    InputQueue q;
+    std::string box, pin;
+    bool locked = false;
+    q.touch(0);
+    for (char c : std::string("1234")) q.key(uint32_t(c));
+    auto pump = [&] {
+        q.pump([&](uint32_t k) { return locked ? (pin += char(k), true) : false; },
+               [&](uint8_t) { q.interrupt([&](uint32_t k) { box += char(k); }); });
+    };
+    pump();
+    uint32_t k;
+    CHECK(!q.nextForLvgl(k));
+    locked = true;  // the shell's next tick
+    pump();
+    CHECK(pin == "1234" && box.empty());
+}
+
 int main() { return bothy_test::runAll(); }

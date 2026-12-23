@@ -11,12 +11,16 @@
 #include <map>
 #include <set>
 #include <string>
+#include <utility>
+#include <vector>
 
 #include "Backend.h"
 #include "net/DataPolicy.h"
 #include "net/LinkPolicy.h"
 #include "net/LinkWatch.h"
 #include "app/RrcBridge.h"
+#include "app/ShutdownRequest.h"
+#include "app/Unsent.h"
 #include "voice/MemoUi.h"
 
 namespace bothy::fw {
@@ -31,7 +35,10 @@ public:
     void locked() override;
 
     uint32_t openConversation(model::Kind kind, const std::string& address, const std::string& title) override;
-    void sendMessage(uint32_t conv, const std::string& text) override;
+    bool sendMessage(uint32_t conv, const std::string& text, std::string& why) override;
+    void dropMessage(uint32_t conv, uint32_t msg) override;
+    bool historyPage(int dir) override;
+    void historyAtNewest(bool at_bottom) override;
     void markRead(uint32_t conv) override;
 
     void dial(const std::string& number) override;
@@ -59,11 +66,11 @@ public:
     void rrcJoin(const std::string& room, bool join) override;
     void rrcOpenRoom(const std::string& room) override;
     void rrcClearHistory(const std::string& room) override;
-    void rrcSend(const std::string& text) override;
+    bool rrcSend(const std::string& text, std::string& why) override;
 
     void wifiScan() override;
-    void restart() override;
-    void powerOff() override;
+    void restart(bool force) override;
+    void powerOff(bool force) override;
     void alert(ui::Alert a) override;
     void setFrontlight(uint8_t level) override;
 
@@ -72,6 +79,31 @@ public:
     void consoleDataStatus();  // `lte`: link, mode, priority and why it would not dial
 
 private:
+    UnsentList unsent_;
+    struct SendDone {
+        uint32_t id, counter;  // the message, and its stored record
+        bool ok;
+    };
+    std::vector<SendDone> sends_done_;  // filled by completions
+    void pollSends(std::vector<ui::Change>& out);
+
+    void shutdown(bool off, bool force);
+    bool flush_failed_ = false;  // the core gave up its writes: its next answer would be "ok" without a flush
+
+    void pollNetResult(model::Model& m, std::vector<ui::Change>& out);
+    void beginMemo();
+    bool mic_off_stop_ = false;  // the microphone was switched off: end and discard the take
+    bool announce_done_ = false;
+
+    // Incoming voice notes already listened to: hashes of peer + record, the last kPlayed, NVS "bothy_ui"/"played".
+    static constexpr size_t kPlayed = 128;
+    std::vector<uint32_t> played_;
+    bool wasPlayed(const std::string& peer, uint32_t counter) const;
+    void setPlayed(const std::string& peer, uint32_t counter);
+    void savePlayed();
+    bool played_dirty_ = false;
+    uint32_t played_at_ = 0;
+
     model::Conversation* find(uint32_t conv);
     model::Conversation& lxmfConversation(const std::string& hex, const std::string& title);
     void pollMesh(model::Model& m, std::vector<ui::Change>& out);

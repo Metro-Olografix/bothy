@@ -6,6 +6,7 @@
 #include <driver/usb_serial_jtag.h>
 #include <esp_timer.h>
 
+#include <algorithm>
 #include <atomic>
 #include <cstdio>
 #include <cstdlib>
@@ -41,7 +42,8 @@ void bothyLoraAntenna(bool external);  // main.cpp: LoRa RF switch, XL9555 P04 (
 // own task and no longer holds the loop.
 static std::atomic<bool> memoForeground{false};
 bool bothyMemoForeground() { return memoForeground.load(); }
-void bothyShutdown(bool off, bool ready);  // main.cpp: restart / power off once the panel is idle
+bothy::fw::ShutdownRequest& bothyShutdown();  // main.cpp: carried out once ready and the panel is idle
+void bothyMicAllow(bool on);               // audio/AudioDevice.cpp: the capture gate
 bool bothyOnUsb();                         // main.cpp: VBUS present (charger REG0B)
 uint32_t bothyEpdRefreshes();              // main.cpp: e-paper refreshes since boot (power log, D38)
 uint16_t bothyRails();                     // main.cpp: XL9555 output word, every rail (power log, D38)
@@ -141,6 +143,10 @@ model::Conversation& FirmwareBackend::lxmfConversation(const std::string& hex, c
 void FirmwareBackend::pollMesh(model::Model& m, std::vector<ui::Change>& out) {
     auto& c = mesh::client();
     const auto& st = c.status();
+    if (announce_done_) {
+        announce_done_ = false;
+        out.push_back({ui::Change::Mesh});
+    }
     if (st.lora != lora_ || st.sd != sd_) {
         lora_ = m.status.lora_ok = st.lora;
         sd_ = m.status.storage_ok = st.sd;
@@ -272,11 +278,20 @@ void FirmwareBackend::pollConversationList(model::Model& m, std::vector<ui::Chan
 void FirmwareBackend::pollHistory(std::vector<ui::Change>& out) {
     if (!open_conv_ || rrc_.roomOpen()) return;  // the window holds an RRC room's lines (RrcBridge)
     auto& h = mesh::client().historyWindow();
+    if (!h.visible() && h.state() == handheld::history::HistoryWindow::State::Exhausted) {
+        if (auto* c = find(open_conv_); c && c->loading) {  // it will not come: do not say "Loading" for ever
+            c->loading = false;
+            out.push_back({ui::Change::Message, c->id, 0, false});
+        }
+    }
     if (!h.visible() || h.revision() == history_revision_) return;
     model::Conversation* conv = find(open_conv_);
     if (!conv) return;
     history_revision_ = h.revision();
     conv->messages.clear();
+    conv->loading = false;
+    conv->older = h.canOlder();
+    conv->newer = h.canNewer();
     for (size_t i = 0; i < h.spanCount(); ++i) {
         const auto* sp = h.span(i);
         if (!sp) continue;
@@ -290,10 +305,45 @@ void FirmwareBackend::pollHistory(std::vector<ui::Change>& out) {
         msg.audio_ms = sp->nativeAudio() ? uint16_t(sp->audioSeconds() * 1000) : 0;
         msg.time = int64_t(sp->timestamp);
         msg.state = msg.outgoing ? delivery(sp->status) : model::Delivery::Received;
+        // The record says whether a propagation node was involved, not which interface carried it.
+        if (msg.outgoing && handheld::messaging::relayStatus(sp->status)) msg.via = model::Via::Propagation;
+        msg.audio_played = msg.audio_ms && !msg.outgoing && wasPlayed(conv->address, sp->counter);
+        // "Send again" needs the exact text: not one that is cut to a window, has a title or needed cleaning.
+        using Span = handheld::history::HistoryWindow::Span;
+        msg.retryable = msg.state == model::Delivery::Failed && !sp->hasAudio() && !sp->unavailable() && t &&
+                        !sp->titleLength && !sp->sourceOffset && !sp->more() && !(sp->flags & Span::Escaped) &&
+                        msg.text.size() == sp->textLength;
         conv->messages.push_back(std::move(msg));
     }
+    unsent_.merge(conv->id, conv->messages, !conv->newer);  // what the store does not show (yet)
     h.acknowledgePublication(history_revision_);
     out.push_back({ui::Change::Message, conv->id, conv->messages.empty() ? 0 : conv->messages.back().id, false});
+}
+
+// The answers to Send. Accepted: the record comes with the next publication of the history window.
+void FirmwareBackend::pollSends(std::vector<ui::Change>& out) {
+    if (sends_done_.empty()) return;
+    const auto done = std::move(sends_done_);
+    sends_done_.clear();
+    for (const auto& d : done) {
+        if (d.ok) {
+            unsent_.accepted(d.id, d.counter);
+            history_revision_ = UINT32_MAX;  // the record may be in the window already
+            continue;
+        }
+        uint32_t id = 0;
+        const model::Message* msg = unsent_.refused(d.id, &id);
+        if (!msg) continue;
+        if (model::Conversation* conv = find(id)) {
+            auto it = std::find_if(conv->messages.begin(), conv->messages.end(),
+                                   [&](const model::Message& m) { return m.id == d.id; });
+            if (it != conv->messages.end()) *it = *msg;
+            else if (!conv->newer) conv->messages.push_back(*msg);
+            out.push_back({ui::Change::Message, conv->id, d.id, false});
+        }
+        ui::shell::toast(LV_SYMBOL_WARNING " Message not sent", "Tap it in the conversation to try again");
+    }
+    unsent_.forgetStored(rrc_.roomOpen() ? 0 : open_conv_);
 }
 
 model::Conversation& FirmwareBackend::smsConversation(const std::string& number) {
@@ -580,6 +630,22 @@ void FirmwareBackend::pollMemo(model::Model& m, std::vector<ui::Change>& out) {
     // hand-over still has to run here or the worker's claim() never succeeds (seen 2026-12-08: "Audio unavailable").
     handheld::voice::AudioCoordinator::instance().poll([] {}, [] {});
     memo_ui_.update(mesh::client().status().memo, true);
+    if (mic_off_stop_) {
+        // Switched off during a take: end it and throw it away, also if the user had asked to send it and that was
+        // not submitted yet. Repeated until the controller got there; the codec gives no samples meanwhile
+        // (AudioDevice). Stop on offer = a recording is on, or its start is still on the way.
+        const auto ph = memo_ui_.status().phase;
+        const bool take = memo_begun_ && !memo_ui_.status().fromMessage &&
+                          (memoOffers(C::Stop) || ph == Phase::Starting || ph == Phase::Recording ||
+                           ph == Phase::Stopping || ph == Phase::Saving || ph == Phase::Review || ph == Phase::Paused);
+        if (!take) {
+            memo_goal_ = MemoGoal::None;
+            mic_off_stop_ = false;
+        } else {
+            if (memo_goal_ != MemoGoal::ConfirmDiscard) memo_goal_ = MemoGoal::Discard;
+            if (memoOffers(C::Stop)) memo_ui_.choose(C::Stop);
+        }
+    }
     switch (memo_goal_) {
         case MemoGoal::Record:
             if (memoOffers(C::Record)) {
@@ -605,6 +671,8 @@ void FirmwareBackend::pollMemo(model::Model& m, std::vector<ui::Change>& out) {
             if (memoOffers(C::ConfirmDiscard)) {
                 memo_ui_.choose(C::ConfirmDiscard);
                 memo_goal_ = MemoGoal::None;
+            } else if (memoOffers(C::Discard) || memoOffers(C::More)) {
+                memo_goal_ = MemoGoal::Discard;  // the menu closed under us (the clip was still being saved)
             }
             break;
         case MemoGoal::None: break;
@@ -635,6 +703,15 @@ void FirmwareBackend::pollMemo(model::Model& m, std::vector<ui::Change>& out) {
         // Codec2 700C frames are 40 ms; the controller's frame count survives the stop (elapsedFrames() does not).
         ms.length_ms = uint16_t(std::min<uint32_t>(std::max(memo_ui_.elapsedFrames(), st.frames) * 40u,
                                                    model::kMemoMaxMs));
+    }
+    if (ms.phase == model::MemoState::Phase::Playing && st.fromMessage && st.incoming) {
+        model::Conversation* conv = find(memo_conv_);
+        if (conv && !wasPlayed(conv->address, st.counter)) {
+            setPlayed(conv->address, st.counter);
+            for (auto& x : conv->messages)
+                if (x.id == ms.msg) x.audio_played = true;
+            out.push_back({ui::Change::Message, conv->id, ms.msg, false});
+        }
     }
     // Phase, conversation or message changes only: a running second counter would rebuild the thread (an e-paper
     // refresh) every second while recording, and taps on Send / Discard got lost in those refreshes.
@@ -816,6 +893,7 @@ void FirmwareBackend::pollData(model::Model& m, uint32_t now_ms, std::vector<ui:
     if (wifi::scanResult(scan)) {
         m.wifi_scan.clear();
         for (const auto& r : scan) m.wifi_scan.push_back({r.ssid, r.rssi, r.secure});
+        m.wifi_scan_problem.clear();
         m.wifi_scanning = false;
         changed = true;
     }
@@ -843,6 +921,10 @@ void FirmwareBackend::pollData(model::Model& m, uint32_t now_ms, std::vector<ui:
     if (changed) out.push_back({ui::Change::Status});
 }
 
+namespace {
+constexpr const char* kSilentScan = "Radio silence is on (Privacy): no scan.";  // a scan transmits probe requests
+}
+
 // RRC (D31): app/RrcBridge.
 void FirmwareBackend::rrcConnect(const std::string& hub) { rrc_.connect(hub); }
 void FirmwareBackend::rrcSaveHub(const std::string& hub, bool saved) { rrc_.saveHub(hub, saved); }
@@ -857,12 +939,19 @@ void FirmwareBackend::rrcOpenRoom(const std::string& room) {
     rrc_.openRoom(room);
 }
 void FirmwareBackend::rrcClearHistory(const std::string& room) { rrc_.clearHistory(room); }
-void FirmwareBackend::rrcSend(const std::string& text) { rrc_.send(text); }
+bool FirmwareBackend::rrcSend(const std::string& text, std::string& why) {
+    if (!rrc_.send(text, why)) return false;
+    if (model_) model_->rrc.sending = true;  // from now, not from the next poll: until then nothing has settled
+    return true;
+}
 
 void FirmwareBackend::wifiScan() {
     if (!model_) return;
-    model_->wifi_scanning = wifi::startScan();
     model_->wifi_scan.clear();
+    model_->wifi_scan_problem.clear();
+    model_->wifi_scanning = wifi::startScan();
+    if (model_->settings.radio_silence) model_->wifi_scan_problem = kSilentScan;
+    else if (!model_->wifi_scanning) model_->wifi_scan_problem = "The scan did not start. Try again.";
 }
 
 void FirmwareBackend::consoleData(bool up) {
@@ -922,10 +1011,16 @@ void FirmwareBackend::poll(model::Model& m, uint32_t now_ms, std::vector<ui::Cha
     if (phone::running()) pollPhone(m, out);
     if (phone::running()) pollData(m, now_ms, out);
     if (!mesh::running()) return;
+    pollNetResult(m, out);
     pollMesh(m, out);
     pollConversationList(m, out);
+    pollSends(out);
     pollHistory(out);
     pollMemo(m, out);
+    if (played_dirty_ && now_ms - played_at_ >= 30000 && m.memo.phase == model::MemoState::Phase::Idle) {
+        savePlayed();
+        played_at_ = now_ms;  // a failed write is tried again later
+    }
     rrc_.poll(m, now_ms, out);
 }
 
@@ -940,9 +1035,14 @@ int64_t FirmwareBackend::now() {
 // TODO(phase C): replace with the KDF-backed check in docs/13-security.md section 6.
 bool FirmwareBackend::unlock(const std::string& pin) {
     stub("ui", "unlock");
-    return pin == "1234";  // the simulator's default PIN
+    const bool ok = pin == "1234";  // the simulator's default PIN
+    if (ok) rrc_.reading(true);
+    return ok;
 }
-void FirmwareBackend::locked() { stub("ui", "locked"); }
+void FirmwareBackend::locked() {
+    rrc_.reading(false);
+    savePlayed();
+}  // an open room stays open, but nobody reads it
 
 uint32_t FirmwareBackend::openConversation(model::Kind kind, const std::string& address, const std::string& title) {
     if (kind == model::Kind::Sms) {
@@ -962,15 +1062,24 @@ uint32_t FirmwareBackend::openConversation(model::Kind kind, const std::string& 
         rrc_.closeRoom();  // the thread takes the core's one history window back from an RRC room (D31)
         open_conv_ = conv.id;
         history_revision_ = UINT32_MAX;
+        conv.loading = true;
+        conv.older = conv.newer = false;
         mesh::client().watchHistory(hex);  // ServiceClient ignores a repeat for the same peer
     }
     return conv.id;
 }
 
-void FirmwareBackend::sendMessage(uint32_t id, const std::string& text) {
+bool FirmwareBackend::sendMessage(uint32_t id, const std::string& text, std::string& why) {
     model::Conversation* conv = find(id);
-    if (conv && conv->kind == model::Kind::Sms && phone::running()) {
-        if (!model_->features.cellular) return;  // D24
+    if (!conv) {
+        why = "Conversation not found";
+        return false;
+    }
+    if (conv->kind == model::Kind::Sms) {
+        if (!model_->features.cellular || !phone::running()) {  // D24
+            why = "SMS is off";
+            return false;
+        }
         model::Message msg;
         msg.id = 0x80000000u | next_msg_id_++;
         msg.outgoing = true;
@@ -979,27 +1088,61 @@ void FirmwareBackend::sendMessage(uint32_t id, const std::string& text) {
         msg.via = model::Via::Cellular;
         msg.state = model::Delivery::Sending;
         const uint32_t client = next_sms_client_++;
-        if (!phone::sendSms(conv->address, text, client)) msg.state = model::Delivery::Failed;
-        else pending_sms_.push_back({client, conv->id, msg.id});
+        if (!phone::sendSms(conv->address, text, client)) {
+            why = "The modem is busy; try again";
+            return false;
+        }
+        pending_sms_.push_back({client, conv->id, msg.id});
         conv->messages.push_back(std::move(msg));
-        return;
+        return true;
     }
-    if (!conv || conv->kind != model::Kind::Lxmf || !mesh::running()) {
-        stub(conv && conv->kind == model::Kind::Sms ? "modem" : "lxmf", "sendMessage");
-        return;
+    if (!mesh::running()) {
+        why = "The mesh is not running";
+        return false;
     }
-    // Shown at once as Queued; the history window replaces it with the stored record and its live status.
+    if (text.size() > handheld::ServiceMailbox::MaxPayload) {
+        why = "Longer than " + std::to_string(handheld::ServiceMailbox::MaxPayload) + " bytes";
+        return false;
+    }
     model::Message msg;
     msg.id = 0x80000000u | next_msg_id_++;  // outside the store's counter*2 ids used by pollHistory
     msg.outgoing = true;
     msg.text = text;
     msg.time = now();
     msg.state = model::Delivery::Queued;
-    conv->messages.push_back(std::move(msg));
     // LTE, if LoRa does not send it within the grace period: net::DataPolicy sees it in the core's queue.
-    mesh::client().action(handheld::Operation::Send, conv->address, text, 0, [](const handheld::Result& r) {
-        Serial.printf("[lxmf] send: outcome %d\n", int(r.outcome));  // never the text (AGENTS.md)
-    });
+    if (!mesh::client().action(handheld::Operation::Send, conv->address, text, 0,
+                               [this, mid = msg.id](const handheld::Result& r) {
+                                   Serial.printf("[lxmf] send: outcome %d\n", int(r.outcome));  // never the text (AGENTS.md)
+                                   sends_done_.push_back({mid, r.key.counter, r.outcome == handheld::Outcome::Ok});
+                               })) {
+        why = "The service is busy; try again";
+        return false;
+    }
+    // Shown at once as Queued; the history window replaces it with the stored record and its live status.
+    unsent_.add(conv->id, msg, conv->messages);
+    conv->messages.push_back(msg);
+    if (id == open_conv_ && !rrc_.roomOpen() && conv->newer) mesh::client().historyWindow().newest();
+    return true;
+}
+
+void FirmwareBackend::dropMessage(uint32_t id, uint32_t mid) {
+    if (!unsent_.drop(mid)) return;
+    if (model::Conversation* conv = find(id)) {
+        auto& v = conv->messages;
+        v.erase(std::remove_if(v.begin(), v.end(), [mid](const model::Message& m) { return m.id == mid; }), v.end());
+    }
+}
+
+// The core's history window holds 8 lines at a time, for the open thread or room; older ones are read from flash.
+bool FirmwareBackend::historyPage(int dir) {
+    if (!mesh::running() || (!open_conv_ && !rrc_.roomOpen())) return false;
+    auto& h = mesh::client().historyWindow();
+    return dir < 0 ? h.older() : h.newer();
+}
+void FirmwareBackend::historyAtNewest(bool at_bottom) {
+    if (rrc_.roomOpen()) rrc_.atNewest(at_bottom);
+    if (mesh::running() && (open_conv_ || rrc_.roomOpen())) mesh::client().historyWindow().setViewportAtNewest(at_bottom);
 }
 
 void FirmwareBackend::markRead(uint32_t id) {
@@ -1042,22 +1185,30 @@ bool peerOf(const model::Conversation* c, uint8_t peer[16]) {
 }
 }  // namespace
 
+// As ratspeak's LvVoicePanel::begin: every completion goes back to MemoUi with its serial. The backend is a static
+// object in main.cpp, so it outlives every service-client callback. Needed to play a note as much as to record one.
+void FirmwareBackend::beginMemo() {
+    if (memo_begun_) return;
+    memo_ui_.begin(this, [](void* ctx, const handheld::memo::Command& cmd, uint32_t serial) {
+        auto* self = static_cast<FirmwareBackend*>(ctx);
+        return mesh::client().memoCommand(cmd, [self, serial](const handheld::Result& r) {
+            self->memo_ui_.acknowledge(serial, r.outcome == handheld::Outcome::Ok ? handheld::memo::Code::Ok
+                                               : r.next ? handheld::memo::Code(r.next)
+                                                        : handheld::memo::Code::Busy);
+        }) != 0;
+    });
+    memo_begun_ = true;
+}
+
 void FirmwareBackend::startMemo(uint32_t conv) {
     uint8_t peer[16];
     if (!mesh::running() || !peerOf(find(conv), peer)) return stub("memo", "startMemo (no LXMF peer)");
-    if (!memo_begun_) {
-        // As ratspeak's LvVoicePanel::begin: every completion goes back to MemoUi with its serial. The backend is a
-        // static object in main.cpp, so it outlives every service-client callback.
-        memo_ui_.begin(this, [](void* ctx, const handheld::memo::Command& cmd, uint32_t serial) {
-            auto* self = static_cast<FirmwareBackend*>(ctx);
-            return mesh::client().memoCommand(cmd, [self, serial](const handheld::Result& r) {
-                self->memo_ui_.acknowledge(serial, r.outcome == handheld::Outcome::Ok ? handheld::memo::Code::Ok
-                                                   : r.next ? handheld::memo::Code(r.next)
-                                                            : handheld::memo::Code::Busy);
-            }) != 0;
-        });
-        memo_begun_ = true;
+    if (!model_->settings.mic) {  // the UI says it too; this also covers the console
+        Serial.println("[memo] refused: the microphone is off (Settings > Privacy)");
+        return;
     }
+    beginMemo();
+    mic_off_stop_ = false;
     memo_conv_ = conv;
     memo_ui_.open(peer);
     memo_goal_ = MemoGoal::Record;
@@ -1067,22 +1218,63 @@ void FirmwareBackend::stopMemo(bool send) {
     using C = handheld::memo::Ui::Choice;
     if (!memo_begun_) return;
     if (memoOffers(C::Stop)) memo_ui_.choose(C::Stop);
-    memo_goal_ = send ? MemoGoal::Send : MemoGoal::Discard;
+    memo_goal_ = send && !mic_off_stop_ ? MemoGoal::Send : MemoGoal::Discard;
 }
 
 void FirmwareBackend::playMemo(uint32_t conv, uint32_t msg) {
     uint8_t peer[16];
-    if (!memo_begun_ || !peerOf(find(conv), peer) || (msg & 0x80000000u)) return;
+    if (!mesh::running() || !peerOf(find(conv), peer) || (msg & 0x80000000u)) return;
+    beginMemo();
     memo_conv_ = conv;
     memo_ui_.toggleMessage(peer, msg / 2, (msg & 1) != 0);  // pollHistory: id = counter * 2 + incoming
 }
 
+namespace {
+uint32_t noteHash(const std::string& peer, uint32_t counter) {  // FNV-1a
+    uint32_t h = 2166136261u;
+    for (char c : peer) h = (h ^ uint8_t(c)) * 16777619u;
+    for (int i = 0; i < 4; ++i) h = (h ^ uint8_t(counter >> (8 * i))) * 16777619u;
+    return h;
+}
+}  // namespace
+
+bool FirmwareBackend::wasPlayed(const std::string& peer, uint32_t counter) const {
+    return std::find(played_.begin(), played_.end(), noteHash(peer, counter)) != played_.end();
+}
+
+void FirmwareBackend::setPlayed(const std::string& peer, uint32_t counter) {
+    played_.push_back(noteHash(peer, counter));
+    if (played_.size() > kPlayed) played_.erase(played_.begin());
+    played_dirty_ = true;
+    played_at_ = millis();
+}
+
+// Written together, 30 s after the last note started and with no note on, or when the device locks or shuts down: a
+// flash write stalls the UI loop, and this used to do one per note right after the tap.
+void FirmwareBackend::savePlayed() {
+    if (!played_dirty_) return;
+    Preferences p;
+    if (!p.begin("bothy_ui", false)) return;
+    p.putBytes("played", played_.data(), played_.size() * sizeof played_[0]);
+    p.end();
+    played_dirty_ = false;
+}
+
 void FirmwareBackend::announce() {
     if (!mesh::running()) return stub("rns", "announce");
-    mesh::client().action(handheld::Operation::Announce, "", "", 0, [this](const handheld::Result& r) {
-        if (r.outcome == handheld::Outcome::Ok && model_) model_->mesh.last_announce = now();
-        Serial.printf("[rns] announce from UI: outcome %d\n", int(r.outcome));
+    if (!model_) return;
+    model_->mesh.announce_state = model::AnnounceState::Asked;
+    const uint32_t id = mesh::client().action(handheld::Operation::Announce, "", "", 0, [this](const handheld::Result& r) {
+        // Ok also covers an announce that waits for the radio: only the detail tells (DeviceService.cpp).
+        const bool ok = r.outcome == handheld::Outcome::Ok, queued = ok && !strcmp(r.detail, "Announce queued");
+        model_->mesh.announce_state = !ok ? model::AnnounceState::Failed
+                                      : queued ? model::AnnounceState::Queued : model::AnnounceState::Sent;
+        if (ok && !queued) model_->mesh.last_announce = now();
+        announce_done_ = true;
+        Serial.printf("[rns] announce from UI: outcome %d%s\n", int(r.outcome), queued ? " (queued)" : "");
     });
+    if (!id) model_->mesh.announce_state = model::AnnounceState::Failed;
+    announce_done_ = true;  // poll() tells the page
 }
 void FirmwareBackend::syncPropagation() {
     if (!mesh::running()) return stub("rns", "syncPropagation");
@@ -1155,8 +1347,12 @@ void FirmwareBackend::loadSettings(model::Model& m) {
         applied_modem_power_ = st.modem_power;
         st.uplink_priority = model::UplinkPriority(p.getUChar("uplink", uint8_t(st.uplink_priority)) % 4);
         st.lora_external_antenna = p.getBool("loraext", st.lora_external_antenna);
+        played_.resize(std::min(p.getBytesLength("played") / sizeof(uint32_t), kPlayed));
+        if (!played_.empty()) p.getBytes("played", played_.data(), played_.size() * sizeof(uint32_t));
         p.end();
     }
+    bothyMicAllow(m.settings.mic);
+    wifi::setSilent(m.settings.radio_silence);
     bothyLoraAntenna(m.settings.lora_external_antenna);
     // Saved Wi-Fi networks (D29): NVS "bothy_wifi", plaintext until phase C (D13).
     if (p.begin("bothy_wifi", false)) {
@@ -1198,6 +1394,9 @@ void FirmwareBackend::applyModemPower(bool on) {
 }
 
 void FirmwareBackend::saveSettings(const model::Settings& s) {
+    // First of all, before anything that takes time: no more samples, and pollMemo discards the take.
+    bothyMicAllow(s.mic);
+    if (!s.mic) mic_off_stop_ = true;
     Preferences p;
     if (p.begin(kUiNs, false)) {
         p.putUChar("preview", uint8_t(s.lock_preview));
@@ -1218,6 +1417,11 @@ void FirmwareBackend::saveSettings(const model::Settings& s) {
         p.putUChar("uplink", uint8_t(s.uplink_priority));
         p.putBool("loraext", s.lora_external_antenna);
         p.end();
+    }
+    wifi::setSilent(s.radio_silence);
+    if (model_ && s.radio_silence && model_->wifi_scanning) {
+        model_->wifi_scanning = false;
+        model_->wifi_scan_problem = kSilentScan;
     }
     bothyLoraAntenna(s.lora_external_antenna);
     if (p.begin("bothy_wifi", false)) {
@@ -1244,7 +1448,14 @@ void FirmwareBackend::saveSettings(const model::Settings& s) {
     ns.hub_ifac_pass = s.hub_ifac.passphrase;
     ns.stamps_enforced = s.stamps_enforced;
     ns.ratchets_enforced = s.ratchets_enforced;
-    if (mesh::running() && ns != mesh::netSettings()) mesh::setNetSettings(ns);
+    if (mesh::running() && ns != mesh::netSettings()) {
+        const auto old = mesh::netSettings();
+        const bool lora = ns.lora_ifac_name != old.lora_ifac_name || ns.lora_ifac_pass != old.lora_ifac_pass;
+        const bool hub = ns.hub_ifac_name != old.hub_ifac_name || ns.hub_ifac_pass != old.hub_ifac_pass;
+        mesh::setNetSettings(ns);
+        if (model_ && lora) model_->lora_ifac = model::IfacState::Pending;
+        if (model_ && hub) model_->hub_ifac = model::IfacState::Pending;
+    }
     if (model_) applyModemPower(s.modem_power);  // kill switch (docs/13 §9)
     if (!mesh::running()) return;
     // Name (announce app data, LXMF display name) and TX power go through the core's settings transaction.
@@ -1279,29 +1490,75 @@ void FirmwareBackend::saveContact(const model::Contact& ct) {
     }
 }
 
-// Power menu: the core's maintenance barrier (Operation::Restart / PowerOff) quiesces the radio and finishes the
-// storage writes, then main.cpp restarts or cuts the battery path. main.cpp also proceeds after 8 s without an answer.
-void FirmwareBackend::restart() {
-    bothyShutdown(false, !mesh::running());
-    if (mesh::running())
-        mesh::client().action(handheld::Operation::Restart, "", "", 0, [](const handheld::Result& r) {
-            Serial.printf("[pwr] mesh quiesced for restart: outcome %d\n", int(r.outcome));
-            bothyShutdown(false, true);
-        });
+// The access codes were applied, or refused: Settings then goes back to the one in force. Never logs them.
+void FirmwareBackend::pollNetResult(model::Model& m, std::vector<ui::Change>& out) {
+    using model::IfacState;
+    if (m.lora_ifac != IfacState::Pending && m.hub_ifac != IfacState::Pending) return;
+    const auto res = mesh::netResult();
+    if (res.pending) return;
+    const auto ns = mesh::netSettings();
+    bool refused = false;
+    if (m.lora_ifac == IfacState::Pending) {
+        m.lora_ifac = res.lora_refused ? IfacState::Refused : IfacState::InForce;
+        m.settings.lora_ifac = {ns.lora_ifac_name, ns.lora_ifac_pass};
+        refused |= res.lora_refused;
+    }
+    if (m.hub_ifac == IfacState::Pending) {
+        m.hub_ifac = res.hub_refused ? IfacState::Refused : IfacState::InForce;
+        m.settings.hub_ifac = {ns.hub_ifac_name, ns.hub_ifac_pass};
+        refused |= res.hub_refused;
+    }
+    if (refused) ui::shell::toast(LV_SYMBOL_WARNING " Access code refused", "The previous setting stays in use");
+    out.push_back({ui::Change::Settings});
 }
-void FirmwareBackend::powerOff() {
+
+// Power menu: the core's maintenance barrier (Operation::Restart / PowerOff) quiesces the radio and finishes the
+// storage writes, then main.cpp restarts or cuts the battery path. If that fails nothing is cut: the UI says so and
+// only `force` goes ahead (also main.cpp's, when it takes longer than 20 s).
+void FirmwareBackend::shutdown(bool off, bool force) {
+    auto& request = bothyShutdown();
+    savePlayed();
+    if (force || !mesh::running()) {
+        if (force) Serial.println("[pwr] forced by the user: pending writes may be lost");
+        request.now(off);
+        return ui::shell::shutdownReady(off);
+    }
+    if (flush_failed_)  // the core would now answer "ok" without writing anything
+        return ui::shell::shutdownFailed(off, "Saving failed before, and the mesh has stopped.", false);
+    const uint32_t id = request.begin(off, millis());
+    if (!id) {  // the same writes serve both; what is done afterwards is the latest choice
+        if (request.ready()) return ui::shell::shutdownReady(request.off());
+        return ui::shell::shutdownFailed(off, "The last request is still saving.", true);
+    }
+    const uint32_t op = mesh::client().action(
+        off ? handheld::Operation::PowerOff : handheld::Operation::Restart, "", "", 0,
+        [this, id](const handheld::Result& r) {
+            auto& req = bothyShutdown();
+            // Only this text means that everything was written (MaintenanceOperation.cpp): after a failed barrier
+            // the core answers Ok without a flush.
+            const bool ok = r.outcome == handheld::Outcome::Ok && !strcmp(r.detail, "Ready to restart");
+            const bool busy = r.outcome == handheld::Outcome::NotReady || r.outcome == handheld::Outcome::Stale;
+            if (!ok && !busy) flush_failed_ = true;
+            const bool counts = req.done(id, ok);
+            Serial.printf("[pwr] mesh quiesced: outcome %d%s\n", int(r.outcome), counts ? "" : " (overruled)");
+            if (!counts) return;
+            if (ok) ui::shell::shutdownReady(req.off());
+            else ui::shell::shutdownFailed(req.off(), busy ? "The mesh is busy." : "Saving the messages failed.", false);
+        });
+    if (!op) {
+        request.done(id, false);
+        ui::shell::shutdownFailed(off, "The mesh is busy.", false);
+    }
+}
+void FirmwareBackend::restart(bool force) { shutdown(false, force); }
+void FirmwareBackend::powerOff(bool force) {
     // Cutting the battery path does nothing while USB powers the device: say so before stopping anything.
     if (bothyOnUsb()) {
         Serial.println("[pwr] power off refused: USB connected");
         ui::shell::powerOffFailed("USB is connected. Unplug it, then power off.");
         return;
     }
-    bothyShutdown(true, !mesh::running());
-    if (mesh::running())
-        mesh::client().action(handheld::Operation::PowerOff, "", "", 0, [](const handheld::Result& r) {
-            Serial.printf("[pwr] mesh quiesced for power off: outcome %d\n", int(r.outcome));
-            bothyShutdown(true, true);
-        });
+    shutdown(true, force);
 }
 
 // Haptics (DRV2605, main.cpp bothyHaptic). Effects from the datasheet table (hal/Haptics.h); ringing is the modem's.

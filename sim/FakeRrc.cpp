@@ -10,6 +10,8 @@
 
 #include <cstdio>
 
+#include "Text.h"
+
 using namespace bothy::model;
 
 namespace {
@@ -73,7 +75,7 @@ void FakeBackend::rrcShowRoom() {
     r.lines.clear();
     for (const auto& rl : rrc_lines_)
         if (rl.room == r.open_room) r.lines = rl.lines;
-    if (RrcRoom* room = rrcRoom(r.open_room)) room->unread = 0;
+    if (RrcRoom* room = rrcRoom(r.open_room); room && !locked_ && at_newest_) room->unread = 0;
 }
 
 void FakeBackend::rrcAdd(const std::string& room, RrcLine line, bool incoming) {
@@ -89,7 +91,10 @@ void FakeBackend::rrcAdd(const std::string& room, RrcLine line, bool incoming) {
     Rrc& r = m_->rrc;
     if (room == r.open_room) {
         r.lines = target->lines;
-        emit(Change::RrcLines, 0, line.id, incoming);
+        // Behind the lock screen, or below what the reader has on screen: not read.
+        if (RrcRoom* rm = rrcRoom(room); rm && incoming && (locked_ || !at_newest_)) ++rm->unread;
+        emit(Change::RrcLines, 0, line.id, incoming && at_newest_);
+        if (incoming && !at_newest_) emit(Change::Rrc, 0, 0, true);  // as the firmware's RrcBridge
     } else if (incoming) {
         if (RrcRoom* rm = rrcRoom(room)) ++rm->unread;
         emit(Change::Rrc, 0, 0, true);
@@ -181,6 +186,15 @@ void FakeBackend::rrcDirectory() {
     after(900, [this, gen] {
         if (gen != rrc_gen_) return;
         Rrc& rr = m_->rrc;
+        if (dir_fails_) {
+            dir_fails_ = false;
+            rr.directory_pending = false;
+            rr.directory_problem = rr.directory.empty() ? "The hub did not send its list. Tap Refresh."
+                                                        : "No answer to the refresh: this list may be old.";
+            emit(Change::Rrc);
+            return;
+        }
+        rr.directory_problem.clear();
         rr.directory.clear();
         for (const auto& t : kDirectory) rr.directory.push_back({t.room, t.topic});
         rr.directory_pending = false;
@@ -188,7 +202,8 @@ void FakeBackend::rrcDirectory() {
     });
 }
 
-void FakeBackend::rrcJoin(const std::string& room, bool join) {
+void FakeBackend::rrcJoin(const std::string& typed, bool join) {
+    const std::string room = bothy::text::roomName(typed);  // as the core
     Rrc& r = m_->rrc;
     if (!r.online() || room.empty()) {
         r.notice = room.empty() ? "Check the entered value" : "Hub unavailable";
@@ -223,6 +238,7 @@ void FakeBackend::rrcJoin(const std::string& room, bool join) {
 
 void FakeBackend::rrcOpenRoom(const std::string& room) {
     if (room != m_->rrc.open_room) std::printf("[rrc] %u ms: open room '%s'\n", unsigned(now_ms_), room.c_str());
+    if (room != m_->rrc.open_room) at_newest_ = true;
     m_->rrc.open_room = room;
     rrcShowRoom();
     emit(Change::RrcLines);
@@ -240,19 +256,17 @@ void FakeBackend::rrcClearHistory(const std::string& room) {
     emit(Change::Rrc);
 }
 
-void FakeBackend::rrcSend(const std::string& text) {
+bool FakeBackend::rrcSend(const std::string& text, std::string& why) {
     Rrc& r = m_->rrc;
     std::printf("[rrc] %u ms: send %u bytes to %s\n", unsigned(now_ms_), unsigned(text.size()), r.open_room.c_str());
     const RrcRoom* rm = r.room(r.open_room);
     if (!r.online() || !rm || rm->state != RrcRoomState::Joined || r.sending || text.empty()) {
-        r.notice = !r.online() ? "Hub unavailable" : "Join this channel first";
-        emit(Change::Rrc);
-        return;
+        why = !r.online() ? "Hub unavailable" : "Join this channel first";
+        return false;
     }
-    if (text.size() > r.body_limit) {
-        r.notice = "Too long for this hub or radio packet";
-        emit(Change::Rrc);
-        return;
+    if (text.size() > r.body_limit || service_busy_) {
+        why = service_busy_ ? "Busy; try again" : "Too long for this hub or radio packet";
+        return false;
     }
     RrcLine l;
     l.outgoing = true;
@@ -275,7 +289,10 @@ void FakeBackend::rrcSend(const std::string& text) {
                     if (x.id == id) x.state = fails ? Delivery::Failed : Delivery::Delivered;
         Rrc& rr = m_->rrc;
         rr.sending = false;
-        if (fails) rr.notice = "Not sent; text kept";
+        if (fails) {
+            ++rr.send_refused;
+            rr.send_error = "The hub did not take it";
+        }
         if (rr.open_room == room) rrcShowRoom();
         emit(Change::RrcLines, 0, id, false);
         emit(Change::Rrc);
@@ -289,6 +306,7 @@ void FakeBackend::rrcSend(const std::string& text) {
                 rrcAdd(room, reply, true);
             });
     });
+    return true;
 }
 
 bool FakeBackend::rrcInject(const std::string& name) {

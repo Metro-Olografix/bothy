@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <esp_netif.h>
+#include <esp_wifi.h>
 
 #include "Text.h"
 #include "app/DataLink.h"
@@ -28,6 +29,7 @@ bool waitingRound = false;
 std::string joined;
 bool scanning = false;
 bool scanTurnedRadioOn = false;
+bool silent = false;
 
 void radio(bool on) {
     if (on == radioOn) return;
@@ -144,7 +146,18 @@ std::string ssid() { return st == State::Connected || st == State::Connecting ? 
 int8_t rssi() { return st == State::Connected ? int8_t(WiFi.RSSI()) : 0; }
 esp_netif_obj* netif() { return radioOn || allowed ? reinterpret_cast<esp_netif_obj*>(WiFi.STA.netif()) : nullptr; }
 
+void setSilent(bool on) {
+    silent = on;
+    if (!on || !scanning) return;
+    esp_wifi_scan_stop();
+    WiFi.scanDelete();
+    scanning = scanTurnedRadioOn = false;
+    if (!allowed) radio(false);
+    Serial.println("[wifi] scan stopped (radio silence)");
+}
+
 bool startScan() {
+    if (silent) return false;
     if (scanning) return true;
     if (!radioOn) {
         radio(true);

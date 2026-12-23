@@ -21,6 +21,12 @@ struct Hooks {
     // A key is about to go into a focused text field: the panel refreshes as soon as it is free and holds the wear
     // full refresh until typing stops (EpdRefreshPolicy::typing, D33).
     void (*typing)() = nullptr;
+    // Run `fn` once the keys typed so far have reached their text field: InputQueue::action. Without it: at once.
+    void (*after_input)(std::function<void()> fn) = nullptr;
+    // The page goes away while keys may still wait: InputQueue::interrupt.
+    void (*interrupt_input)(void (*type)(uint32_t)) = nullptr;
+    // Another page, dialog or layout is on its way to the panel: TouchGate::changed.
+    void (*screen_changed)() = nullptr;
 };
 
 struct Options {
@@ -51,7 +57,17 @@ void activity();  // any touch: resets the auto-lock timer
 // the BOOT button on the device (touch drags are slow on e-paper) and PageDown/PageUp in the simulator.
 void scrollPage(int dir);
 
+// The backend could not finish its writes for a restart or power off (or not in time): brings the UI back, says why
+// and offers to do it anyway (Backend::restart / powerOff with force). still_trying: it may yet finish by itself.
+void shutdownFailed(bool power_off, const std::string& why, bool still_trying);
+// It finished: the last picture before the restart or the power cut.
+void shutdownReady(bool power_off);
+
 // ---- for apps
+bool appVisible();  // the app is on screen and the device unlocked: somebody can read it
+void afterInput(std::function<void()> fn);  // see Hooks::after_input; dropped if the device locks meanwhile
+void interruptInput();  // before a page or dialog replaces the one being typed in (Hooks::interrupt_input)
+void screenChanged();
 model::Model& model();
 Backend& backend();
 int64_t now();          // wall clock, unix seconds (0 = unknown)
@@ -69,10 +85,10 @@ void toast(const std::string& title, const std::string& text);
 void sync();  // "sync now": asks to enable on-demand data first if it is off
 const char* version();
 void requestFullRefresh();
-void settingsChanged();
+void settingsChanged();  // after a change of model().settings: saves them, redraws the status bar and the page
 // The power menu (app list > Power): restart or power off. powerOffFailed() brings the UI back after the backend
 // could not cut the power (USB connected) and says why.
 void powerMenu();
-void powerOffFailed(const std::string& why);  // after an app edited model().settings: saves them and redraws the status bar
+void powerOffFailed(const std::string& why);
 
 }  // namespace bothy::ui::shell

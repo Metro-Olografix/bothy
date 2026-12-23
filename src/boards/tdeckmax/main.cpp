@@ -32,6 +32,7 @@
 #include "BootScreen.h"
 #include "EpdFlush.h"
 #include "InputQueue.h"
+#include "TouchGate.h"
 #include "TouchKeyFilter.h"
 #include "Shell.h"
 #include "Theme.h"
@@ -124,6 +125,7 @@ bothy::hal::Keyboard keyboard;
 bothy::hal::Touch touch;
 bothy::hal::Haptics haptics;
 bothy::hal::TouchReport lastTouch;  // pointer state for LVGL
+bothy::ui::TouchGate gate;    // no taps on a page the panel does not show yet (src/ui/TouchGate.h)
 bothy::ui::InputQueue input;  // keyboard + touch keys in press order: shell first, then LVGL (src/ui/InputQueue.h)
 bothy::entropy::EspEntropySource entropySource;
 bothy::entropy::Entropy entropy(entropySource);
@@ -204,7 +206,7 @@ void keypadRead(lv_indev_drv_t*, lv_indev_data_t* data) {
 void pointerRead(lv_indev_drv_t*, lv_indev_data_t* data) {
     data->point.x = lv_coord_t(lastTouch.x < kW ? lastTouch.x : kW - 1);
     data->point.y = lv_coord_t(lastTouch.y < kH ? lastTouch.y : kH - 1);
-    data->state = lastTouch.down ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
+    data->state = gate.filter(lastTouch.down) ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
 }
 
 void pollTouch() {
@@ -283,17 +285,14 @@ bool bothyGnssPower(bool on) {
 uint32_t bothyEpdRefreshes() { return panel.policy().partialCount() + panel.policy().fullCount(); }
 uint16_t bothyRails() { return expander.outputs(); }
 
-// Power menu (FirmwareBackend::restart / powerOff). `ready` = the mesh reported it is quiesced; without that answer
-// the shutdown goes ahead after 8 s anyway. The loop runs it once the panel has drawn the last frame.
+// Power menu (FirmwareBackend::restart / powerOff). It goes ahead only once the mesh reported that its writes are
+// done, or when the user chose to force it: until 2026-12-24 a failed flush, or 8 s without an answer, counted as
+// success. The loop runs it once the panel has drawn the last frame.
 namespace {
-uint8_t shutdownKind = 0;  // 0 none, 1 restart, 2 power off
-uint32_t shutdownAt = 0;
+bothy::fw::ShutdownRequest shutdownRequest;
+constexpr uint32_t kShutdownTellMs = 20000;  // the core's own deadline is 120 s
 }  // namespace
-void bothyShutdown(bool off, bool ready) {
-    if (!shutdownKind) shutdownAt = millis() + 8000;
-    shutdownKind = off ? 2 : 1;
-    if (ready) shutdownAt = millis();
-}
+bothy::fw::ShutdownRequest& bothyShutdown() { return shutdownRequest; }
 
 // FirmwareBackend::alert(): one DRV2605 effect (hal/Haptics.h). UI task only.
 // The DRV2605 leaves standby to play and goes back only when busy() sees the effect over (0.6 mA against 1.9 uA,
@@ -433,8 +432,8 @@ void pollConsole() {
                     bothy::model::Ifac& f = lora ? st.lora_ifac : st.hub_ifac;
                     f = off ? bothy::model::Ifac{} : bothy::model::Ifac{name, pass};
                     bothy::ui::shell::settingsChanged();
-                    Serial.printf("[rns] IFAC for %s %s (saved, applied live)\n", lora ? "LoRa" : "the hub",
-                                  off ? "removed" : "set");
+                    Serial.printf("[rns] IFAC for %s: %s asked; the result follows\n", lora ? "LoRa" : "the hub",
+                                  off ? "removal" : "change");
                 }
                 std::memset(line, 0, sizeof line);
                 std::memset(pass, 0, sizeof pass);
@@ -659,6 +658,9 @@ void startShell() {
     bothy::ui::shell::Hooks hooks;
     hooks.request_full_refresh = requestFullRefresh;
     hooks.typing = typing;
+    hooks.after_input = [](std::function<void()> fn) { input.action(std::move(fn)); };
+    hooks.interrupt_input = [](void (*type)(uint32_t)) { input.interrupt(type); };
+    hooks.screen_changed = [] { gate.changed(millis()); };
     bothy::ui::shell::Options so;
     // D13: no boot passphrase and no lock with real effect until phase C, so the device starts unlocked.
     so.start_locked = false;
@@ -934,9 +936,23 @@ void pollBench(uint32_t now) {
 }
 
 void runShutdown(uint32_t now) {
-    if (!shutdownKind || int32_t(now - shutdownAt) < 0 || !panel.idle(now)) return;
-    const bool off = shutdownKind == 2;
-    shutdownKind = 0;
+    if (!shutdownRequest.ready()) {
+        if (shutdownRequest.late(now, kShutdownTellMs)) {
+            Serial.println("[pwr] the writes are not finished after 20 s: asking the user");
+            bothy::ui::shell::shutdownFailed(shutdownRequest.off(), "Saving is taking longer than expected.", true);
+        }
+        return;
+    }
+    // LVGL draws the last picture after this call: two passes, then the panel.
+    static uint8_t passes = 0;
+    if (passes < 2) {
+        ++passes;
+        return;
+    }
+    if (!panel.idle(now)) return;
+    passes = 0;
+    const bool off = shutdownRequest.off();
+    shutdownRequest.taken();
     bothy::fw::powerlog::flush();  // D38: the rows still in RAM reach the card before the power goes
     chargerHiz(false);             // a bench run must not leave the USB input off
     // Both ways the modem is shut down with AT+CPOF first: the next boot cuts its rail (expanderSafeDefaults), and
@@ -991,6 +1007,10 @@ void loop() {
     keepMemoAlive();  // a thread redraw can take ~0.5 s; the panel's refresh no longer holds the loop (D33)
     mark(5);
     panel.tick(now);
+    {
+        const uint32_t drawn = millis();
+        gate.update(lv_disp_get_default()->inv_p == 0, panel.policy().pending(), panel.busy(drawn), drawn);
+    }
     mark(6);
     if (::bothyMemoForeground() && t[6] - t[0] > 1500)
         Serial.printf("[memo] UI loop %lu ms: console %lu, mesh %lu, input %lu, shell %lu, lvgl %lu, panel %lu\n",
@@ -1001,7 +1021,7 @@ void loop() {
     rearmUiWakePins();
     const uint8_t why = uint8_t((int32_t(uiBusyUntil - end) > 0 ? 1 : 0) | (::bothyMemoForeground() ? 2 : 0) |
                                 (lastTouch.down ? 4 : 0) | (!panel.idle(end) ? 8 : 0) | (touchMasked ? 16 : 0) |
-                                (bootMasked ? 32 : 0));
+                                (bootMasked ? 32 : 0) | (!gate.open() ? 64 : 0));
     const bool busy = why != 0;
     ++uiPasses;
     uiBusyWhy |= why;

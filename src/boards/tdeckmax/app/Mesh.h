@@ -48,6 +48,12 @@ struct NetSettings {
 const char* posixTimezone();                  // the POSIX TZ string in use (settings, else Central European time)
 NetSettings netSettings();                    // UI task: in force, or the edit being applied
 void setNetSettings(const NetSettings& ns);   // UI task: apply live; saved once the service task accepted it
+// The last setNetSettings(). pending: not applied yet. *_refused: the core did not take that access code, and the one
+// before it stays in force (netSettings() returns it).
+struct NetResult {
+    bool pending = false, lora_refused = false, hub_refused = false;
+};
+NetResult netResult();                        // UI task
 bool hubConfigured();
 // GNSS state for the status bar, updated by the service task: satellites in use (-1 = receiver off or silent)
 // and whether the last GGA reported a fix.

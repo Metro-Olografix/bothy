@@ -94,6 +94,7 @@ std::mutex netLock;
 NetSettings pendingNet;
 std::atomic<bool> netPending{false};
 NetSettings current;
+std::atomic<bool> loraRefused{false}, hubRefused{false};  // written before netPending is cleared
 using bothy::net::IfacGate;
 IfacGate ifacGates[RS_HANDHELD_IFAC_SLOTS] = {};  // Blocked until configured
 
@@ -328,6 +329,8 @@ void pollNetSettings() {
     if (!applyHub(want)) return;  // retried next poll
     const NetSettings applied = applyPolicy(want, current);
     if (applied != current) storeNet(applied);
+    loraRefused = applied.lora_ifac_name != want.lora_ifac_name || applied.lora_ifac_pass != want.lora_ifac_pass;
+    hubRefused = applied.hub_ifac_name != want.hub_ifac_name || applied.hub_ifac_pass != want.hub_ifac_pass;
     std::lock_guard<std::mutex> g(netLock);
     current = applied;
     if (pendingNet == want) netPending = false;
@@ -764,6 +767,7 @@ void setNetSettings(const NetSettings& ns) {
 }
 
 const char* posixTimezone() { return posixTz(); }
+NetResult netResult() { return {netPending.load(), loraRefused.load(), hubRefused.load()}; }
 bool hubConfigured() { return hubSet; }
 void setUplinkUp(bool up, bool metered) {
     static uint32_t changes = 0;  // UI task only; a new number for every change, so that no socket outlives its uplink

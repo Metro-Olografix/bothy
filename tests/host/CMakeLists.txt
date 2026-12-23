@@ -141,6 +141,25 @@ target_compile_options(test_touch_keys PRIVATE ${WARN} $<$<BOOL:${BOTHY_SANITIZE
 target_link_options(test_touch_keys PRIVATE $<$<BOOL:${BOTHY_SANITIZE}>:${SAN}>)
 add_test(NAME touch_keys COMMAND test_touch_keys)
 
+# Taps count only for the page the panel shows (src/ui/TouchGate.h, review 2026-12-24).
+add_executable(test_touch_gate test_touch_gate.cpp)
+target_include_directories(test_touch_gate PRIVATE ${BOTHY_ROOT}/src)
+target_compile_options(test_touch_gate PRIVATE ${WARN} $<$<BOOL:${BOTHY_SANITIZE}>:${SAN}>)
+target_link_options(test_touch_gate PRIVATE $<$<BOOL:${BOTHY_SANITIZE}>:${SAN}>)
+add_test(NAME touch_gate COMMAND test_touch_gate)
+
+# Messages between Send and their record; restart and power off requests (app/Unsent.h, app/ShutdownRequest.h).
+add_executable(test_unsent test_unsent.cpp)
+target_include_directories(test_unsent PRIVATE ${BOTHY_ROOT}/src ${BOTHY_ROOT}/src/ui ${BOTHY_ROOT}/src/boards/tdeckmax)
+target_compile_options(test_unsent PRIVATE ${WARN} $<$<BOOL:${BOTHY_SANITIZE}>:${SAN}>)
+target_link_options(test_unsent PRIVATE $<$<BOOL:${BOTHY_SANITIZE}>:${SAN}>)
+add_test(NAME unsent COMMAND test_unsent)
+add_executable(test_shutdown_request test_shutdown_request.cpp)
+target_include_directories(test_shutdown_request PRIVATE ${BOTHY_ROOT}/src ${BOTHY_ROOT}/src/ui ${BOTHY_ROOT}/src/boards/tdeckmax)
+target_compile_options(test_shutdown_request PRIVATE ${WARN} $<$<BOOL:${BOTHY_SANITIZE}>:${SAN}>)
+target_link_options(test_shutdown_request PRIVATE $<$<BOOL:${BOTHY_SANITIZE}>:${SAN}>)
+add_test(NAME shutdown_request COMMAND test_shutdown_request)
+
 # RRC hubs kept across a reboot (src/core/protocol/RrcHubStore.h, 2026-12-10).
 add_executable(test_rrc_hub_store test_rrc_hub_store.cpp)
 target_include_directories(test_rrc_hub_store PRIVATE ${BOTHY_ROOT}/src/core)

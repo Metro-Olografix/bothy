@@ -327,6 +327,9 @@ who/when) — idea for "Later", not a commitment.
   previews off on the lock screen by default.
 - **Duress PIN** and **wrong-PIN shred** (§6).
 - **Privacy modes** wired to the XL9555: modem off (P00), GNSS off (P02), LoRa TX off or RX-only, ES8311 mic path off.
+  **As built (2026-12-24):** Settings > Privacy > Microphone is a *software* switch: `voice/AudioDevice` refuses every
+  capture, the console's included, and a take in progress is stopped and discarded. No XL9555 pin is known to cut the
+  ES8311 microphone's supply, so the UI no longer claims a power rail. Radio silence also refuses and stops Wi-Fi scans.
 - **No USB data while locked:** in release builds the USB-Serial-JTAG console is either compiled out or limited to
   a signed-update protocol that only works when unlocked.
 - **Wipe on tamper?** The board has no tamper switch; the IMU (BHI260AP) could detect case opening only

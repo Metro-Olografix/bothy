@@ -34,6 +34,7 @@ std::string ssid();  // connected / being joined
 int8_t rssi();
 esp_netif_obj* netif();                 // the station netif, nullptr before the first start
 
+void setSilent(bool on);                     // radio silence: no scan starts, and a running one is stopped
 bool startScan();                            // async; turns the radio on for the scan if it is off
 bool scanResult(std::vector<ScanResult>& out);  // true once, when a scan finished
 
