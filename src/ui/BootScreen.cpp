@@ -13,11 +13,12 @@ namespace {
 constexpr lv_coord_t kScreenW = 240;
 
 // Vertical layout (px from top). The art and wordmark sit high so the status block below never overlaps them.
-constexpr lv_coord_t kHouseY = 12;      // 192x161 → ends at 173
-constexpr lv_coord_t kWordmarkY = 182;  // 168x40 → ends at 222
-constexpr lv_coord_t kStagesY = 238;
-constexpr lv_coord_t kStatusY = 254;    // Montserrat 14, ~17 px line
-constexpr lv_coord_t kWarnY = 276;      // Montserrat 12, ~15 px line
+constexpr lv_coord_t kHouseY = 6;       // 192x161 → ends at 167
+constexpr lv_coord_t kWordmarkY = 174;  // 168x40 → ends at 214
+constexpr lv_coord_t kStagesY = 226;
+constexpr lv_coord_t kStatusY = 241;    // Montserrat 14, ~17 px line
+constexpr lv_coord_t kWarnY = 260;      // Montserrat 12, ~15 px line
+constexpr lv_coord_t kOriginY = 283;    // Montserrat 12: where Bothy comes from (docs/00)
 constexpr lv_coord_t kVersionBottomPad = 5;
 
 constexpr lv_coord_t kBox = 10;  // stage square size
@@ -127,6 +128,8 @@ void show(const char* const* labels, uint8_t count, const char* version) {
     s.status = makeLabel(s.screen, theme::kFontBody, kStatusY);
     lv_label_set_text(s.status, "Starting...");
     s.warn = makeLabel(s.screen, theme::kFontSmall, kWarnY);
+
+    lv_label_set_text(makeLabel(s.screen, theme::kFontSmall, kOriginY), "Abruzzo Off-Grid - olografix.org");
 
     lv_obj_t* ver = lv_label_create(s.screen);
     lv_obj_set_style_text_font(ver, theme::kFontSmall, 0);
