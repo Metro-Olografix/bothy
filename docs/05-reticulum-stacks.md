@@ -166,10 +166,12 @@ in the Rust core, `protocol/src/netpolicy.rs`):
   times as long. The few path-request stamps timed on the device (0.3 to 6 s) suggest some 25 000 hashes/s, so about 20 min
   of work and 40 min of clock time on average; that rate may be off by a factor of 2 to 3. The search has a long tail: 5% of
   the identities need more than 3 times the average. Once per identity. The device logs the real figure.
+  Measured on the owner's unit (2026-12-24): 30 M candidates in 1568 s of work (about 19 000 hashes/s), value 25.79,
+  accepted by Python RNS 1.6.1 with enforcement on, over LoRa.
 
 ## Delivery behaviour (code review fixes, 2026-12-24)
 
-Host-tested where marked; none of it has run on the device yet.
+Host-tested where marked; on the device only what tools/e2e covers has run.
 
 - **Route on a dead interface:** when the learned path points to an interface that is down (hub disconnected) and
   another one is up, the path is dropped and requested on every live interface: 7 requests in the first minute, then
