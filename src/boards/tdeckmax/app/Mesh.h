@@ -72,6 +72,37 @@ struct AnnounceStamp {
     uint16_t value_fp = 0;    // 256 = 1.0: the value held, else the value searched for
 };
 AnnounceStamp announceStamp();
+// What the interfaces carried and what became of announces and messages (Tools, D45), as the service task last saw it.
+struct Traffic {
+    uint32_t lora_rx_ms = 0, lora_tx_ms = 0, hub_rx_ms = 0;  // millis() of the last frame, 0 = never
+    int16_t lora_rssi = 0;                                   // of the last LoRa frame heard
+    float lora_snr = 0;
+    uint32_t heard = 0, sent = 0;                            // announces since boot
+    uint32_t failed = 0;                                     // messages that failed since boot
+};
+Traffic traffic();
+// The range test's question (Tools, D45): the console's `probe`. UI task. `id` comes back in the reply; a new question
+// replaces one that has not gone out yet.
+void probe(const uint8_t dest[16], uint32_t id, bool position);
+// Takes the question back: its stamp, its place in a queue. Only a frame already on the air goes out.
+void probeCancel(uint32_t id);
+// UI task: run `writer` once on the storage worker (app/ToolsLog). Nothing happens while the mesh is not running.
+void writeLog(void (*writer)());
+struct ProbeReply {
+    uint32_t id = 0;
+    bool sent = false, answered = false;  // !sent: refused, or its stamp took too long
+    bool lora = false;                    // the answer came over LoRa, else over the hub
+    uint32_t ms = 0;
+    uint8_t hops = 0;
+    int16_t rssi = 0;
+    float snr = 0;
+    bool position = false;                // asked for with this question, and there was a fix
+    double lat = 0, lon = 0;
+};
+bool probeReply(ProbeReply& out);  // UI task: true once per reply
+// The receiver stays on and reports the position with each reply. RAM only: never in NVS, off after a boot.
+void probePosition(bool on);
+bool probeHasFix();
 bool hubConnected();                          // the TCP interface to the hub is connected (updated by the service task)
 // D29: an IP uplink (Wi-Fi or LTE) is active. A change of uplink calls reconnectHub(): a TCP connection is bound to
 // the link it was opened on, so the hub opens a new one over the new default netif.

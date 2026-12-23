@@ -42,6 +42,7 @@
 #include "app/DebugConsole.h"
 #include "app/Mesh.h"
 #include "app/PowerLog.h"
+#include "app/ToolsLog.h"
 #include "app/PowerManager.h"
 #include "app/RrcConsole.h"
 #include "app/Telephony.h"
@@ -953,6 +954,7 @@ void runShutdown(uint32_t now) {
     passes = 0;
     const bool off = shutdownRequest.off();
     shutdownRequest.taken();
+    bothy::fw::toolslog::flush();
     bothy::fw::powerlog::flush();  // D38: the rows still in RAM reach the card before the power goes
     chargerHiz(false);             // a bench run must not leave the USB input off
     // Both ways the modem is shut down with AT+CPOF first: the next boot cuts its rail (expanderSafeDefaults), and

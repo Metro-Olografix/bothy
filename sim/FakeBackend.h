@@ -9,6 +9,8 @@
 //  - "Base camp" is an echo bot: every LXMF message sent to it is answered after a few seconds.
 //  - A message whose text contains "fail" fails; "refuse" is refused by the service after it was accepted; more than
 //    4096 bytes, or --event service_busy, is refused at once.
+//  - Tools (D45): the range test gets a scripted mix of answers; --event quiet (nobody on LoRa), hub (the hub stops
+//    or starts answering), clock (the clock is not set), lora (the radio fails).
 //  - An access code whose passphrase contains "refuse" is refused by the core.
 //  - --event flush_fail: the next restart / power off cannot finish its writes; flush_stall: it takes 30 s.
 //  - Base camp has two older pages of history (BOOT held).
@@ -22,6 +24,8 @@
 #include "Backend.h"
 #include "net/DataPolicy.h"
 #include "net/LinkPolicy.h"
+#include "net/NetEvents.h"
+#include "net/RangeTest.h"
 
 class FakeBackend final : public bothy::ui::Backend {
 public:
@@ -78,6 +82,9 @@ public:
     void rrcOpenRoom(const std::string& room) override;
     void rrcClearHistory(const std::string& room) override;
     bool rrcSend(const std::string& text, std::string& why) override;
+    void rangeStart(const std::string& dest, const std::string& name) override;
+    void rangeStop() override;
+    void rangePosition(bool on) override;
     void wifiScan() override;
     void restart(bool force) override;
     void powerOff(bool force) override;
@@ -109,6 +116,7 @@ private:
     void modemOn();
     void pollData(uint32_t now_ms);
     void pollWifi(bool allowed);
+    void pollTools(uint32_t now_ms);  // Tools (D45): model.diag, model.events, model.range
     void dataDown();
     // RRC (D31), sim/FakeRrc.cpp: a scripted hub. Lines of every room live here; the open room's are copied into
     // model.rrc.lines.
@@ -167,4 +175,13 @@ private:
     uint32_t scan_gen_ = 0, shutdown_gen_ = 0;
     bool saving_ = false, shutdown_off_ = false;
     int rrc_rot_ = 0;
+    // Tools (D45)
+    bothy::net::NetWatch net_watch_;
+    bothy::net::RangeTest range_;
+    uint32_t tools_at_ = 0, boot_ms_ = 0;
+    uint32_t lora_rx_ms_ = 0, lora_tx_ms_ = 0, uplink_ms_ = 0;  // 0 = never
+    uint32_t heard_ = 0, sent_ = 0, failed_ = 0, link_changes_ = 0;
+    uint32_t range_gen_ = 0;
+    int range_rot_ = 0;
+    bool clock_off_ = false, quiet_ = false, hub_deaf_ = false;  // --event clock, quiet, hub
 };

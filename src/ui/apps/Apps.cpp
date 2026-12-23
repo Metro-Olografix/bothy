@@ -3,7 +3,8 @@
 namespace bothy::ui {
 
 std::vector<App*> apps::createAll() {
-    return {apps::makeMessages(), apps::makeRooms(), apps::makePhone(), apps::makeContacts(), apps::makeMesh(), apps::makeSettings()};
+    return {apps::makeMessages(), apps::makeRooms(), apps::makePhone(), apps::makeContacts(), apps::makeMesh(),
+            apps::makeTools(), apps::makeSettings()};
 }
 
 namespace apps {

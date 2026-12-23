@@ -127,6 +127,17 @@ foreach(t gnss_policy power_row)
   add_test(NAME ${t} COMMAND test_${t})
 endforeach()
 
+# Tools (D45): the event log, the range test's timing, and the verdict of the Status page.
+foreach(t net_events range_test health probe_watch)
+  add_executable(test_${t} test_${t}.cpp)
+  target_include_directories(test_${t} PRIVATE ${BOTHY_ROOT}/src ${BOTHY_ROOT}/src/ui)
+  target_compile_options(test_${t} PRIVATE ${WARN} $<$<BOOL:${BOTHY_SANITIZE}>:${SAN}>)
+  target_link_options(test_${t} PRIVATE $<$<BOOL:${BOTHY_SANITIZE}>:${SAN}>)
+  add_test(NAME ${t} COMMAND test_${t})
+endforeach()
+target_include_directories(test_probe_watch PRIVATE ${BOTHY_ROOT}/src/core)
+target_sources(test_health PRIVATE ${BOTHY_ROOT}/src/ui/Health.cpp ${BOTHY_ROOT}/src/ui/Text.cpp)
+
 # Key order between the shell and LVGL (src/ui/InputQueue.h, owner report 2026-12-09: half-sent messages).
 add_executable(test_input_queue test_input_queue.cpp)
 target_include_directories(test_input_queue PRIVATE ${BOTHY_ROOT}/src)

@@ -24,6 +24,7 @@ struct TxLease {
     uint32_t receiptGeneration = 0;
     uint8_t interfaceId = UINT8_MAX;
     uint8_t receiptSlot = UINT8_MAX;
+    uint8_t probe = 0;  // BOTHY (D45): ProbeWatch mark, 0 = an ordinary frame
     TxReceipt receipt() const { return {receiptGeneration, receiptSlot}; }
     void setReceipt(TxReceipt value) { receiptGeneration = value.generation; receiptSlot = value.slot; }
 };

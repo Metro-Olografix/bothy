@@ -3,7 +3,10 @@
 
 #include <cstdint>
 #include <deque>
+#include <functional>
 #include <vector>
+
+struct RadioTxGate { bool (*admit)(void*) = nullptr; void* context = nullptr; };  // SX1262::endPacket
 
 struct FakeRadio {
     // Test side
@@ -42,7 +45,14 @@ struct FakeRadio {
     }
     size_t write(uint8_t b) { _tx.push_back(b); return 1; }
     size_t write(const uint8_t* p, size_t n) { _tx.insert(_tx.end(), p, p + n); return n; }
-    int endPacket(bool) { sent.push_back(_tx); txDone = txTimeout = false; return online; }
+    using TxGate = RadioTxGate;
+    static constexpr int TxCancelled = -2;
+    std::function<void()> beforeTx;  // while the driver waits for the bus or BUSY
+    int endPacket(bool, TxGate gate = {}) {
+        if (beforeTx) beforeTx();
+        if (gate.admit && !gate.admit(gate.context)) return TxCancelled;
+        sent.push_back(_tx); txDone = txTimeout = false; return online;
+    }
     bool isTxBusy() { return online && !txDone && !txTimeout; }
     bool txFailed() const { return !online || (txTimeout && !txDone); }
     void receive() {

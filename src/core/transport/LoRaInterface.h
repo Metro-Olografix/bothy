@@ -58,6 +58,9 @@ public:
     // Drops old receipts through the old hook before changing ownership.
     void setReceiptHook(void* context, handheld::TxReceiptHook hook);
     uint32_t generation() const { return _generation; }
+    // BOTHY (D45): the last marked frame (TxLease::probe) whose transmission really started, and when.
+    uint8_t probeStarted(uint32_t& at) const { at = _probeStartedMs; return _probeStarted; }
+    void forgetProbe() { _probeStarted = 0; }
 
     float airtimeUtilization() const;
 
@@ -93,9 +96,9 @@ private:
     handheld::TxOffer send_outgoing(const uint8_t* data, size_t len,
                                    const handheld::TxLease* lease = nullptr);
     // Deferred: a packet is arriving or waits to be read. Failed: the radio did not take the frame, try again later.
-    // Refused: this frame can never go out.
-    enum class TxStart : uint8_t { Started, Deferred, Failed, Refused };
-    TxStart transmitNow(const uint8_t* data, size_t len);
+    // Refused: this frame can never go out. Cancelled: a marked frame (TxLease::probe) retired at the last moment; RX is on.
+    enum class TxStart : uint8_t { Started, Deferred, Failed, Refused, Cancelled };
+    TxStart transmitNow(const uint8_t* data, size_t len, const handheld::TxLease* lease = nullptr);
     bool channelClear();
     void retire(const char* cause);
     void activeTxFailed();
@@ -153,6 +156,9 @@ private:
     handheld::TxReceiptHook _receiptHook = nullptr;
     bool _notifying = false, _changingOwner = false;
     bool queueLive(const QueuedFrame& frame) const;
+    uint8_t _probeStarted = 0;
+    uint32_t _probeStartedMs = 0;
+    void noteStarted(uint8_t probe);
     uint32_t _nextTxMs = 0;
     bool _pacingActive = false;
 

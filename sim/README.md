@@ -9,11 +9,11 @@ Runs the real Bothy UI code (`src/ui/`) on LVGL 8.3.11 inside an SDL2 window, wi
 
 After the boot screen the simulator runs the whole UI, driven by a fake backend that plays the part of the modem,
 Reticulum/LXMF, the voice-note pipeline and the power manager. It shows only features implemented below the UI
-(`docs/10`): LXMF messages with voice notes, public warnings (IT-alert), contacts, the mesh
-and settings. Cellular calls and SMS are frozen by D24 (2026-12-08), like in the firmware (`BOTHY_CELLULAR=0`):
-`--cellular` shows their UI again. The 112 call is off as well for now (D39); `--emergency` shows it. Deferred scope (Wi-Fi, messenger gateway, D1) and features with nothing behind
+(`docs/10`): LXMF messages with voice notes, public warnings (IT-alert), contacts, Rooms (RRC), the mesh,
+Tools and settings. Cellular calls and SMS are frozen by D24 (2026-12-08), like in the firmware (`BOTHY_CELLULAR=0`):
+`--cellular` shows their UI again. The 112 call is off as well for now (D39); `--emergency` shows it. Deferred scope (messenger gateway, D1) and features with nothing behind
 them yet (notes) are not in the UI. Like the device, the simulator starts unlocked (D13: no boot passphrase until encryption
-lands); the lock screen and PIN still exist as UI. The demo GIF above predates these changes.
+lands); the lock screen and PIN still exist as UI.
 
 The UI aims for as little friction and distraction as possible:
 
@@ -23,9 +23,9 @@ The UI aims for as little friction and distraction as possible:
   as counts. No status bar. The same face is the
   lock screen; the PIN pad appears only when you touch the screen or press a key (a digit counts as the first
   PIN digit) and goes away again after 20 s.
-- **Circle** goes from the face to the app list (Messages, Phone, Contacts, Mesh, Settings, Lock), and back. From
+- **Circle** goes from the face to the app list (Messages, Rooms, Contacts, Mesh, Tools, Settings, Lock, Power), and back. From
   inside an app it goes to the app list, so switching apps takes two presses. Unlocking lands on the app list too.
-  On the face, a letter opens its app directly; the app list shows the letter of each (M, R, C, E, S; L locks).
+  On the face, a letter opens its app directly; the app list shows the letter of each (M, R, C, E, T, S; L locks).
 - **New messages only buzz.** Their counts show on the face and in the app list. Banners over the open app are
   opt-in (Settings > Display). Settings > Privacy > Home screen chooses between no message icons, counts
   (default) and counts plus the newest message's text. Calls, public warnings and a low battery are the only
@@ -44,7 +44,7 @@ cmake --build sim/build -j
 ./sim/build/bothy_sim                 # window, 2x scale; lock-screen PIN is 1234
 ./sim/build/bothy_sim --no-lock --demo
 ./sim/build/bothy_sim --scale 3 --fail storage --fail lora="SX1262 busy timeout"
-ctest --test-dir sim/build            # host tests (refresh policy, text helpers)
+ctest --test-dir sim/build            # host tests (refresh policy, text helpers, read state, Tools)
 ```
 
 Offline: after `scripts/fetch-references.sh`, add
@@ -82,7 +82,7 @@ the battery is charging (the `charge` event), as on USB on the device.
 | typed text, Enter, Backspace | the shell first (PIN, app letters, send in a thread, call on the keypad), then the focused field |
 | Esc | back (from the app list: the face) |
 | Tab / Shift+Tab, Up / Down | move the keyboard focus (the device has no arrows or trackball; this stands in for its key combos) |
-| letters on the face or app list | **M**essages, **R**ooms, **C**ontacts, M**e**sh, **S**ettings, **L**ock (**P**hone with `--cellular`); s**Y**nc (propagation node) on the app list |
+| letters on the face or app list | **M**essages, **R**ooms, **C**ontacts, M**e**sh, **T**ools, **S**ettings, **L**ock (**P**hone with `--cellular`); s**Y**nc (propagation node) on the app list |
 | Ctrl+1 … Ctrl+9 | incoming SMS, incoming call, incoming LXMF, incoming voice note, remote hang-up, announce heard, battery 8 %, pull/insert the SIM+SD tray, public warning |
 | F4 | keyboard mic key: start / send a voice note in an LXMF conversation (D21) |
 | F5 / F6 / F7 / F8 / F9 | reboot / outline the last refreshed area (red partial, blue full) / full refresh / screenshot / lock |
@@ -95,9 +95,10 @@ Times count from the moment the shell starts (after the boot screen). Names: `sm
 `memo` (incoming voice note), `rrc` (a line in a joined RRC room, D31; scripted hub in `FakeRrc.cpp`), `rrc_connect`
 (connect to the scripted hub; never at boot, D32), `rrc_drop` (RRC connection lost, back after 3 s), `rrc_dir_fail` (the next
 room list does not come), `service_busy` (toggle: every send is refused at once), `flush_fail` / `flush_stall` (the
-next restart or power off cannot finish its writes / needs 30 s), `hangup`, `announce`, `battery=N`, `charge`, `tray`, plus input: `tap=X,Y`, `type=TEXT`,
+next restart or power off cannot finish its writes / needs 30 s), `lora` (toggle: the radio fails), `hub` (toggle: the hub stops answering), `clock` (toggle: the clock is not
+set), `quiet` (toggle: nobody is heard on LoRa), `hangup`, `announce`, `battery=N`, `charge`, `tray`, plus input: `tap=X,Y`, `type=TEXT`,
 `key=enter|esc|tab|up|down|left|right|bksp`, `touch=left|center|right`, `scroll=down|up`, `lock`, `open=APP`
-(`messages`, `rrc`, `phone`, `contacts`, `mesh`, `settings`). A tap before the panel shows the page is ignored, as on
+(`messages`, `rrc`, `phone`, `contacts`, `mesh`, `tools`, `settings`). A tap before the panel shows the page is ignored, as on
 the device: leave about 2 s after a change of page. Example: a headless tour that unlocks,
 opens Messages and receives a call, with one BMP per panel refresh:
 
@@ -125,6 +126,8 @@ Deterministic and scripted; timings only aim to feel plausible and are **not** m
 - Wi-Fi (D29): a scan finds "Casa", "Rifugio" (secured) and "Guest" (open); a saved network among them joins in
   1.5 s (a password containing "wrong" fails). The uplink priority from Settings decides whether the hub goes over
   Wi-Fi or LTE; a change of uplink reconnects the hub (2 s).
+- Tools (D45): the status follows the simulated links; a range test gets a fixed mix of answers (every fourth question
+  stays unanswered, and with the hub connected some answers come from it).
 - Pulling the tray removes both SIM and SD card (`docs/08`, inferred).
 - Logs follow the firmware rule: no phone numbers, no message text.
 
@@ -150,6 +153,8 @@ Deterministic and scripted; timings only aim to feel plausible and are **not** m
   minutes, the clock changes once per minute.
 - A page is rebuilt from the Model whenever its data changes. That is cheap for the panel, because the refresh
   policy works on the pixels that actually changed.
+- Ages on a page (Tools) are looked at every 10 s and shown in whole minutes, so the panel refreshes at most once a
+  minute for them.
 - Navigation and rebuilds are deferred to the next `shell::tick()`, so a click handler never deletes its own button.
 
 ## Layout
@@ -162,7 +167,8 @@ src/ui/            portable UI (LVGL + standard C++, no Arduino)
   App.*            App API from docs/15 §2 (lifecycle) + PagedApp helper
   Widgets.*        rows, buttons, text areas, modal dialogs, keyboard focus groups
   Text.*           untrusted-text sanitiser, font folding, SMS length, time formatting
-  apps/            Messages, Phone, Contacts, Mesh, Settings
+  Health.*         the verdict of Tools > Status, in words
+  apps/            Messages, Rooms, Phone, Contacts, Mesh, Tools, Settings
   BootScreen.*, Theme.*, lv_conf.h, assets/
 src/epd/           EpdRefreshPolicy: when/how to refresh; shared by simulator and device
 sim/               SDL2 host: main.cpp, EpdPanelSim (panel model), FakeBoot (boot sequence),

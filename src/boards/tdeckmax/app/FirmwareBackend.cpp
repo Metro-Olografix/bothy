@@ -20,6 +20,7 @@
 #include "app/PowerLog.h"
 #include "app/PowerManager.h"
 #include "app/Telephony.h"
+#include "app/ToolsLog.h"
 #include "config/AnnounceInterval.h"
 #include "config/BoardConfig.h"
 #include "hal/ClockConfidence.h"
@@ -191,7 +192,7 @@ void FirmwareBackend::pollMesh(model::Model& m, std::vector<ui::Change>& out) {
             a.hops = n.hops;
             a.rssi = int16_t(n.rssi);
             a.snr = n.snr;
-            a.heard = wall ? wall - int64_t((now - n.lastSeen) / 1000) : 0;
+            a.heard = wall && n.lastSeen ? wall - int64_t((now - n.lastSeen) / 1000) : 0;
             m.mesh.announces.push_back(std::move(a));
         }
         mesh_changed = true;
@@ -872,6 +873,7 @@ void FirmwareBackend::pollData(model::Model& m, uint32_t now_ms, std::vector<ui:
         Serial.printf("[net] uplink %s\n", active == model::Uplink::Wifi ? "Wi-Fi" : active == model::Uplink::Lte ? "LTE" : "none");
         m.status.uplink = active;
         uplink_at_ = now_ms;
+        ++link_changes_;
         if (mesh::running()) {
             mesh::setUplinkUp(active != model::Uplink::None, active == model::Uplink::Lte);
             if (active != model::Uplink::None) mesh::reconnectHub();
@@ -923,6 +925,149 @@ void FirmwareBackend::pollData(model::Model& m, uint32_t now_ms, std::vector<ui:
 
 namespace {
 constexpr const char* kSilentScan = "Radio silence is on (Privacy): no scan.";  // a scan transmits probe requests
+}
+
+// ---------------------------------------------------------------- Tools (D45)
+
+void FirmwareBackend::addEvent(net::NetEventKind kind, uint32_t a, uint32_t b) {
+    net::NetEvent e;
+    e.kind = kind;
+    e.a = uint16_t(std::min<uint32_t>(a, UINT16_MAX));
+    e.b = uint16_t(std::min<uint32_t>(b, UINT16_MAX));
+    e.utc = now();
+    e.up_s = uint32_t(esp_timer_get_time() / 1000000);
+    if (model_) model_->events.add(e);
+    toolslog::event(net::eventRow(e));
+    events_new_ = true;
+}
+
+// Once a second, from the UI loop's own passes: ages, and what changed since the last look.
+void FirmwareBackend::pollTools(model::Model& m, uint32_t now_ms, std::vector<ui::Change>& out) {
+    pollRange(m, now_ms, out);
+    if (!tools_at_ || now_ms - tools_at_ >= 1000) {
+        tools_at_ = now_ms | 1;
+        const bool mesh_on = mesh::running();
+        const auto t = mesh_on ? mesh::traffic() : mesh::Traffic{};
+        const uint32_t ms = millis();
+        const auto age = [ms](uint32_t at) {  // the other task may have written it after `ms` was read
+            return !at ? model::kNever : int32_t(ms - at) < 0 ? 0 : (ms - at) / 1000;
+        };
+        auto& d = m.diag;
+        d.up = uint32_t(esp_timer_get_time() / 1000000);
+        d.queued = mesh_on ? uint32_t(std::max<int32_t>(mesh::client().status().queued, 0)) : 0;
+        d.lora_rx = age(t.lora_rx_ms);
+        d.lora_tx = age(t.lora_tx_ms);
+        d.lora_rssi = t.lora_rssi;
+        d.lora_snr = t.lora_snr;
+        d.hub_rx = age(t.hub_rx_ms);
+        d.uplink = m.status.uplink == model::Uplink::None ? model::kNever : (now_ms - uplink_at_) / 1000;
+        d.lte_redials = watch_.redials();
+        d.stamp = model::StampState(uint8_t(mesh::announceStamp().state));
+
+        using S = net::NetSnapshot;
+        S s;
+        s.lora = m.status.lora_ok;
+        s.wifi = m.status.wifi == model::WifiState::Connected;
+        s.wifi_off = m.status.wifi == model::WifiState::Off;
+        switch (m.status.modem) {
+            case model::ModemState::Off: s.modem = S::Modem::Off; break;
+            case model::ModemState::Booting: s.modem = S::Modem::Starting; break;
+            case model::ModemState::Registering: s.modem = S::Modem::Searching; break;
+            case model::ModemState::Idle: s.modem = S::Modem::Registered; break;
+            case model::ModemState::NoSim: s.modem = S::Modem::NoSim; break;
+            case model::ModemState::Error: s.modem = S::Modem::Error; break;
+        }
+        s.lte = m.status.data == model::DataLink::Up         ? S::Lte::Up
+                : m.status.data == model::DataLink::Starting ? S::Lte::Starting
+                                                             : S::Lte::Down;
+        s.lte_wanted = data_.wantUp();
+        s.lte_redials = watch_.redials();
+        s.hub = m.status.hub_up;
+        s.uplink = net::Uplink(uint8_t(m.status.uplink));
+        s.link_changes = link_changes_;
+        s.heard = t.heard;
+        s.sent = t.sent;
+        s.failed = t.failed;
+        if (mesh_on) {
+            using P = handheld::propagation::SyncStatus;
+            const auto sync = mesh::client().status().propagation.status;
+            if (sync == P::Complete) s.sync = S::Sync::Done;
+            else if (uint8_t(sync) > uint8_t(P::Complete)) s.sync = S::Sync::Failed;
+        }
+        net_watch_.step(s, now_ms, [this](net::NetEventKind k, uint32_t a, uint32_t b) { addEvent(k, a, b); });
+        d.hub = m.status.hub_up ? (now_ms - net_watch_.hubSince()) / 1000 : model::kNever;
+        d.hub_drops = net_watch_.hubDrops();
+    }
+    if (events_new_) {
+        events_new_ = false;
+        out.push_back({ui::Change::Events});
+    }
+    toolslog::tick(now_ms);
+}
+
+void FirmwareBackend::pollRange(model::Model& m, uint32_t now_ms, std::vector<ui::Change>& out) {
+    if (range_.step(now_ms, m.settings.radio_silence, mesh::running() && m.status.lora_ok)) {
+        range_asked_utc_ = now();
+        mesh::probe(range_dest_, ++range_probe_, m.range.position);
+        range_.sent();
+    }
+    mesh::ProbeReply r;
+    if (mesh::probeReply(r) && r.id == range_probe_) {
+        net::RangeAnswer a;
+        a.answered = r.answered;
+        a.lora = r.lora;
+        a.ms = r.ms;
+        a.hops = r.hops;
+        a.rssi = r.rssi;
+        a.snr = r.snr;
+        a.utc = range_asked_utc_;
+        if (!r.sent) range_.unsent();
+        else if (range_.result(a))
+            toolslog::range(net::rangeRow(a, uint32_t(esp_timer_get_time() / 1000000), m.range.dest,
+                                          r.position && m.range.position, r.lat, r.lon));
+    }
+    const auto& st = range_.state();
+    auto& was = m.range.state;
+    const bool fix = m.range.position && mesh::probeHasFix();
+    if (st.running == was.running && st.waiting == was.waiting && st.asked == was.asked && st.end == was.end &&
+        fix == m.range.fix)
+        return;
+    if (was.running && !st.running) {
+        endRange();
+        addEvent(net::NetEventKind::RangeEnd, uint32_t(st.by_lora) + st.by_hub, st.asked);
+        toolslog::soon();
+    }
+    was = st;
+    m.range.fix = fix;
+    out.push_back({ui::Change::Range});
+}
+
+void FirmwareBackend::rangeStart(const std::string& dest, const std::string& name) {
+    if (!model_ || !mesh::running() || dest.size() != 32 ||
+        !handheld::storage::decodeHex(dest.data(), dest.size(), range_dest_, sizeof range_dest_))
+        return;
+    ++range_probe_;  // a late reply to an earlier test does not count
+    model_->range.dest = dest;
+    model_->range.name = name;
+    range_.start(millis());
+    model_->range.state = range_.state();
+    if (!range_.state().running) return endRange();  // this hour's questions are used up
+    mesh::probePosition(model_->range.position);
+    addEvent(net::NetEventKind::RangeStart, 0, 0);
+}
+// However a test ends: its question is taken back, and the next one starts without the position again.
+void FirmwareBackend::endRange() {
+    mesh::probeCancel(range_probe_);
+    mesh::probePosition(false);
+    if (model_) model_->range.position = model_->range.fix = false;
+}
+void FirmwareBackend::rangeStop() {
+    if (!range_.state().running) return;
+    range_.stop(net::RangeEnd::Stopped);
+    endRange();  // at once; pollRange tells the page and the log
+}
+void FirmwareBackend::rangePosition(bool on) {
+    if (model_ && !range_.state().running) model_->range.position = on;  // the receiver goes on with the test
 }
 
 // RRC (D31): app/RrcBridge.
@@ -1010,6 +1155,7 @@ void FirmwareBackend::poll(model::Model& m, uint32_t now_ms, std::vector<ui::Cha
     applyModemPower(m.settings.modem_power);
     if (phone::running()) pollPhone(m, out);
     if (phone::running()) pollData(m, now_ms, out);
+    pollTools(m, now_ms, out);
     if (!mesh::running()) return;
     pollNetResult(m, out);
     pollMesh(m, out);
@@ -1347,7 +1493,7 @@ void FirmwareBackend::loadSettings(model::Model& m) {
         applied_modem_power_ = st.modem_power;
         st.uplink_priority = model::UplinkPriority(p.getUChar("uplink", uint8_t(st.uplink_priority)) % 4);
         st.lora_external_antenna = p.getBool("loraext", st.lora_external_antenna);
-        played_.resize(std::min(p.getBytesLength("played") / sizeof(uint32_t), kPlayed));
+        played_.resize(!p.isKey("played") ? 0 : std::min(p.getBytesLength("played") / sizeof(uint32_t), kPlayed));
         if (!played_.empty()) p.getBytes("played", played_.data(), played_.size() * sizeof(uint32_t));
         p.end();
     }
@@ -1453,6 +1599,7 @@ void FirmwareBackend::saveSettings(const model::Settings& s) {
         const bool lora = ns.lora_ifac_name != old.lora_ifac_name || ns.lora_ifac_pass != old.lora_ifac_pass;
         const bool hub = ns.hub_ifac_name != old.hub_ifac_name || ns.hub_ifac_pass != old.hub_ifac_pass;
         mesh::setNetSettings(ns);
+        if (hub || ns.hub_host != old.hub_host || ns.hub_port != old.hub_port) ++link_changes_;
         if (model_ && lora) model_->lora_ifac = model::IfacState::Pending;
         if (model_ && hub) model_->hub_ifac = model::IfacState::Pending;
     }

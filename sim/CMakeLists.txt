@@ -33,7 +33,7 @@ file(GLOB BOTHY_UI_SOURCES CONFIGURE_DEPENDS
   ${BOTHY_ROOT}/src/ui/assets/*.c
 )
 add_library(bothy_ui STATIC ${BOTHY_UI_SOURCES})
-target_include_directories(bothy_ui PUBLIC ${BOTHY_ROOT}/src/ui)
+target_include_directories(bothy_ui PUBLIC ${BOTHY_ROOT}/src/ui ${BOTHY_ROOT}/src)  # src: net/ (D45)
 target_link_libraries(bothy_ui PUBLIC lvgl)
 target_compile_options(bothy_ui PRIVATE -Wall -Wextra)
 
@@ -66,3 +66,10 @@ target_link_libraries(test_read_state PRIVATE bothy_ui)
 target_include_directories(test_read_state PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${BOTHY_ROOT}/src)
 target_compile_options(test_read_state PRIVATE -Wall -Wextra)
 add_test(NAME read_state COMMAND test_read_state)
+
+# Tools (D45): when the range test goes on and when it ends.
+add_executable(test_tools tests/test_tools.cpp FakeBackend.cpp FakeRrc.cpp)
+target_link_libraries(test_tools PRIVATE bothy_ui)
+target_include_directories(test_tools PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${BOTHY_ROOT}/src)
+target_compile_options(test_tools PRIVATE -Wall -Wextra)
+add_test(NAME tools COMMAND test_tools)

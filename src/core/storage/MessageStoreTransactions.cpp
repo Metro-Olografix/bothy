@@ -256,6 +256,7 @@ void MessageStore::poll(bool allowMaintenanceIo) {
     }
     pollVoiceRetention(allowMaintenanceIo);
     pollSpaceReclaim(allowMaintenanceIo);
+    pollLogWrite();
 }
 
 bool MessageStore::peekResult(Ticket ticket, Result& result, Request* request) const {
@@ -343,7 +344,23 @@ void MessageStore::pollSpaceReclaim(bool allowIo) {
     if (accepted.accepted()) { _reclaimTicket = accepted.ticket; _reclaimDue = false; }
 }
 
+// BOTHY (D45). The ticket is released here, so it never holds up finishStop().
+void MessageStore::pollLogWrite() {
+    Result result;
+    if (_logTicket.valid() && peekResult(_logTicket, result)) { releaseResult(_logTicket); _logTicket = {}; }
+}
+bool MessageStore::requestLogWrite(void (*writer)()) {
+    handheld::assertDeviceOwner();
+    if (_logTicket.valid() || !_writeQueue.deferred() || !_writeQueue.accepting()) return false;
+    transactions().setLogWriter(writer);
+    Request request; request.operation = Operation::AppendLog;
+    const auto accepted = submit(request);
+    if (accepted.accepted()) _logTicket = accepted.ticket;
+    return accepted.accepted();
+}
+
 void MessageStore::settle(const Request& request, const Result& result) noexcept {
+    if (request.operation == Operation::AppendLog) return;
     // Any failed internal write may mean a full partition.
     if (request.operation != Operation::Reclaim &&
         (result.error == Error::Write || (result.flash.attempted && (result.flash.error == Error::Write ||

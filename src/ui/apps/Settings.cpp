@@ -196,6 +196,17 @@ public:
     const char* icon() const override { return LV_SYMBOL_SETTINGS; }
     char shortcut() const override { return 's'; }
 
+    void openItem(uint32_t page) override {  // shell::openSettings
+        reset(kRoot);
+        switch (shell::SettingsPage(page)) {
+            case shell::SettingsPage::Interfaces: push(kInterfaces); break;
+            case shell::SettingsPage::Wifi: push(kInterfaces), push(kWifi); break;
+            case shell::SettingsPage::Lte: push(kInterfaces), push(kLte); break;
+            case shell::SettingsPage::Hub: push(kInterfaces), push(kHub); break;
+            case shell::SettingsPage::Privacy: push(kPrivacy); break;
+        }
+    }
+
     void onChange(const Change& c) override {
         if (!isOpen()) return;
         const int k = top().kind;

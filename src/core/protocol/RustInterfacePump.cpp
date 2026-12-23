@@ -278,6 +278,25 @@ void RustInterfacePump::stepPathRequestStamps() {
     }
 }
 
+void RustInterfacePump::probeBegin(const uint8_t dest[16], const uint8_t tag[16], uint32_t id) {
+    if (_lora) _lora->forgetProbe();
+    _probe.begin(dest, tag, id);
+}
+
+const handheld::ProbeWatch& RustInterfacePump::probe() {
+    uint32_t at = 0;  // a frame that waited in the LoRa queue
+    if (const uint8_t mark = _lora ? _lora->probeStarted(at) : 0) _probe.sent(mark, true, at);
+    return _probe;
+}
+
+void RustInterfacePump::noteHeard(uint8_t id) {
+    if (id > WIFI_AP_IFACE_ID) return;
+    _activity.rxMs[id] = millis() | 1;
+    if (id != LORA_IFACE_ID) return;
+    _activity.loraRssi = int16_t(lastLoraRssi());
+    _activity.loraSnr = lastLoraSnr();
+}
+
 void RustInterfacePump::ingest(const uint8_t* data, size_t len, uint8_t ifaceId) {
     if (!_ctx || !_clock || !data || len == 0) return;
     if (!syncInterfaceFacts()) { ++_counters.rxErrors; return; }
@@ -290,6 +309,20 @@ void RustInterfacePump::ingest(const uint8_t* data, size_t len, uint8_t ifaceId)
     if (st != RS_HANDHELD_OK) {
         _counters.rxErrors++;
         return;
+    }
+    if (action != RS_HANDHELD_INGEST_DROPPED) noteHeard(ifaceId);
+    switch (action) {
+        case RS_HANDHELD_INGEST_LEARNED_ANNOUNCE:
+        case RS_HANDHELD_INGEST_SCHEDULED_ANNOUNCE:
+        case RS_HANDHELD_INGEST_ANNOUNCE_OTHER:
+        case RS_HANDHELD_INGEST_ANNOUNCE_PROPAGATION:
+        case RS_HANDHELD_INGEST_ANNOUNCE_VOICE:
+        case RS_HANDHELD_INGEST_ANNOUNCE_RRC:
+        case RS_HANDHELD_INGEST_ANNOUNCE_IGNORED:  // valid, and nothing new (transport.rs handle_announce)
+            probe();
+            _probe.announce(data, len, ifaceId == LORA_IFACE_ID, uint32_t(millis()), int16_t(lastLoraRssi()), lastLoraSnr());
+            break;
+        default: break;
     }
     switch (action) {
         case RS_HANDHELD_INGEST_DUPLICATE:
@@ -485,6 +518,7 @@ bool RustInterfacePump::captureLeaseAt(uint8_t id, const uint8_t* data, size_t l
 }
 
 bool RustInterfacePump::leaseLive(const handheld::TxLease& lease) {
+    if (!_probe.live(lease.probe)) return false;  // BOTHY (D45): cancelled
     const uint8_t id = lease.interfaceId;
     if (!_ctx || !_clock || !lease.generation || id > WIFI_AP_IFACE_ID ||
         lease.generation != syncGeneration(id) || !(liveTargets() & (1u << id))) return false;
@@ -520,7 +554,10 @@ handheld::TxOffer RustInterfacePump::offerReceipt(const uint8_t* data, size_t le
     }
     if (lease.interfaceId == LORA_IFACE_ID) {
         const auto offer = _lora->offerLeased(data, len, lease);
-        if (offer == TxOffer::Queued || offer == TxOffer::Started) ++_counters.txFrames;
+        if (offer == TxOffer::Queued || offer == TxOffer::Started) {
+            ++_counters.txFrames;
+            _activity.txMs[LORA_IFACE_ID] = millis() | 1;
+        }
         else if (offer == TxOffer::Rejected) ++_counters.txDropped;
         return offer;
     }
@@ -554,7 +591,11 @@ handheld::TxOffer RustInterfacePump::writeLeased(const uint8_t* data, size_t len
     using handheld::TxOffer;
     if (!data || !len || len > 500 || !leaseLive(lease)) return TxOffer::Rejected;
     const uint8_t id = lease.interfaceId;
-    if (id == LORA_IFACE_ID) return _lora->offerLeased(data, len, lease);
+    if (id == LORA_IFACE_ID) {
+        const auto offer = _lora->offerLeased(data, len, lease);
+        if (accepted(offer)) _activity.txMs[id] = millis() | 1;
+        return offer;
+    }
 #if HAS_TCP_CLIENT
     if (id >= TCP_IFACE_BASE && id < TCP_IFACE_BASE + _tcpCount)
         return _tcp[id - TCP_IFACE_BASE]->offerRaw(data, len);
@@ -637,6 +678,7 @@ void RustInterfacePump::drainOutbound() {
         const uint64_t identity = _peekIdentity;
         handheld::TxLease lease;
         memcpy(lease.token, frame->token, sizeof(lease.token));
+        lease.probe = _probe.markOf(frame->data, frame->length);
         for (uint8_t id = 0; id <= WIFI_AP_IFACE_ID; ++id) {
             const uint8_t bit = 1u << id;
             if (!(frame->targets & bit) || (blocked & bit)) continue;
@@ -647,7 +689,9 @@ void RustInterfacePump::drainOutbound() {
             if (!completed) {
                 // Only Blocked is backpressure. A refused packet is done with: kept, it
                 // would hold back everything queued behind it until it expired.
-                completed = offerLeased(frame->data, frame->length, lease) != handheld::TxOffer::Blocked;
+                const auto offer = offerLeased(frame->data, frame->length, lease);
+                completed = offer != handheld::TxOffer::Blocked;
+                if (id != LORA_IFACE_ID && offer == handheld::TxOffer::Started) _probe.sent(lease.probe, false, uint32_t(millis()));
                 if (!alive()) return; // callback may have freed the old context
                 if (!completed) completed = !leaseLive(lease);
                 if (!alive()) return;

@@ -18,6 +18,8 @@
 #include "net/DataPolicy.h"
 #include "net/LinkPolicy.h"
 #include "net/LinkWatch.h"
+#include "net/NetEvents.h"
+#include "net/RangeTest.h"
 #include "app/RrcBridge.h"
 #include "app/ShutdownRequest.h"
 #include "app/Unsent.h"
@@ -68,6 +70,10 @@ public:
     void rrcClearHistory(const std::string& room) override;
     bool rrcSend(const std::string& text, std::string& why) override;
 
+    void rangeStart(const std::string& dest, const std::string& name) override;
+    void rangeStop() override;
+    void rangePosition(bool on) override;
+
     void wifiScan() override;
     void restart(bool force) override;
     void powerOff(bool force) override;
@@ -116,6 +122,9 @@ private:
     uint32_t gnss_at_ = 0;
     void pollMemo(model::Model& m, std::vector<ui::Change>& out);
     void pollData(model::Model& m, uint32_t now_ms, std::vector<ui::Change>& out);
+    void pollTools(model::Model& m, uint32_t now_ms, std::vector<ui::Change>& out);  // D45
+    void pollRange(model::Model& m, uint32_t now_ms, std::vector<ui::Change>& out);
+    void addEvent(net::NetEventKind kind, uint32_t a, uint32_t b);
     void loadSettings(model::Model& m);
     bool memoOffers(handheld::memo::Ui::Choice c) const;
     model::Conversation& smsConversation(const std::string& number);
@@ -171,6 +180,16 @@ private:
     size_t wifi_nets_ = SIZE_MAX;  // Wi-Fi networks handed to WifiLink
     bool wifi_nets_dirty_ = true;
     RrcBridge rrc_;  // D31
+    // Tools (D45)
+    net::NetWatch net_watch_;
+    net::RangeTest range_;
+    uint8_t range_dest_[16] = {};
+    uint32_t range_probe_ = 0;   // id of the last question
+    int64_t range_asked_utc_ = 0;
+    void endRange();
+    uint32_t tools_at_ = 0;
+    uint32_t link_changes_ = 0;  // uplink or hub settings changed: the hub reconnects
+    bool events_new_ = false;
 };
 
 }  // namespace bothy::fw

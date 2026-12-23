@@ -118,9 +118,9 @@ void GPSManager::printDiagnostics() const {
                   (unsigned long)timeSyncCount());
 }
 
-void GPSManager::stop() {
+bool GPSManager::stop() {
     handheld::assertDeviceOwner();
-    if (!_running) return;
+    if (!_running) return true;
 
     // Persist current data before stopping
     if (_timeEnabled && (_timeValid || _locationValid)) {
@@ -128,11 +128,12 @@ void GPSManager::stop() {
     }
 
     _serial.end();
-    if (_powerControl) _powerControl(false);
+    const bool off = !_powerControl || _powerControl(false);
     _running = false;
     _baudDetected = false;
     _locationValid = false;
-    Serial.println("[GPS] Stopped");
+    Serial.println(off ? "[GPS] Stopped" : "[GPS] Stopped, but the receiver is still powered");
+    return off;
 }
 
 // Until the clock is synchronized, ask the receiver for UBX-NAV-TIMEUTC every 5 s: it knows UTC from a single
@@ -271,7 +272,7 @@ void GPSManager::persistToNVS() {
     prefs.putLong64("epoch", (int64_t)now);
 
     const NMEAData& d = _parser.data();
-    if (_parser.parseLocation() && d.locationValid) {
+    if (_locationSaved && _parser.parseLocation() && d.locationValid) {
         // Store as integers (microdegrees) to avoid float NVS issues
         prefs.putLong("lat_ud", (int32_t)(d.latitude * 1000000.0));
         prefs.putLong("lon_ud", (int32_t)(d.longitude * 1000000.0));

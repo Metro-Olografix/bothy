@@ -203,6 +203,35 @@ TEST(begin_packet_waits_for_a_detection_unless_told) {
     CHECK_EQ(r.radio.beginPacket(0, true), 1);
 }
 
+// A cancellation at any moment up to the TX command: during any bus wait or after any command before it.
+TEST(a_gated_packet_can_be_cancelled_until_the_tx_command) {
+    int cancelledRuns = 0;
+    for (int when = 0; when < 40; ++when) {
+        Rig r;
+        chip.slowMs = 2;
+        bool live = true, sentTx = false, cancelledInTime = false;
+        int n = 0;
+        chip.onBusWait = [&] { if (n++ == when) { live = false; cancelledInTime = !sentTx; } };
+        chip.after = [&](uint8_t op) { sentTx |= op == 0x83; };
+        CHECK_EQ(r.radio.beginPacket(), 1);
+        CHECK_EQ(r.radio.write(A.data(), A.size()), A.size());
+        const SX1262::TxGate gate{[](void* p) { return *static_cast<bool*>(p); }, &live};
+        const int started = r.radio.endPacket(true, gate);
+        CHECK_EQ(started, cancelledInTime ? int(SX1262::TxCancelled) : 1);
+        CHECK_EQ(sentTx, !cancelledInTime);
+        if (!cancelledInTime) continue;
+        ++cancelledRuns;
+        CHECK(r.radio.isRadioOnline() && !r.radio.isTxBusy() && !r.radio.txFailed());
+        r.radio.receive();
+        CHECK_EQ(int(chip.mode), 5);
+        CHECK_EQ(r.radio.beginPacket(), 1);  // the next one is not affected
+        CHECK_EQ(r.radio.write(B.data(), B.size()), B.size());
+        CHECK_EQ(r.radio.endPacket(true), 1);
+        CHECK_EQ(int(chip.mode), 6);
+    }
+    CHECK(cancelledRuns > 5);
+}
+
 TEST(restart_keeps_the_settings) {
     Rig r;
     chip.sf = 0;

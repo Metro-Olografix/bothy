@@ -17,7 +17,7 @@ public:
     void setPowerControl(bool (*control)(bool)) { _powerControl = control; }
     void begin();
     void loop();       // Non-blocking: reads available UART bytes, feeds parser
-    void stop();       // Disable UART, clear state
+    bool stop();  // Disable UART, clear state. BOTHY: false = the receiver is not confirmed off
 
     // Time
     bool hasTimeFix() const { return _timeValid; }
@@ -52,6 +52,7 @@ public:
         _timeEnabled = enable;
         if (!enable) _timeValid = false;
     }
+    void setLocationSaved(bool saved) { _locationSaved = saved; }  // BOTHY (D45): false = never into NVS
     void setLocationEnabled(bool enable) {
         _parser.setParseLocation(enable);
         if (!enable) { _locationValid = false; _parser.data().locationValid = false; }
@@ -78,6 +79,7 @@ private:
     bool _nvsRestored = false;  // BOTHY (D38): the NVS seed is applied once per boot
     bool _timeValid = false;
     bool _locationValid = false;
+    bool _locationSaved = false;
     unsigned long _lastTimeSyncMs = 0;
     unsigned long _lastFixMs = 0;
     unsigned long _lastPersistMs = 0;

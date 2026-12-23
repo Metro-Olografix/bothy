@@ -350,7 +350,7 @@ std::atomic<bool> gnssRelease{false};  // console `gps off`
 // Service task -> UI task (console): why it is on, and minutes until the next window.
 std::atomic<uint8_t> gnssWhy{0};
 std::atomic<uint32_t> gnssNextMin{0};
-bool gnssPowerChecked = false;  // the boot decision was applied to the rail
+bool gnssRailOff = false;  // the expander confirmed it; the safe defaults power the receiver at boot
 
 const char* posixTz() {
     const auto& s = userConfig.settings();
@@ -419,58 +419,131 @@ void pollScheduledAnnounces() {
                       unsigned(ev.attempt));
 }
 
-// Console "probe <hex>": a LoRa round trip to a known destination, to compare antennas (D37). Reticulum has no echo,
-// so the probe forgets the path (rs_handheld_rns_drop_path keeps the identity), sends a path request on LoRa only, and
-// waits for the path response a node that knows the destination sends back. It logs the round-trip time, the hops,
-// the interface the path came from and the RSSI/SNR of the last LoRa frame (the response, when it came over LoRa).
-// The console only posts the request; the Reticulum context is touched here, in the service task that owns it.
+// Probe: a round trip to a known destination, for the console's `probe <hex>` (D37) and Tools > Range test (D45).
+// Reticulum has no echo, so it sends a path request and waits for the path response of a node that knows the way
+// (protocol/ProbeWatch.h follows both; the route in use is left alone). The core sends a path request on every link that
+// is up, whatever interface it is given (rsReticulumLite transport.rs retained_outbound_select: PathRequest => 0x7f), so
+// with the hub connected both may answer. The console takes the first; the range test is about LoRa and gives LoRa its
+// whole time. The other tasks only post requests; the Reticulum context is touched here, in its own task.
+struct ProbeAsk {
+    bool asked = false;
+    bool position = false;  // of this question only
+    uint8_t dest[16] = {};
+    uint32_t id = 0;
+};
 std::mutex probeLock;
-uint8_t probeDest[16];
-bool probeAsked = false;
-bool probeWaiting = false;  // service task only: a probe is out and its reply has not arrived
-constexpr uint32_t kProbeTimeoutMs = 20000;
+ProbeAsk probeAsks[2];  // console, range test
+ProbeReply probeDone;
+bool probeDoneNew = false;
+std::atomic<bool> probePos{false}, probeFix{false};
+enum class ProbePhase : uint8_t { Idle, Sending, Waiting } probePhase = ProbePhase::Idle;  // service task only
+constexpr uint32_t kProbeTimeoutMs = 20000;  // to leave (the core gives a stamp up after 15 s), then for the answer
+
+ProbeAsk probeAsk;      // service task only, like the next two
+bool probeRange = false;
+uint64_t probeAt = 0;
 
 void pollProbe() {
-    static uint8_t dest[16];
-    static uint64_t sentAt = 0;
     rs_handheld_rns_t* ctx = protocolRuntime.context();
     if (!ctx) return;
+    auto& pump = protocolRuntime.pump();
+    if (probePhase != ProbePhase::Idle && pump.probe().cancelRequested()) {  // its frames are dead already (ProbeWatch::live)
+        pump.probeCancel();
+        probePhase = ProbePhase::Idle;
+        return;
+    }
     const uint64_t now = protocolRuntime.nowMs();  // the transport's clock, not millis() (it wraps)
-    if (!probeWaiting) {
+    const auto done = [&](ProbeReply r) {
+        probePhase = ProbePhase::Idle;
+        pump.probeCancel();  // settled: a copy still waiting on another link must not leave later
+        if (probeRange) {
+            r.id = probeAsk.id;
+            if (probeAsk.position && probePos && gps.hasLocationFix()) {
+                r.position = true;
+                r.lat = gps.latitude();
+                r.lon = gps.longitude();
+            }
+            std::lock_guard<std::mutex> g(probeLock);
+            probeDone = r;
+            probeDoneNew = true;
+        } else if (!r.sent) {
+            Serial.println("[probe] the path request was not sent");
+        } else if (!r.answered) {
+            Serial.printf("[probe] no reply in %lu s\n", (unsigned long)(kProbeTimeoutMs / 1000));
+        } else {
+            Serial.printf("[probe] reply in %lu ms, %u hops, via %s", (unsigned long)r.ms, unsigned(r.hops), r.lora ? "LoRa" : "TCP");
+            if (r.lora) Serial.printf(", rssi %d dBm snr %.1f dB", int(r.rssi), double(r.snr));
+            Serial.println();
+        }
+    };
+    if (probePhase == ProbePhase::Idle) {
         {
             std::lock_guard<std::mutex> g(probeLock);
-            if (!probeAsked) return;
-            probeAsked = false;
-            std::memcpy(dest, probeDest, sizeof dest);
+            probeRange = !probeAsks[0].asked;
+            if (!probeAsks[probeRange].asked) return;
+            probeAsk = probeAsks[probeRange];
+            probeAsks[probeRange].asked = false;
         }
         uint8_t tag[16];
         esp_fill_random(tag, sizeof tag);
-        rs_handheld_rns_drop_path(ctx, dest);
-        const auto st = rs_handheld_rns_request_path(ctx, dest, tag, RustInterfacePump::LORA_IFACE_ID, now);
-        if (st != RS_HANDHELD_OK && st != RS_HANDHELD_PENDING) {
-            Serial.printf("[probe] path request refused: %d\n", int(st));
-            return;
-        }
-        probeWaiting = true;
-        sentAt = now;
-        Serial.printf("[probe] path request on LoRa%s\n", st == RS_HANDHELD_PENDING ? " (stamp first)" : "");
+        pump.probeBegin(probeAsk.dest, tag, probeRange ? probeAsk.id : 0);
+        const auto st = rs_handheld_rns_request_path(ctx, probeAsk.dest, tag, RustInterfacePump::LORA_IFACE_ID, now);
+        if (st != RS_HANDHELD_OK && st != RS_HANDHELD_PENDING) return done({});
+        probePhase = ProbePhase::Sending;
+        probeAt = now;
+        if (!probeRange)
+            Serial.printf("[probe] path request on every link that is up%s\n", st == RS_HANDHELD_PENDING ? " (stamp first)" : "");
         return;
     }
-    int32_t has = 0;
-    if (rs_handheld_rns_has_path(ctx, dest, now, &has) == RS_HANDHELD_OK && has) {
-        rs_handheld_route_t route{};
-        rs_handheld_rns_route(ctx, dest, now, &route);
-        auto& pump = protocolRuntime.pump();
-        const bool lora = route.interface_id == RustInterfacePump::LORA_IFACE_ID;
-        Serial.printf("[probe] reply in %lu ms, %u hops, via %s", (unsigned long)(now - sentAt), unsigned(route.hops),
-                      lora ? "LoRa" : "TCP");
-        if (lora) Serial.printf(", rssi %d dBm snr %.1f dB", pump.lastLoraRssi(), double(pump.lastLoraSnr()));
-        Serial.println();
-        probeWaiting = false;
-    } else if (now - sentAt > kProbeTimeoutMs) {
-        Serial.printf("[probe] no reply in %lu s\n", (unsigned long)(kProbeTimeoutMs / 1000));
-        probeWaiting = false;
+    const auto& w = pump.probe();
+    const bool late = now - probeAt > kProbeTimeoutMs;
+    if (probePhase == ProbePhase::Sending) {
+        if (w.sentOn(true) || (!probeRange && w.sentOn(false))) {
+            probePhase = ProbePhase::Waiting;
+            probeAt = now;
+        } else if (late) {
+            done({});
+        }
+        return;
     }
+    const bool lora = w.heardOn(true).heard;
+    const auto& h = w.heardOn(lora);
+    if (!late && !(h.heard && (lora || !probeRange))) return;
+    ProbeReply r;
+    r.sent = true;
+    r.answered = h.heard;
+    r.lora = lora;
+    r.ms = h.ms;
+    r.hops = h.hops;
+    if (lora) {
+        r.rssi = h.rssi;
+        r.snr = h.snr;
+    }
+    done(r);
+}
+
+// Tools (D45): what the interfaces carried, for the UI task.
+std::mutex trafficLock;
+Traffic trafficNow;
+uint32_t failedMessages = 0;  // service task
+std::atomic<void (*)()> logWriter{nullptr};  // a job for the storage worker (writeLog)
+
+void publishTraffic() {
+    static uint32_t lastAnnounce = 0, sent = 0;
+    if (const uint32_t at = uint32_t(backend->lastAnnounceTime()); at != lastAnnounce) {
+        lastAnnounce = at;
+        ++sent;
+    }
+    const auto& a = protocolRuntime.pump().activity();
+    std::lock_guard<std::mutex> g(trafficLock);
+    trafficNow.lora_rx_ms = a.rxMs[RustInterfacePump::LORA_IFACE_ID];
+    trafficNow.lora_tx_ms = a.txMs[RustInterfacePump::LORA_IFACE_ID];
+    trafficNow.hub_rx_ms = hubId >= 0 ? a.rxMs[hubId] : 0;
+    trafficNow.lora_rssi = a.loraRssi;
+    trafficNow.lora_snr = a.loraSnr;
+    trafficNow.heard = protocolRuntime.pumpCounters().rxAnnounces;
+    trafficNow.sent = sent;
+    trafficNow.failed = failedMessages;
 }
 
 // Runs in the device-service task (core 0) once the storage owner is bound.
@@ -478,7 +551,6 @@ void networkPoll() {
     const int64_t pollStart = esp_timer_get_time();
     uint32_t protoUs = 0;
     bool protoRan = false;
-    pollProbe();
     static bool bootRecorded = false;
     if (!bootRecorded && backend->pollRadioBeforeBlockingWork()) {
         bootRecorded = true;
@@ -499,6 +571,9 @@ void networkPoll() {
         protoUs = uint32_t(esp_timer_get_time() - t0);
         protoRan = true;
     }
+    pollProbe();  // after the pass that takes frames in: a reply is timed when it comes
+    publishTraffic();
+    if (const auto writer = logWriter.load(); writer && messageStore.requestLogWrite(writer)) logWriter = nullptr;
 #if BOTHY_DEBUG_CONSOLE
     pollDebugHub();
 #endif
@@ -532,7 +607,13 @@ void networkPoll() {
         if (const uint32_t hold = gnssHoldMs.exchange(0)) gnssPolicy.hold(now, hold);
         bothy::power::GnssInputs in;
         in.time_enabled = us.gpsTimeEnabled;
-        in.location_enabled = us.gpsLocationEnabled;
+        // The range test's position (D45) needs the receiver as the location setting does, but is never stored.
+        const bool location = us.gpsLocationEnabled || probePos;
+        in.location_enabled = location;
+        static bool locationWas = false;
+        gps.setLocationSaved(us.gpsLocationEnabled);
+        if (gps.isRunning() && location != locationWas) gps.setLocationEnabled(location);
+        locationWas = location;
         in.clock_synced = handheld::ClockConfidence::synchronized();
         in.gnss_syncs = gps.timeSyncCount();
         if (gnssRelease.exchange(false)) gnssPolicy.release(in, now);
@@ -542,21 +623,26 @@ void networkPoll() {
             gps.setPowerControl(bothyGnssPower);
             gps.setPosixTZ(posixTz());
             gps.setTimeEnabled(us.gpsTimeEnabled);
-            gps.setLocationEnabled(us.gpsLocationEnabled);
+            gps.setLocationEnabled(location);
+            gnssRailOff = false;
             gps.begin();
         } else if (!want && gps.isRunning()) {
-            gps.stop();
+            gnssRailOff = gps.stop();
             Serial.printf("[gps] off until the next window in %lu min (clock %s)\n",
                           (unsigned long)(gnssPolicy.msUntilNextWindow(now) / 60000),
                           in.clock_synced ? "synchronized" : "not synchronized");
-        } else if (!want && !gnssPowerChecked) {
-            bothyGnssPower(false);  // the safe defaults power it at boot; nothing wants it
+        } else if (!want && !gnssRailOff) {  // at boot, or the expander did not take it: until it does
+            static uint32_t triedAt = 0;
+            if (!triedAt || now - triedAt >= 1000) {
+                triedAt = now | 1;
+                gnssRailOff = bothyGnssPower(false);
+            }
         }
-        gnssPowerChecked = true;
         gnssWhy.store(uint8_t(gnssPolicy.why()));
         gnssNextMin.store(gnssPolicy.msUntilNextWindow(now) / 60000);
     }
     if (gps.isRunning()) gps.loop();
+    probeFix = gps.isRunning() && gps.hasLocationFix();
     // Light sleep and the pace of this task (docs/03 plan steps 3-4). The GNSS UART loses bytes in light sleep and
     // fills its buffer in ~65 ms, so the receiver keeps the chip awake and the pace short. So does everything that
     // moves forward one pass at a time: a frame on its way out or half received (TX completion is polled; the
@@ -570,7 +656,8 @@ void networkPoll() {
         bool probing;
         {
             std::lock_guard<std::mutex> g(probeLock);
-            probing = probeAsked || probeWaiting;
+            // Not while it waits for the reply: DIO1 wakes the task.
+            probing = probeAsks[0].asked || probeAsks[1].asked || probePhase == ProbePhase::Sending;
         }
         const uint16_t why = uint16_t(
             (gps.isRunning() ? 1 : 0) | (loraIface.busy() ? 2 : 0) | (uplinkId.load() ? 4 : 0) |
@@ -586,7 +673,7 @@ void networkPoll() {
         const bool talking = gps.isRunning() && gps.baudDetected();
         const int sats = !talking ? -1 : gps.satellites() > 99 ? 99 : gps.satellites() < 0 ? 0 : gps.satellites();
         gnssState.store(uint16_t(uint8_t(int8_t(sats))) | (talking && gps.fixQuality() > 0 ? 0x100 : 0) |
-                        (gps.isRunning() ? 0x200 : 0));
+                        (gps.isRunning() || !gnssRailOff ? 0x200 : 0));  // powered
     }
     {
         const auto& stamp = protocolRuntime.destinationStamp();
@@ -616,6 +703,17 @@ void networkPoll() {
 
 void installHooks() {
     deviceService.pollNetwork = networkPoll;
+    // Counted only: neither the peer nor the message is kept (Tools > Events, D45).
+    backend->setStatusCallback([](const std::string& peer, double, uint32_t counter, auto status) {
+        static size_t last = 0;  // the same failure may be reported twice
+        const size_t which = (std::hash<std::string>()(peer) ^ counter) | 1;
+        if (!handheld::messaging::failedStatus(uint8_t(status))) {
+            if (which == last) last = 0;  // sent again: it may fail again
+        } else if (which != last) {
+            last = which;
+            ++failedMessages;
+        }
+    });
 #if BOTHY_DEBUG_CONSOLE
     deviceService.diagnostics = [](uint32_t) { runDebugCall(); };
 #endif
@@ -774,6 +872,35 @@ void setUplinkUp(bool up, bool metered) {
     TCPClientInterface::setMetered(metered);  // first: the next connection reads it
     uplinkId = up ? ++changes : 0;
 }
+Traffic traffic() {
+    std::lock_guard<std::mutex> g(trafficLock);
+    return trafficNow;
+}
+void probe(const uint8_t dest[16], uint32_t id, bool position) {
+    std::lock_guard<std::mutex> g(probeLock);
+    probeAsks[1].position = position;
+    std::memcpy(probeAsks[1].dest, dest, 16);
+    probeAsks[1].id = id;
+    probeAsks[1].asked = true;
+}
+void probeCancel(uint32_t id) {
+    {
+        std::lock_guard<std::mutex> g(probeLock);
+        if (probeAsks[1].id == id) probeAsks[1].asked = false;
+    }
+    protocolRuntime.pump().probeRequestCancel(id);
+    handheld::serviceWake();
+}
+void writeLog(void (*writer)()) { logWriter = writer; }
+bool probeReply(ProbeReply& out) {
+    std::lock_guard<std::mutex> g(probeLock);
+    if (!probeDoneNew) return false;
+    probeDoneNew = false;
+    out = probeDone;
+    return true;
+}
+void probePosition(bool on) { probePos = on; }
+bool probeHasFix() { return probeFix; }
 void reconnectHub() { hubReconnect = true; }
 bool hubConnected() { return hubUp; }
 static_assert(uint8_t(AnnounceStamp::State::Failed) == uint8_t(handheld::announce::DestinationStamp::State::Failed) &&
@@ -817,8 +944,8 @@ bool command(const char* line) {
             return true;
         }
         std::lock_guard<std::mutex> g(probeLock);
-        std::memcpy(probeDest, d, sizeof d);
-        probeAsked = true;
+        std::memcpy(probeAsks[0].dest, d, sizeof d);
+        probeAsks[0].asked = true;
         return true;
     }
     if (std::strcmp(line, "mesh") == 0) {

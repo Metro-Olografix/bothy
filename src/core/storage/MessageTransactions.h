@@ -1,5 +1,6 @@
 #pragma once
 
+#include <atomic>
 #include "FlashStore.h"
 #include "SDStore.h"
 #include "WriteQueue.h"
@@ -22,6 +23,8 @@ public:
     void execute(const Request&, uint8_t*, size_t length, size_t capacity, Result&) override;
     void setExternal(bool enabled) { _external = enabled; clearSummaries(); } // owner, quiescent only
     bool external() const { return _external; }
+    // BOTHY (D45): what AppendLog runs, on the worker, under its lease. Takes the SPI bus itself, briefly.
+    static void setLogWriter(void (*writer)()) { _logWriter.store(writer, std::memory_order_release); }
 
     struct Cursor {
         File directory;
@@ -172,6 +175,7 @@ private:
     FlashStore* _flash = nullptr;
     SDStore* _sd = nullptr;
     bool _external = false, _deferred = false;
+    inline static std::atomic<void (*)()> _logWriter{nullptr};
     uint8_t _blockedMedia = 0, _preferBackup = 0;
     uint32_t _nextCounter = 1, _reservedThrough = 0;
     uint32_t _rrcNextCounter = 1, _rrcReservedThrough = 0;

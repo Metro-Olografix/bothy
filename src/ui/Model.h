@@ -13,6 +13,9 @@
 #include <string>
 #include <vector>
 
+#include "net/NetEvents.h"
+#include "net/RangeTest.h"
+
 namespace bothy::model {
 
 // ---------------------------------------------------------------- messages
@@ -353,6 +356,35 @@ struct Settings {
     bool wifiOn() const { return wifi_on && !radio_silence; }
 };
 
+// ---------------------------------------------------------------- Tools (D45)
+
+constexpr uint32_t kNever = UINT32_MAX;
+
+enum class StampState : uint8_t { Off, Searching, Held, Failed };  // D44, same order as mesh::AnnounceStamp::State
+
+// What Tools shows and no other page does. Refreshed every second without a Change: the page looks when it needs to.
+// Times are ages in seconds, kNever = has not happened since the start.
+struct Diag {
+    uint32_t up = 0;                 // since the start
+    uint32_t queued = 0;             // messages that wait for a link
+    uint32_t lora_rx = kNever, lora_tx = kNever;  // last valid Reticulum frame heard / last frame sent
+    int16_t lora_rssi = 0;           // of the last frame heard
+    float lora_snr = 0;
+    uint32_t uplink = kNever;        // the IP link in use came up
+    uint32_t hub = kNever;           // the hub connected (only while it is)
+    uint32_t hub_rx = kNever;        // last packet from the hub
+    uint32_t hub_drops = 0;          // lost while its link was up
+    uint32_t lte_redials = 0;        // D43
+    StampState stamp = StampState::Off;
+};
+
+struct Range {
+    std::string dest, name;          // destination hash hex, and what to call it on screen
+    bool position = false;           // write the position in the log: the next test only, off again when it ends
+    bool fix = false;                // ... and the receiver has one
+    net::RangeState state;
+};
+
 // ---------------------------------------------------------------- the whole thing
 
 // An access code (IFAC) the user saved is applied by another task, and the core can refuse it. Refused: the previous
@@ -383,6 +415,9 @@ struct Model {
     std::vector<WifiScanResult> wifi_scan;  // last scan, strongest first
     bool wifi_scanning = false;
     std::string wifi_scan_problem;  // why there is no scan (radio silence...), empty = fine
+    Diag diag;                // D45
+    net::NetEventLog events;  // D45
+    Range range;              // D45
     IfacState lora_ifac = IfacState::InForce, hub_ifac = IfacState::InForce;
 
     Conversation* conversation(uint32_t id) {

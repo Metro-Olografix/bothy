@@ -1427,6 +1427,10 @@ void MessageTransactions::execute(const Request& request, uint8_t* bytes, size_t
     StorageLease lease;
     result.key = request.key;
     if (!lease.held()) { result.error = Error::Unavailable; return; }
+    if (request.operation == Operation::AppendLog) {
+        if (const auto writer = _logWriter.load(std::memory_order_acquire)) writer();
+        result.outcome = Outcome::Committed; return;
+    }
     if (rrc::operation(request.operation)) {
         rrcTransaction(request, bytes, length, capacity, result); return;
     }

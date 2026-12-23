@@ -28,7 +28,7 @@ const char* const kPn = "e0e1e2e3e4e5e6e7e8e9eaebecedeeef";
 
 }  // namespace
 
-int64_t FakeBackend::now() { return static_cast<int64_t>(std::time(nullptr)); }
+int64_t FakeBackend::now() { return clock_off_ ? 0 : static_cast<int64_t>(std::time(nullptr)); }
 
 void FakeBackend::after(uint32_t ms, std::function<void()> fn) {
     timers_.push_back({now_ms_ + ms, timer_seq_++, std::move(fn)});
@@ -158,6 +158,8 @@ void FakeBackend::poll(Model&, uint32_t now_ms, std::vector<Change>& out) {
         started_ = true;
         for (auto& t : timers_) t.at += now_ms;
         last_drain_ms_ = last_announce_ms_ = now_ms;
+        boot_ms_ = now_ms | 1;
+        if (cfg_.seed && m_->status.lora_ok) lora_rx_ms_ = boot_ms_;
     }
     now_ms_ = now_ms;
     // Run due timers in creation order; timers may add timers.
@@ -171,6 +173,7 @@ void FakeBackend::poll(Model&, uint32_t now_ms, std::vector<Change>& out) {
         fn();
     }
     pollData(now_ms);
+    pollTools(now_ms);
 
     Status& st = m_->status;
     if (now_ms - last_drain_ms_ >= kDrainEveryMs) {
@@ -179,10 +182,12 @@ void FakeBackend::poll(Model&, uint32_t now_ms, std::vector<Change>& out) {
         else if (!st.charging && st.battery_pct > 5) --st.battery_pct;
         emit(Change::Status);
     }
-    if (st.lora_ok && now_ms - last_announce_ms_ >= kAnnounceEveryMs && !m_->mesh.announces.empty()) {
+    if (st.lora_ok && !quiet_ && now_ms - last_announce_ms_ >= kAnnounceEveryMs && !m_->mesh.announces.empty()) {
         last_announce_ms_ = now_ms;
         Announce& a = m_->mesh.announces[size_t(rot_++) % m_->mesh.announces.size()];
         a.heard = now();
+        lora_rx_ms_ = now_ms;
+        ++heard_;
         emit(Change::Mesh);
     }
 
@@ -360,7 +365,11 @@ void FakeBackend::deliverOutgoing(uint32_t conv, uint32_t id) {
             setState(conv, id, Delivery::Sending, Via::Unknown);  // the route is shown once it was used
             after(1200, [this, conv, id, via, fail] {
                 setState(conv, id, fail ? Delivery::Failed : Delivery::Sent, fail ? Via::Unknown : via);
-                if (fail) return;
+                if (fail) {
+                    ++failed_;
+                    return;
+                }
+                if (via == Via::LoRa) lora_tx_ms_ = now_ms_;
                 after(3000, [this, conv, id, via] { setState(conv, id, Delivery::Delivered, via); });
             });
             if (c->address == kBase && !fail) {
@@ -558,7 +567,7 @@ void FakeBackend::announce() {
     after(400, [this] {
         const bool ok = m_->status.lora_ok && m_->settings.loraTransmits();
         m_->mesh.announce_state = ok ? AnnounceState::Sent : AnnounceState::Failed;
-        if (ok) m_->mesh.last_announce = now();
+        if (ok) m_->mesh.last_announce = now(), lora_tx_ms_ = now_ms_, ++sent_;
         std::printf("[lora] %u ms: announce %s\n", unsigned(now_ms_), ok ? "sent" : "not sent");
         emit(Change::Mesh);
     });
@@ -803,13 +812,15 @@ void FakeBackend::pollData(uint32_t now_ms) {
     if (active != st.uplink) {
         st.uplink = active;
         st.hub_up = false;
+        uplink_ms_ = now_ms;
+        ++link_changes_;
         ++hub_gen_;
         std::printf("[net] %u ms: uplink %s\n", unsigned(now_ms),
                     active == Uplink::Wifi ? "Wi-Fi" : active == Uplink::Lte ? "LTE" : "none");
         emit(Change::Status);
         if (active != Uplink::None && !s.hub_host.empty())
             after(2000, [this, g = hub_gen_] {
-                if (g != hub_gen_) return;
+                if (g != hub_gen_ || hub_deaf_) return;
                 m_->status.hub_up = true;
                 std::printf("[net] %u ms: hub connected\n", unsigned(now_ms_));
                 emit(Change::Status);
@@ -820,6 +831,106 @@ void FakeBackend::pollData(uint32_t now_ms) {
                 }
             });
     }
+}
+
+// ---------------------------------------------------------------- Tools (D45)
+
+void FakeBackend::pollTools(uint32_t now_ms) {
+    using namespace bothy;
+    const Status& st = m_->status;
+    if (range_.step(now_ms, m_->settings.radio_silence, st.lora_ok)) {
+        range_.sent();
+        const int r = range_rot_++;
+        after(r % 4 == 2 ? 20000 : 2400 + r % 3 * 700, [this, r, g = range_gen_, utc = now()] {
+            if (g != range_gen_) return;
+            net::RangeAnswer a;
+            a.utc = utc;
+            a.answered = r % 4 != 2;
+            a.lora = a.answered && !(m_->status.hub_up && r % 2);
+            a.ms = 2400 + r % 3 * 700;
+            a.hops = uint8_t(1 + r % 2);
+            a.rssi = int16_t(-95 - r % 5 * 6);
+            a.snr = float(8 - r % 5 * 4);
+            if (a.lora) lora_rx_ms_ = now_ms_;
+            range_.result(a);
+        });
+    }
+    const auto& rs = range_.state();
+    Range& r = m_->range;
+    if (rs.running != r.state.running || rs.waiting != r.state.waiting || rs.asked != r.state.asked || rs.end != r.state.end) {
+        if (r.state.running && !rs.running) {
+            r.position = false;
+            m_->events.add({net::NetEventKind::RangeEnd, uint16_t(rs.by_lora + rs.by_hub), rs.asked, 1, now(), (now_ms - boot_ms_) / 1000});
+        }
+        r.state = rs;
+        emit(Change::Range);
+    }
+    r.fix = r.position && st.gnss_fix;
+
+    if (now_ms - tools_at_ < 1000 && tools_at_) return;
+    tools_at_ = now_ms;
+    auto age = [&](uint32_t at) { return at ? (now_ms - at) / 1000 : kNever; };
+    Diag& d = m_->diag;
+    d.up = (now_ms - boot_ms_) / 1000;
+    d.queued = 0;
+    for (const auto& c : m_->conversations)
+        if (c.kind == Kind::Lxmf)
+            for (const auto& x : c.messages) d.queued += x.outgoing && x.state == Delivery::Queued;
+    d.lora_rx = age(lora_rx_ms_);
+    d.lora_tx = age(lora_tx_ms_);
+    d.lora_rssi = -92;
+    d.lora_snr = 7.5f;
+    d.uplink = st.uplink == Uplink::None ? kNever : age(uplink_ms_);
+    d.stamp = d.up < 40 ? StampState::Searching : StampState::Held;
+
+    net::NetSnapshot s;
+    s.lora = st.lora_ok;
+    s.wifi = st.wifi == WifiState::Connected;
+    s.wifi_off = st.wifi == WifiState::Off;
+    using M = net::NetSnapshot::Modem;
+    static const M kModem[] = {M::Off, M::Starting, M::Searching, M::Registered, M::NoSim, M::Error};
+    s.modem = kModem[size_t(st.modem)];
+    using L = net::NetSnapshot::Lte;
+    s.lte = st.data == DataLink::Up ? L::Up : st.data == DataLink::Starting ? L::Starting : L::Down;
+    s.lte_wanted = data_.wantUp();
+    s.hub = st.hub_up;
+    s.uplink = net::Uplink(uint8_t(st.uplink));
+    s.link_changes = link_changes_;
+    s.heard = heard_;
+    s.sent = sent_;
+    s.failed = failed_;
+    if (m_->mesh.sync_state == "complete") s.sync = net::NetSnapshot::Sync::Done;
+    net_watch_.step(s, now_ms, [&](net::NetEventKind k, uint32_t a, uint32_t b) {
+        m_->events.add({k, uint16_t(a), uint16_t(b), 1, now(), d.up});
+        emit(Change::Events);
+    });
+    d.hub = st.hub_up ? (now_ms - net_watch_.hubSince()) / 1000 : kNever;
+    d.hub_rx = st.hub_up ? d.hub % 20 : kNever;
+    d.hub_drops = net_watch_.hubDrops();
+}
+
+void FakeBackend::rangeStart(const std::string& dest, const std::string& name) {
+    ++range_gen_;
+    m_->range.dest = dest;
+    m_->range.name = name;
+    range_.start(now_ms_);
+    m_->range.state = range_.state();
+    if (!range_.state().running) {
+        m_->range.position = false;
+        return;
+    }
+    m_->events.add({bothy::net::NetEventKind::RangeStart, 0, 0, 1, now(), m_->diag.up});
+    std::printf("[range] %u ms: test started\n", unsigned(now_ms_));
+}
+void FakeBackend::rangeStop() {
+    if (!range_.state().running) return;
+    ++range_gen_;
+    range_.stop(bothy::net::RangeEnd::Stopped);
+    m_->range.position = false;
+    std::printf("[range] %u ms: test stopped\n", unsigned(now_ms_));
+}
+void FakeBackend::rangePosition(bool on) {
+    if (!range_.state().running) m_->range.position = on;
 }
 
 void FakeBackend::saveContact(const Contact& c) {
@@ -894,7 +1005,7 @@ void FakeBackend::setFrontlight(uint8_t level) {
 
 const char* FakeBackend::injectHelp() {
     return "sms, call, lxmf, memo, rrc, rrc_connect, rrc_drop, rrc_dir_fail, alert, hangup, announce, battery=N, charge, tray, "
-           "service_busy, flush_fail, flush_stall";
+           "service_busy, flush_fail, flush_stall, lora, hub, clock, quiet";
 }
 
 bool FakeBackend::inject(const std::string& name, const std::string& arg) {
@@ -982,6 +1093,22 @@ bool FakeBackend::inject(const std::string& name, const std::string& arg) {
         m_->mesh.announces.push_back(a);
         ++m_->mesh.paths;
         emit(Change::Mesh);
+    } else if (name == "lora") {
+        st.lora_ok = !st.lora_ok;
+        emit(Change::Status);
+    } else if (name == "hub") {
+        hub_deaf_ = !hub_deaf_;
+        st.hub_up = !hub_deaf_ && st.uplink != Uplink::None && !m_->settings.hub_host.empty();
+        emit(Change::Status);
+    } else if (name == "clock") {
+        clock_off_ = !clock_off_;
+        st.gnss_fix = !clock_off_;
+        st.gnss_sats = clock_off_ ? 2 : 7;
+        emit(Change::Status);
+    } else if (name == "quiet") {
+        quiet_ = !quiet_;
+        lora_rx_ms_ = quiet_ ? 0 : now_ms_;
+        emit(Change::Status);
     } else if (name == "service_busy") {
         service_busy_ = !service_busy_;
     } else if (name == "flush_fail") {

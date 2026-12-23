@@ -190,6 +190,12 @@ void LoRaInterface::notifyReceipt(handheld::TxReceipt receipt, handheld::TxRecei
     _notifying = notifying;
 }
 
+void LoRaInterface::noteStarted(uint8_t probe) {
+    if (!probe) return;
+    _probeStarted = probe;
+    _probeStartedMs = uint32_t(millis());
+}
+
 bool LoRaInterface::queueLive(const QueuedFrame& frame) const {
     if (frame.lease.generation) {
         return _validator && _validator(_validatorContext, frame.lease);
@@ -273,12 +279,14 @@ handheld::TxOffer LoRaInterface::send_outgoing(const uint8_t* rawData, size_t ra
     // Validity is checked before the first physical frame. Once begun, a split
     // exchange is atomic even when its on-air duration exceeds the wait ceiling.
     if (lease && !_validator(_validatorContext, *lease)) return reject();
-    switch (transmitNow(rawData, rawLen)) {
-        case TxStart::Refused: return reject();
+    switch (transmitNow(rawData, rawLen, lease)) {
+        case TxStart::Refused:
+        case TxStart::Cancelled: return reject();
         case TxStart::Deferred: return retain();
         case TxStart::Failed: return TxOffer::Blocked;
         case TxStart::Started: break;
     }
+    if (lease) noteStarted(lease->probe);
     notifyReceipt(receipt, handheld::TxReceiptEvent::Started);
     return TxOffer::Started;
 }
@@ -326,13 +334,18 @@ bool LoRaInterface::drainTx() {
     while (_txCount && !queueLive(_txQueue[0]))
         removeQueued(0, handheld::TxReceiptEvent::Dropped,
                      _txQueue[0].lease.generation ? "lease expired or retired" : "raw queue deadline");
-    if (!_txCount || !_online || !channelClear()) return false;
-    switch (transmitNow(_txQueue[0].data.data(), _txQueue[0].length)) {
+    // The channel check takes a moment: a frame retired meanwhile is dropped on the next pass.
+    if (!_txCount || !_online || !channelClear() || !queueLive(_txQueue[0])) return false;
+    switch (transmitNow(_txQueue[0].data.data(), _txQueue[0].length, &_txQueue[0].lease)) {
         case TxStart::Started:
+            noteStarted(_txQueue[0].lease.probe);
             removeQueued(0, handheld::TxReceiptEvent::Started);
             return true;
         case TxStart::Refused:
             removeQueued(0, handheld::TxReceiptEvent::Dropped, "cannot be sent");
+            return false;
+        case TxStart::Cancelled:
+            removeQueued(0, handheld::TxReceiptEvent::Dropped, "cancelled");
             return false;
         case TxStart::Deferred:
         case TxStart::Failed: break;  // accepted packets stay queued; a failure is retried after a second
@@ -340,7 +353,7 @@ bool LoRaInterface::drainTx() {
     return false;
 }
 
-LoRaInterface::TxStart LoRaInterface::transmitNow(const uint8_t* data, size_t len) {
+LoRaInterface::TxStart LoRaInterface::transmitNow(const uint8_t* data, size_t len, const handheld::TxLease* lease) {
     refreshRadioTiming();
     // Copy before touching the radio; split frame two never allocates or depends
     // on a queue slot that can be compacted during the active burst.
@@ -359,6 +372,14 @@ LoRaInterface::TxStart LoRaInterface::transmitNow(const uint8_t* data, size_t le
     uint8_t header = (uint8_t)(random(256)) & RNODE_NIBBLE_SEQ;
     bool needsSplit = (len > RNODE_SINGLE_MTU);
     const auto failed = [this] { txStartFailed(); return TxStart::Failed; };
+    // Loading the radio waits for the bus and for BUSY: a probe may be cancelled meanwhile. Other frames have no gate.
+    struct Ask { LoRaInterface* self; const handheld::TxLease* lease; } ask{this, lease};
+    BoardRadio::TxGate gate;
+    if (lease && lease->probe)
+        gate = {[](void* p) {
+                    const auto* a = static_cast<const Ask*>(p);
+                    return a->self->_validator && a->self->_validator(a->self->_validatorContext, *a->lease);
+                }, &ask};
     // The IFAC tag above takes long enough for a packet to arrive: beginPacket() looks again before it stops RX.
     const int ready = _radio->beginPacket(0, _gate.forced());
     if (ready == BoardRadio::RxBusy) return TxStart::Deferred;
@@ -374,7 +395,9 @@ LoRaInterface::TxStart LoRaInterface::transmitNow(const uint8_t* data, size_t le
 
         if (_radio->write(header) != 1 || _radio->write(_txData.data(), firstLen) != firstLen)
             return failed();
-        if (!_radio->endPacket(true)) return failed();
+        const int started = _radio->endPacket(true, gate);
+        if (started == BoardRadio::TxCancelled) { _radio->receive(); return TxStart::Cancelled; }
+        if (!started) return failed();
 
         // Save remaining data for second frame
         _splitTxPending = true;
@@ -386,7 +409,9 @@ LoRaInterface::TxStart LoRaInterface::transmitNow(const uint8_t* data, size_t le
         // Single frame: fits in one LoRa packet
         if (_radio->write(header) != 1 || _radio->write(_txData.data(), len) != len)
             return failed();
-        if (!_radio->endPacket(true)) return failed();
+        const int started = _radio->endPacket(true, gate);
+        if (started == BoardRadio::TxCancelled) { _radio->receive(); return TxStart::Cancelled; }
+        if (!started) return failed();
 
         Serial.printf("[LORA_IF] TX %d+1 bytes (hdr=0x%02X)\n", (int)len, header);
     }

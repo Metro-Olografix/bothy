@@ -143,8 +143,11 @@ private:
         std::sort(list.begin(), list.end(), [](const Announce* a, const Announce* b) { return a->heard > b->heard; });
         for (const Announce* a : list) {
             char sub[80];
-            std::snprintf(sub, sizeof sub, "%u hop%s · %d dBm · SNR %.1f", unsigned(a->hops), a->hops == 1 ? "" : "s",
-                          int(a->rssi), double(a->snr));
+            if (a->rssi)
+                std::snprintf(sub, sizeof sub, "%u hop%s · %d dBm · SNR %.1f", unsigned(a->hops), a->hops == 1 ? "" : "s",
+                              int(a->rssi), double(a->snr));
+            else  // heard through the hub only: there is no signal to show
+                std::snprintf(sub, sizeof sub, "%u hop%s · not heard on LoRa", unsigned(a->hops), a->hops == 1 ? "" : "s");
             const std::string hash = a->hash;
             lv_obj_t* r = w::row(body_, a->name.empty() ? text::shortHash(a->hash) : a->name, sub,
                                  text::ago(a->heard, now), [this, hash] {
@@ -166,8 +169,12 @@ private:
         w::section(body_, an.propagation_node ? "Propagation node" : "LXMF destination");
         w::label(body_, an.hash, theme::kFontSmall);
         char info[96];
-        std::snprintf(info, sizeof info, "%u hops · %d dBm · SNR %.1f dB · heard %s ago", unsigned(an.hops),
-                      int(an.rssi), double(an.snr), text::ago(an.heard, shell::now()).c_str());
+        const std::string heard = text::ago(an.heard, shell::now());
+        if (an.rssi)
+            std::snprintf(info, sizeof info, "%u hops · %d dBm · SNR %.1f dB · heard %s ago", unsigned(an.hops),
+                          int(an.rssi), double(an.snr), heard.c_str());
+        else
+            std::snprintf(info, sizeof info, "%u hops · not heard on LoRa · heard %s ago", unsigned(an.hops), heard.c_str());
         w::label(body_, info, theme::kFontSmall);
         lv_obj_t* r = w::buttonRow(body_);
         const std::string title = an.name.empty() ? text::shortHash(an.hash) : an.name;

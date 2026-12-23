@@ -34,6 +34,32 @@ TEST(tx_and_back_to_rx) {
     CHECK(!r.lora.busy());
 }
 
+// D45: a probe cancelled while the radio is being loaded, sent at once and from the queue.
+TEST(a_probe_cancelled_at_the_last_moment_restores_rx) {
+    for (int queued = 0; queued < 2; ++queued) {
+        Rig r;
+        static bool live;
+        live = true;
+        r.lora.setTxValidator(&live, [](void* p, const handheld::TxLease& l) { return !l.probe || *static_cast<bool*>(p); });
+        handheld::TxLease probe;
+        probe.generation = 1;
+        probe.probe = 5;
+        const Bytes b(84, 0x22);
+        if (queued) CHECK(r.send(40));
+        const size_t before = r.radio.sent.size();
+        if (queued) CHECK(r.lora.offerLeased(b.data(), b.size(), probe) == handheld::TxOffer::Queued);
+        r.radio.beforeTx = [] { live = false; };
+        if (queued) r.finishTx();
+        else CHECK(r.lora.offerLeased(b.data(), b.size(), probe) == handheld::TxOffer::Rejected);
+        CHECK_EQ(r.radio.sent.size(), before);
+        CHECK(r.radio.receiving && !r.lora.busy());
+        uint32_t at = 0;
+        CHECK_EQ(int(r.lora.probeStarted(at)), 0);
+        CHECK(r.send(30));  // at once: not a failure, no pause
+        CHECK_EQ(r.radio.sent.size(), before + 1);
+    }
+}
+
 TEST(split_tx_sends_both_halves) {
     Rig r;
     CHECK(r.send(300));

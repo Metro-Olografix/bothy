@@ -89,6 +89,9 @@ public:
     void configureVoiceRetention(uint8_t limit);
     void protectVoiceRecord(const RecordKey&); // Memo owner; ordered before opening any audio read.
     void poll(bool allowMaintenanceIo=false);
+    // BOTHY (D45): run `writer` once on the storage worker, for a log that is not a record. Owner only; false = one is
+    // still under way, or the store is closing.
+    bool requestLogWrite(void (*writer)());
     bool peekResult(Ticket, Result&, Request* request = nullptr) const;
     bool readPayload(Ticket, void*, size_t length, size_t offset = 0) const;
     bool releaseResult(Ticket);
@@ -127,6 +130,7 @@ public:
 private:
     void pollVoiceRetention(bool allowIo);
     void pollSpaceReclaim(bool allowIo);
+    void pollLogWrite();
     bool loadStartupMetadata();
     void bumpRevision();
     Submission submit(Request, const WriteQueue::PayloadPart* = nullptr, size_t count = 0, size_t capacity = 0);
@@ -149,6 +153,7 @@ private:
     uint8_t _maxVoiceMessages=2;
     bool _audioRetentionConfigured=false,_audioRetentionDirty=true,_audioExternalReady=false,_cardPending=false;
     Ticket _reclaimTicket;
+    Ticket _logTicket;
     HistoryEntry _reclaimCursor;
     uint8_t _createsSinceReclaim = 0;
     bool _reclaimEnabled = false, _reclaimDue = true, _reclaimContinue = false, _historyRolledOff = false;

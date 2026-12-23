@@ -79,6 +79,8 @@ void back();
 void lock();
 void openConversation(uint32_t conv);
 void openContact(uint32_t contact);
+enum class SettingsPage : uint8_t { Interfaces, Wifi, Lte, Hub, Privacy };
+void openSettings(SettingsPage page);
 void compose(model::Kind kind, const std::string& address, const std::string& title);
 void dial(const std::string& number);
 void toast(const std::string& title, const std::string& text);

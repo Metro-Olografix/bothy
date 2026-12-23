@@ -29,6 +29,8 @@ struct Change {
         Memo,         // model.memo changed (recording / playback of a voice note, D21)
         Rrc,          // model.rrc: session, hubs, rooms, directory (D31)
         RrcLines,     // model.rrc.lines of the open room; incoming = a new line from someone else
+        Events,       // model.events: something happened on the network (D45)
+        Range,        // model.range: the range test moved on (D45)
     };
     What what;
     uint32_t conv = 0;  // Message: conversation id
@@ -116,6 +118,14 @@ public:
 
     // ---- Wi-Fi (D29): results land in model.wifi_scan (Change::Status)
     virtual void wifiScan() = 0;  // refused under radio silence (model.wifi_scan_problem)
+
+    // ---- range test (Tools, D45): results land in model.range (Change::Range)
+    // Asks `dest` once a minute for 30 minutes at most (net::RangeTest) and logs each result on the SD card. It goes on
+    // behind the lock screen; the page stops it when it is left. Refused under radio silence (range.state.end).
+    virtual void rangeStart(const std::string& dest, const std::string& name) = 0;
+    virtual void rangeStop() = 0;
+    // Log the position too. Powers the GPS receiver while a test runs; never saved as a setting, off when the page is left.
+    virtual void rangePosition(bool on) = 0;
 
     // ---- persistence
     virtual void saveSettings(const model::Settings& s) = 0;  // applies them too (power rails, modem)

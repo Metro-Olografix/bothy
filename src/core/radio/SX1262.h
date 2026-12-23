@@ -10,6 +10,8 @@
 #include "RadioConstants.h"
 #include "config/BoardConfig.h"
 
+struct RadioTxGate { bool (*admit)(void*) = nullptr; void* context = nullptr; };  // SX1262::endPacket
+
 class SX1262 {
 public:
     SX1262(SPIClass* spi, int ss, int sclk, int mosi, int miso,
@@ -28,7 +30,11 @@ public:
     // nothing was destroyed. `overDetection`: go ahead even if a preamble or header is flagged.
     static constexpr int RxBusy = -1;
     int  beginPacket(int implicitHeader = 0, bool overDetection = false);
-    int  endPacket(bool async = false);
+    // Bothy (D45): asked with the bus held and BUSY low, right before the TX command. False = TxCancelled: nothing was
+    // sent, the radio is in standby and the caller restores RX.
+    using TxGate = RadioTxGate;
+    static constexpr int TxCancelled = -2;
+    int  endPacket(bool async = false, TxGate gate = {});
     bool isTxBusy();
     bool txFailed() const { return _txFailed; }
     size_t write(uint8_t byte);

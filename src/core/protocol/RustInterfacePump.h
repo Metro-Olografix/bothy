@@ -2,6 +2,7 @@
 
 #include <stddef.h>
 #include <stdint.h>
+#include "protocol/ProbeWatch.h"
 #include "ratspeak_protocol.h"
 #include "protocol/RustClock.h"
 #include "transport/TxLease.h"
@@ -57,6 +58,21 @@ public:
         uint32_t txFrames = 0;
         uint32_t txDropped = 0;        // no live interface to send on
     };
+
+    // BOTHY (D45, Tools): when each interface last carried something, millis() | 1, 0 = never. Heard = a frame the core
+    // accepted or had already seen; sent = a frame the driver took. The signal is that of the last such LoRa frame.
+    struct Activity {
+        uint32_t rxMs[WIFI_AP_IFACE_ID + 1] = {};
+        uint32_t txMs[WIFI_AP_IFACE_ID + 1] = {};
+        int16_t loraRssi = 0;
+        float loraSnr = 0;
+    };
+    const Activity& activity() const { return _activity; }
+    // BOTHY (D45): ask with probeBegin and rs_handheld_rns_request_path with the same tag, then read probe().
+    void probeBegin(const uint8_t dest[16], const uint8_t tag[16], uint32_t id);
+    void probeCancel() { _probe.cancel(); }
+    void probeRequestCancel(uint32_t id) { _probe.requestCancel(id); }  // from any task
+    const handheld::ProbeWatch& probe();
 
     void begin(rs_handheld_rns_t* ctx, RustClock* clock);
     // Quiesce before the FFI context is destroyed: clears every driver raw sink
@@ -144,6 +160,9 @@ private:
     RnsAutoInterface* _auto = nullptr;
     WiFiInterface* _wifiAp = nullptr;
     Counters _counters;
+    Activity _activity;
+    handheld::ProbeWatch _probe;
+    void noteHeard(uint8_t ifaceId);
 
     // Static scratch (loopTask-only): keeps the large POD out-params off the task stack.
     rs_handheld_announce_event_t _event;

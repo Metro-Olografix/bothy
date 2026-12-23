@@ -498,7 +498,7 @@ int SX1262::beginPacket(int implicitHeader, bool overDetection) {
     return !_ioFailed;
 }
 
-int SX1262::endPacket(bool async) {
+int SX1262::endPacket(bool async, TxGate gate) {
     if (_ioFailed || _txActive || !ensureLoRaMode("endPacket")) return 0;
     setPacketParams(_preambleLength, _implicitHeaderMode, _payloadLength, _crcMode);
     enableDio2RfSwitch();
@@ -510,8 +510,17 @@ int SX1262::endPacket(bool async) {
     if (!airtime) { _txFailed = true; return 0; }
     _txBudgetMs = handheld::radio_timing::transmitTimeoutMs(airtime);
     uint8_t timeout[3] = {0};
-    _txStartMs = millis();
-    executeOpcode(OP_TX_6X, timeout, 3);
+    if (gate.admit) {
+        if (!waitOnBusy()) return 0;
+        SharedSPILock bus;
+        if (!bus.locked()) { failIo(); return 0; }
+        if (!gate.admit(gate.context)) return TxCancelled;
+        _txStartMs = millis();
+        executeOpcode(OP_TX_6X, timeout, 3);  // BUSY is low and the bus is ours: no more waiting
+    } else {
+        _txStartMs = millis();
+        executeOpcode(OP_TX_6X, timeout, 3);
+    }
     // BUSY falls after the TX transition/PA ramp. Admission must not report
     // a physical start when that transition failed. XOSC is already running.
     if (!waitOnBusy()) return 0;

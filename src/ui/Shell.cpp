@@ -849,8 +849,10 @@ void handle(const Change& c) {
             }
             s.call_dirty = true;
             break;
-        case Change::Memo:
-            break;  // the Messages app redraws its thread (D21)
+        case Change::Memo:  // the Messages app redraws its thread (D21)
+        case Change::Events:
+        case Change::Range:  // the Tools app (D45)
+            break;
         case Change::Rrc:
         case Change::RrcLines:
             // D32: while a session is open (it only ever is when the user opened it), new lines in an unmuted room
@@ -1247,6 +1249,13 @@ void openContact(uint32_t contact) {
     if (App* a = findApp("contacts")) {
         a->openItem(contact);
         openApp("contacts");
+    }
+}
+
+void openSettings(SettingsPage page) {
+    if (App* a = findApp("settings")) {
+        a->openItem(uint32_t(page));
+        openApp("settings");
     }
 }
 

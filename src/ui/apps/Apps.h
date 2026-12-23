@@ -1,4 +1,5 @@
-// Built-in apps: Messages (LXMF, SMS, voice notes), Rooms (RRC, D31), Phone, Contacts, Mesh (the Reticulum node) and Settings.
+// Built-in apps: Messages (LXMF, SMS, voice notes), Rooms (RRC, D31), Phone, Contacts, Mesh (the Reticulum node),
+// Tools (is it working, range test, events; D45) and Settings.
 // Each factory returns a new app; the shell owns it.
 #pragma once
 
@@ -14,6 +15,7 @@ App* makeRooms();  // RRC, D31
 App* makePhone();
 App* makeContacts();
 App* makeMesh();
+App* makeTools();  // D45
 App* makeSettings();
 
 // Shared labels.

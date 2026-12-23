@@ -28,7 +28,8 @@ enum class Operation : uint8_t {
     RrcRead, RrcAppend, RrcWrite, RrcStatus, RrcPage, RrcMarkRead, RrcClear, RrcSavedRooms, RrcPrivateInbox, RrcObserve,
     ReadAudio,
     MemoRead, MemoBegin, MemoAppend, MemoSeal, MemoClear, MemoPromote, MemoCancel,
-    RetryOutgoing, MemoExpire, DeleteRecord, RetainAudio, Reclaim
+    RetryOutgoing, MemoExpire, DeleteRecord, RetainAudio, Reclaim,
+    AppendLog // BOTHY (D45): MessageStore::requestLogWrite, no record and no payload
 };
 enum class Rejection : uint8_t {
     None, Busy, Invalid, TooLarge, NoMemory, Unavailable, Fenced, Exhausted
