@@ -152,7 +152,8 @@ under ASan/UBSan, the simulator, the firmware builds and an interop run against 
 > [!CAUTION]
 > The default LoRa settings are 868.000 MHz, SF 8, BW 125 kHz and **+22 dBm**. That power is above the EU limit for
 > the 868.0 to 868.6 MHz sub-band (25 mW ERP, 1 % duty cycle). Lower it in Settings > Interfaces > LoRa to what your
-> jurisdiction allows before you transmit.
+> jurisdiction allows before you transmit. The same page chooses the network: Abruzzo Off-Grid (default), 40C3
+> (869.475 MHz, SF 7, BW 125 kHz) or parameters set by hand.
 
 ## Repository map
 

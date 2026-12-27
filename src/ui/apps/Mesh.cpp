@@ -1,5 +1,5 @@
-// Mesh: the Reticulum node live — identity, interface state, propagation node, heard nodes. Configuration lives in
-// Settings (Interfaces, Reticulum).
+// Mesh: the Reticulum node live — identity, interface state, propagation node, heard nodes and RRC hubs.
+// Configuration lives in Settings (Interfaces, Reticulum).
 #include <algorithm>
 #include <cstdio>
 
@@ -15,7 +15,7 @@ namespace {
 
 using namespace bothy::model;
 
-enum PageKind { kOverview, kHeard, kNode, kLinks };
+enum PageKind { kOverview, kHeard, kNode, kLinks, kRrcHub };
 
 class Mesh final : public PagedApp {
 public:
@@ -26,6 +26,10 @@ public:
 
     void onChange(const Change& c) override {
         if (isOpen() && (c.what == Change::Mesh || c.what == Change::Status || c.what == Change::Settings))
+            invalidate();
+        // RRC also changes with every room line: only a page that shows hubs, and only when they changed.
+        if (isOpen() && c.what == Change::Rrc &&
+            (top().kind == kOverview || top().kind == kHeard || top().kind == kRrcHub) && hubsKey() != hubs_shown_)
             invalidate();
         // Said once the service answered, not when the button was pressed.
         if (!asked_ || c.what != Change::Mesh) return;
@@ -41,10 +45,11 @@ public:
         asked_ = false;
         PagedApp::onStop();
     }
-    // The page's own main control: Announce on the overview, Message on a node.
+    // The page's own main control: Announce on the overview, Message on a node, Connect on an RRC hub.
     bool onAction() override {
         if (top().kind == kOverview) askAnnounce();
         else if (top().kind == kNode) messageNode();
+        else if (top().kind == kRrcHub) openHub();
         else return false;
         return true;
     }
@@ -52,11 +57,13 @@ public:
 protected:
     void build(lv_obj_t* root, const Page& p) override {
         lv_obj_t* pg = w::page(root);
+        hubs_shown_ = hubsKey();
         switch (p.kind) {
             case kOverview: buildOverview(pg); break;
             case kHeard: buildHeard(pg); break;
             case kNode: buildNode(pg); break;
             case kLinks: buildLinks(pg); break;
+            case kRrcHub: buildRrcHub(pg); break;
         }
     }
 
@@ -103,7 +110,9 @@ private:
             w::row(body_, m.mesh.propagation_node.empty() ? "No propagation node yet" : m.mesh.propagation_node, sub,
                    "Sync", [] { shell::sync(); });
         }
-        w::row(body_, "Heard nodes", "", std::to_string(m.mesh.announces.size()), [this] { push(kHeard); });
+        std::string heard = std::to_string(m.mesh.announces.size());
+        if (const size_t n = m.rrc.hubs.size()) heard += " + " + std::to_string(n) + (n == 1 ? " hub" : " hubs");
+        w::row(body_, "Heard nodes", "", heard, [this] { push(kHeard); });
         w::row(body_, "Known paths", "", std::to_string(m.mesh.paths), {});
     }
 
@@ -138,6 +147,18 @@ private:
         const int64_t now = shell::now();
         w::header(pg, "Heard nodes");
         body_ = w::scrollBody(pg);
+        // Relay chat hubs (D31) first: they are few, and Rooms is where they are used.
+        if (!m.rrc.hubs.empty()) {
+            w::section(body_, "Chat hubs (RRC)");
+            for (const auto& h : m.rrc.hubs) {
+                const std::string address = h.address;
+                w::row(body_, hubName(h), hubRoute(h), h.active ? LV_SYMBOL_OK : "", [this, address] {
+                    selected_ = address;
+                    push(kRrcHub);
+                });
+            }
+            w::section(body_, "Nodes");
+        }
         std::vector<const Announce*> list;
         for (const auto& a : m.mesh.announces) list.push_back(&a);
         std::sort(list.begin(), list.end(), [](const Announce* a, const Announce* b) { return a->heard > b->heard; });
@@ -201,7 +222,50 @@ private:
         }
     }
 
-    std::string selected_;
+    // ---- RRC hubs heard from their announces (model.rrc.hubs, kept across reboots: D40)
+    static std::string hubName(const RrcHub& h) { return h.name.empty() ? "Hub " + text::shortHash(h.address) : h.name; }
+    static std::string hubRoute(const RrcHub& h) {
+        std::string s = h.route.empty() ? std::string("no path yet")
+                                        : h.route + " · " + std::to_string(h.hops) + (h.hops == 1 ? " hop" : " hops");
+        if (h.saved) s += " · saved";
+        return s;
+    }
+    static std::string hubsKey() {
+        std::string k;
+        for (const auto& h : shell::model().rrc.hubs)
+            k += h.address + h.name + hubRoute(h) + (h.active ? "+" : "-") + (h.heard ? "h" : "") + "\n";
+        return k;
+    }
+    const RrcHub* hub() const {
+        for (const auto& h : shell::model().rrc.hubs)
+            if (h.address == selected_) return &h;
+        return nullptr;
+    }
+    // The user's own choice, so D32 holds: nothing connects by itself.
+    void openHub() {
+        const RrcHub* h = hub();
+        if (!h) return;
+        if (!h->active) shell::backend().rrcConnect(h->address);
+        shell::openApp("rrc");
+    }
+    void buildRrcHub(lv_obj_t* pg) {
+        const RrcHub* h = hub();
+        w::header(pg, h ? hubName(*h) : "Hub");
+        body_ = w::scrollBody(pg);
+        if (!h) return;
+        w::section(body_, "Chat hub (RRC)");
+        w::label(body_, h->address, theme::kFontSmall);
+        w::label(body_, hubRoute(*h) + (h->heard ? "" : " · not heard since the restart"), theme::kFontSmall);
+        lv_obj_t* r = w::buttonRow(body_);
+        w::button(r, h->active ? "Open Rooms" : "Connect", [this] { openHub(); }, true);
+        const std::string address = h->address;
+        const bool saved = h->saved;
+        w::button(r, saved ? "Forget hub" : "Save hub",
+                  [address, saved] { shell::backend().rrcSaveHub(address, !saved); });
+    }
+
+    std::string selected_;  // node or hub hash
+    std::string hubs_shown_;
     bool asked_ = false;  // an announce was asked for here and its result not said yet
 };
 

@@ -13,6 +13,7 @@
 #include <string>
 #include <vector>
 
+#include "net/LoraProfile.h"
 #include "net/NetEvents.h"
 #include "net/RangeTest.h"
 
@@ -155,7 +156,7 @@ enum class AnnounceState : uint8_t { None, Asked, Queued, Sent, Failed };
 
 struct Mesh {
     std::string identity_hash;  // own LXMF delivery destination, hex
-    std::string lora_summary;   // "EU868 · network profile": the real parameters come from the owner's network (docs/05)
+    std::string lora_summary;   // the parameters in use, net::loraSummary
     std::string propagation_node;  // name or short hash of the node in use, empty = none known
     std::string sync_state;        // last propagation sync result in words, empty = never synced this boot
     int64_t last_sync = 0;         // propagation node, unix seconds; 0 = never
@@ -304,8 +305,9 @@ struct Settings {
     std::string display_name = "Bothy";
     bool lora_tx = true;  // false = RX only (privacy mode, docs/13 §10)
     // Owner decision D9: +22 dBm by default (the SX1262 maximum, above the EU 868.0-868.6 MHz limit); the user can
-    // lower it here. Frequency, bandwidth, SF and CR are the network's and are not editable (D9/D16).
+    // lower it here. Frequency, bandwidth, SF and CR are the network's: a profile or typed by hand (D46).
     int8_t lora_tx_power_dbm = 22;
+    net::LoraParams lora;
     // D37: the Max has an internal LoRa antenna and an SMA connector, chosen by an RF switch (XL9555 P04, docs/01).
     // Internal by default, as the expander's safe defaults.
     bool lora_external_antenna = false;

@@ -953,6 +953,8 @@ bool command(const char* line) {
         Serial.printf("[mesh] ready %d transport %d lora %d paths %lu links %lu queued %ld unread %ld dest %s\n",
                       s.ready, s.transport, s.lora, (unsigned long)s.paths, (unsigned long)s.links, (long)s.queued,
                       (long)s.unread, serviceClient.protocol.destinationHashHex().c_str());
+        Serial.printf("[lora] in use: %lu Hz, SF%u, BW%lu, %d dBm\n", (unsigned long)s.frequency, unsigned(s.sf),
+                      (unsigned long)s.bandwidth, int(s.txPower));
         return true;
     }
     if (std::strcmp(line, "hub") == 0) {

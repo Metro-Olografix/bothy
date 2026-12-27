@@ -126,6 +126,7 @@ private:
     void pollRange(model::Model& m, uint32_t now_ms, std::vector<ui::Change>& out);
     void addEvent(net::NetEventKind kind, uint32_t a, uint32_t b);
     void loadSettings(model::Model& m);
+    void loadLora(model::Model& m);
     bool memoOffers(handheld::memo::Ui::Choice c) const;
     model::Conversation& smsConversation(const std::string& number);
 
@@ -188,6 +189,7 @@ private:
     int64_t range_asked_utc_ = 0;
     void endRange();
     uint32_t tools_at_ = 0;
+    bool lora_changed_ = false;  // the core answered a settings save: read the LoRa parameters back
     uint32_t link_changes_ = 0;  // uplink or hub settings changed: the hub reconnects
     bool events_new_ = false;
 };

@@ -29,6 +29,7 @@ enum PageKind {
     kRoot,
     kInterfaces,
     kLora,
+    kLoraManual,
     kLte,
     kHub,
     kWifi,
@@ -275,6 +276,7 @@ protected:
             case kRoot: buildRoot(pg); break;
             case kInterfaces: buildInterfaces(pg); break;
             case kLora: buildLora(pg); break;
+            case kLoraManual: buildLoraManual(pg); break;
             case kLte: buildLte(pg); break;
             case kHub: buildHub(pg); break;
             case kWifi: buildWifi(pg); break;
@@ -331,6 +333,7 @@ private:
     }
     std::vector<lv_obj_t*> notes_;  // this page's explanations, in order (fitWithoutScrolling)
     std::string help_, help_title_;
+    net::LoraParams lora_draft_;  // kLoraManual
     std::string fieldText(int i) const { return fields_[i] ? lv_textarea_get_text(fields_[i]) : ""; }
     void save_() {
         if (!on_save_) return;
@@ -360,7 +363,7 @@ private:
         w::header(pg, "Interfaces");
         body_ = w::scrollBody(pg);
         const Model& m = shell::model();
-        w::row(body_, "LoRa", "868 MHz mesh radio", loraState(), [this] { push(kLora); });
+        w::row(body_, "LoRa", net::loraProfileName(cfg().lora), loraState(), [this] { push(kLora); });
         w::row(body_, "Wi-Fi", "home and known networks", wifiState(), [this] { push(kWifi); });
         w::row(body_, "LTE", "mobile data", lteState(), [this] { push(kLte); });
         w::section(body_, "Reticulum hub");
@@ -388,6 +391,19 @@ private:
                 cfg().lora_tx = !cfg().lora_tx;
                 changed();
             });
+        option(body_, "Network", net::loraProfileName(cfg().lora), [this] {
+            std::vector<std::pair<std::string, w::Fn>> opts;
+            for (uint8_t i = 0; i < net::kLoraProfileCount; ++i)
+                opts.push_back({std::string(net::kLoraProfiles[i].name) + (i ? "" : " (default)"),
+                                [i] { cfg().lora = net::kLoraProfiles[i].radio; changed(); }});
+            opts.push_back({"Manual...", [this] { push(kLoraManual); }});
+            w::choose("LoRa network", opts);
+        });
+        w::row(body_, "Radio", shell::model().mesh.lora_summary, "", {});
+        note(body_, "Every node of a network uses the same radio parameters: on one, the others are not heard.");
+        if (net::loraProfileOf(cfg().lora) != 0 && cfg().lora_ifac.on())
+            w::row(body_, LV_SYMBOL_WARNING " Access code set",
+                   "Only nodes with the same code are heard (Reticulum > Advanced)", "", {});
         option(body_, "Transmit power", std::to_string(cfg().lora_tx_power_dbm) + " dBm", [] {
             w::choose("Transmit power", {{"22 dBm (default)", [] { cfg().lora_tx_power_dbm = 22; changed(); }},
                                          {"20 dBm", [] { cfg().lora_tx_power_dbm = 20; changed(); }},
@@ -402,15 +418,50 @@ private:
         note(body_,
              "External uses the SMA connector: screw an 868 MHz antenna on before choosing it, transmitting without "
              "one can damage the radio.");
-        note(body_,
-             "EU rules: 868.0-868.6 MHz allows 25 mW ERP (about 14 dBm) at 1% duty cycle, and the network's 868 MHz "
-             "channel also extends below that band. 22 dBm is above the limit; lower it if you need to comply.");
-        w::section(body_, "Radio profile");
-        info(body_, "Region", "EU868");
-        note(body_, shell::model().mesh.lora_summary);
-        note(body_,
-             "Frequency, bandwidth, spreading factor and coding rate come from the network and must match every node "
-             "on the mesh. They are not changed from here. Access code: Reticulum > Advanced.");
+        const uint8_t profile = net::loraProfileOf(cfg().lora);
+        note(body_, profile < net::kLoraProfileCount
+                        ? net::kLoraProfiles[profile].rule
+                        : "EU rules: power and duty cycle limits depend on the frequency. 868.0-868.6 MHz allows 25 mW ERP "
+                          "at 1%, 869.4-869.65 MHz 500 mW ERP at 10%. Check the ones of your channel.");
+    }
+
+    // The network's parameters by hand (D46). A draft until Save: half a change would leave every network.
+    void buildLoraManual(lv_obj_t* pg) {
+        w::header(pg, "LoRa network", "Save", [this] { ordered([this] { save_(); }); });
+        body_ = w::scrollBody(pg);
+        if (!rebuilding_) lora_draft_ = cfg().lora;
+        w::label(body_, "Frequency (MHz)", theme::kFontSmall);
+        fields_[0] = field("869.475", net::mhzText(lora_draft_.hz), 10);
+        lv_textarea_set_accepted_chars(fields_[0], "0123456789.,");
+        option(body_, "Bandwidth", net::khzText(lora_draft_.bw_hz), [this] {
+            std::vector<std::pair<std::string, w::Fn>> opts;
+            for (uint32_t bw : net::kLoraBandwidths)
+                opts.push_back({net::khzText(bw), [this, bw] { lora_draft_.bw_hz = bw; invalidate(); }});
+            w::choose("Bandwidth", opts);
+        });
+        option(body_, "Spreading factor", "SF " + std::to_string(lora_draft_.sf), [this] {
+            std::vector<std::pair<std::string, w::Fn>> opts;
+            for (uint8_t sf = net::kLoraMinSf; sf <= net::kLoraMaxSf; ++sf)
+                opts.push_back({"SF " + std::to_string(sf), [this, sf] { lora_draft_.sf = sf; invalidate(); }});
+            w::choose("Spreading factor", opts);
+        });
+        option(body_, "Coding rate", "4/" + std::to_string(lora_draft_.cr), [this] {
+            std::vector<std::pair<std::string, w::Fn>> opts;
+            for (uint8_t cr = net::kLoraMinCr; cr <= net::kLoraMaxCr; ++cr)
+                opts.push_back({"4/" + std::to_string(cr), [this, cr] { lora_draft_.cr = cr; invalidate(); }});
+            w::choose("Coding rate", opts);
+        });
+        note(body_, "Use exactly the values of the other nodes.");
+        lv_group_focus_obj(fields_[0]);
+        on_save_ = [this] {
+            lora_draft_.hz = net::parseMHz(fieldText(0));
+            if (const char* problem = net::loraProblem(lora_draft_)) {
+                shell::toast("Not saved", problem);
+                return false;
+            }
+            cfg().lora = lora_draft_;
+            return true;
+        };
     }
 
     void buildLte(lv_obj_t* pg) {

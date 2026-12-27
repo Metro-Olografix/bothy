@@ -15,7 +15,7 @@ Bothy has two jobs:
 Never route user data through the modem's own TLS/HTTP stacks. Wi-Fi is back (D29: station, off by default, uplink priority in Settings). **Still deferred** (D1): apps / messenger gateway
 (`docs/15-apps-and-messengers.md`); keep their UI behind feature flags that are off.
 
-Owner decisions are in `docs/16-decision-log.md` (D1–D45); the plan is `docs/10-roadmap.md` (Phase A without hardware,
+Owner decisions are in `docs/16-decision-log.md` (D1–D46); the plan is `docs/10-roadmap.md` (Phase A without hardware,
 then M0–M5, then phase C). Add a row to `16` for every new owner decision.
 
 Everything researched before this repo existed lives in `docs/`. Read `docs/00-project-brief.md` first, then the doc
@@ -110,6 +110,8 @@ for the area you are touching. Upstream code and datasheets are fetched with `sc
   with real effect yet; phone and mesh both start at boot. Keep the entropy fix (`bootloader_random_enable` window for
   key generation). `docs/13-security.md` is the design for that later phase C.
 - LoRa defaults (D9): 868.000 MHz, BW 125 kHz, SF 8, CR 4/5, +22 dBm (owner's choice, above the EU sub-band limit).
+  Other networks are profiles in `src/net/LoraProfile.h` (D46; 40C3 = 869.475 MHz, 125 kHz, SF 7, CR 4/5), chosen in
+  Settings > Interfaces > LoRa > Network, where they can also be typed by hand.
 - Bothy uses **its own** NVS namespaces and SD paths (`bothy_*`, `/bothy/...`); never reuse `ratdeck_*`.
 - **Telephony module** (`app/Telephony`) = one FreeRTOS task owning UART1, RI and DTR; state machine
   off → booting → registering → idle(sleep) → incoming/outgoing/active (+ no_sim, error); SMS store on SD; events to

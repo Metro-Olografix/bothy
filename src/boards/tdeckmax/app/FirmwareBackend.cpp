@@ -527,12 +527,7 @@ void FirmwareBackend::load(model::Model& m) {
     m.status.lora_ok = false;             // set from the mesh service status (M1)
     m.status.modem = model::ModemState::Off;  // modem task comes in M3
     m.status.battery_pct = -1;            // BQ27220 not read yet (M0)
-    // LoRa parameters of BoardConfig.h (owner decisions D9/D16).
-    char summary[64];
-    snprintf(summary, sizeof summary, "%.3f MHz, BW %lu kHz, SF %d, CR 4/%d%s", LORA_DEFAULT_FREQ / 1e6,
-             (unsigned long)(LORA_DEFAULT_BW / 1000), LORA_DEFAULT_SF, LORA_DEFAULT_CR,
-             mesh::running() ? "" : " (mesh not running)");
-    m.mesh.lora_summary = summary;
+    m.mesh.lora_summary = "mesh not running";  // loadSettings puts the parameters in use
     if (mesh::running()) mesh::client().watchConversations();
     loadSettings(m);
     rrc_.begin();
@@ -1524,6 +1519,7 @@ void FirmwareBackend::loadSettings(model::Model& m) {
         const auto& u = mesh::client().config.settings();
         if (u.displayName.length()) m.settings.display_name = u.displayName.c_str();
         m.settings.lora_tx_power_dbm = u.loraTxPower;
+        loadLora(m);
         m.settings.announce_min = u.announceInterval;
         m.settings.propagation = u.propagation.enabled;
     }
@@ -1537,6 +1533,16 @@ void FirmwareBackend::loadSettings(model::Model& m) {
 // the task's queue is repeated by poll().
 void FirmwareBackend::applyModemPower(bool on) {
     if (phone::running() && on != applied_modem_power_ && phone::setPower(on)) applied_modem_power_ = on;
+}
+
+// The LoRa network (D46) as the core has it: a save that is refused puts the committed parameters back.
+void FirmwareBackend::loadLora(model::Model& m) {
+    static_assert(net::kLoraProfiles[0].radio ==
+                      net::LoraParams{LORA_DEFAULT_FREQ, LORA_DEFAULT_BW, LORA_DEFAULT_SF, LORA_DEFAULT_CR},
+                  "profile 0 is the default network (D9)");
+    const auto& u = mesh::client().config.settings();
+    m.settings.lora = {u.loraFrequency, u.loraBW, u.loraSF, u.loraCR};
+    m.mesh.lora_summary = net::loraSummary(m.settings.lora);
 }
 
 void FirmwareBackend::saveSettings(const model::Settings& s) {
@@ -1610,17 +1616,26 @@ void FirmwareBackend::saveSettings(const model::Settings& s) {
     auto& u = c.config.settings();
     const String name = s.display_name.c_str();
     const uint16_t announce = handheld::announce::normalizeMinutes(s.announce_min);
-    const bool changed = u.displayName != name || u.loraTxPower != s.lora_tx_power_dbm ||
+    const bool lora = s.lora != net::LoraParams{u.loraFrequency, u.loraBW, u.loraSF, u.loraCR};
+    const bool changed = lora || u.displayName != name || u.loraTxPower != s.lora_tx_power_dbm ||
                          u.announceInterval != announce || u.propagation.enabled != s.propagation;
     if (!changed) return;
     u.displayName = name;
     u.loraTxPower = s.lora_tx_power_dbm;
+    if (lora) {
+        u.loraFrequency = s.lora.hz;
+        u.loraBW = s.lora.bw_hz;
+        u.loraSF = s.lora.sf;
+        u.loraCR = s.lora.cr;
+    }
     u.announceInterval = announce;
     u.propagation.enabled = s.propagation;
     u.propagation.selection = handheld::propagation::Selection::Auto;
-    c.applySettings([](const handheld::Result& r) {
+    const bool sent = c.applySettings([this](const handheld::Result& r) {
         Serial.printf("[cfg] settings applied: outcome %d\n", int(r.outcome));
+        lora_changed_ = true;
     });
+    if (!sent) lora_changed_ = true;
 }
 
 // LXMF contacts are the core's saved nodes (AnnounceManager); phone-only contacts stay in memory while cellular is
@@ -1640,6 +1655,11 @@ void FirmwareBackend::saveContact(const model::Contact& ct) {
 // The access codes were applied, or refused: Settings then goes back to the one in force. Never logs them.
 void FirmwareBackend::pollNetResult(model::Model& m, std::vector<ui::Change>& out) {
     using model::IfacState;
+    if (lora_changed_ && mesh::running()) {
+        lora_changed_ = false;
+        loadLora(m);
+        out.push_back({ui::Change::Settings});
+    }
     if (m.lora_ifac != IfacState::Pending && m.hub_ifac != IfacState::Pending) return;
     const auto res = mesh::netResult();
     if (res.pending) return;

@@ -54,7 +54,7 @@ void FakeBackend::load(Model& m) {
     st.gnss_fix = true;
 
     m.mesh.identity_hash = kIdentity;
-    m.mesh.lora_summary = "868.000 MHz, BW 125 kHz, SF 8, CR 4/5 (D9; simulated radio)";
+    m.mesh.lora_summary = bothy::net::loraSummary(m.settings.lora);
     m.mesh.last_announce = t - 600;
     m.mesh.paths = 5;
     rrcLoad();  // D31: heard hubs, and with seed data a saved session to reconnect to
@@ -626,6 +626,11 @@ void FakeBackend::saveSettings(const Settings& s) {
         } else if (boot_.modem_ok) {
             modemOn();
         }
+    }
+    if (old.lora != s.lora) {
+        m_->mesh.lora_summary = bothy::net::loraSummary(s.lora);
+        std::printf("[lora] %u ms: %s\n", unsigned(now_ms_), m_->mesh.lora_summary.c_str());
+        emit(Change::Settings);
     }
     if (!old.loraTransmits() && s.loraTransmits()) flushQueued();
     if (old.lte_sync_min != s.lte_sync_min) data_.setInterval(s.lte_sync_min, now_ms_);

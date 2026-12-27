@@ -25,6 +25,9 @@ Align with the network's chosen frequency plan.
 and **+22 dBm** (SX1262 maximum). The owner was told that this exceeds the 25 mW ERP limit of the 868.0–868.6 MHz
 sub-band and chose it anyway; the TX power stays adjustable in Settings.
 
+**40C3 profile (D46, 2026-12-27):** 869.475 MHz, BW 125 kHz spans 869.4125–869.5375 MHz, inside the 869.4–869.65 MHz
+sub-band (500 mW ERP, 10 % duty cycle): +22 dBm (~160 mW conducted) is below that limit with the usual antennas.
+
 **Correction (D16, 2026-11-25):** the owner confirmed 868.000 MHz as the network's centre frequency. With BW 125 kHz
 the channel spans 867.9375–868.0625 MHz, so it is not inside the 868.0–868.6 MHz sub-band: half of it lies below
 868.0 MHz, in the adjacent range whose limits have to be read separately (verify the current rules; not checked in

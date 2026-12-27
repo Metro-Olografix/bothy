@@ -73,7 +73,8 @@ them, and the usual traces (counters, log). Incoming test messages buzz the devi
 
 - The PC side is a private RNS instance: own config directory under `/tmp/opencode/bothy-e2e-*`, `share_instance` off, no
   transport. `~/.reticulum` is neither read nor written. Identities are new at every run and deleted at the end.
-- LoRa uses the shared mesh's parameters (D9: 868.000 MHz, BW 125 kHz, SF 8, CR 4/5). The PC sends at 2 dBm
+- LoRa uses the shared mesh's parameters (D9: 868.000 MHz, BW 125 kHz, SF 8, CR 4/5). With the 40C3 network chosen on
+  the device (D46), pass `--frequency 869475000 --sf 7`. The PC sends at 2 dBm
   (`--txpower`); the device keeps its own setting, and its announces and path requests are heard by the mesh as always.
   A full run sends a few announces and about 4 KB of messages: do not loop it.
 - **Propagation**: with propagation on, a message that finds no way can be left at a propagation node that the device
