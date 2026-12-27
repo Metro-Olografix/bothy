@@ -58,6 +58,9 @@ private:
     bool hubs_ready_ = false, rooms_ready_ = false, dir_ready_ = false;
     std::vector<model::RrcHub> hubs_;
     std::vector<model::RrcRoom> rooms_;
+    std::vector<model::RrcRoom> saved_, saved_partial_;  // rooms joined in earlier sessions with saved_hub_
+    std::string saved_hub_;
+    bool saved_busy_ = false;
     std::vector<model::RrcTopic> dir_, dir_partial_;
     std::string send_error_;      // why the message in flight was not sent
     std::string error_;           // last refused action, shown as the notice

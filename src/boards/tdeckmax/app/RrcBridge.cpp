@@ -274,6 +274,46 @@ void RrcBridge::pollStatus(model::Model& m, uint32_t now_ms, std::vector<ui::Cha
             }))
             rooms_busy_ = false;
     }
+    // The rooms joined with this hub before (kept by the core): the session only knows those of this session, and after a
+    // restart the list was empty.
+    if (!r.hub.empty() && r.hub != saved_hub_ && !saved_busy_ && r.online()) {
+        saved_hub_ = r.hub;
+        saved_busy_ = true;
+        saved_.clear();
+        saved_partial_.clear();
+        struct Pager {
+            static void page(RrcBridge* self, size_t offset) {
+                uint8_t hub[16];
+                if (!parse16(self->saved_hub_, hub) ||
+                    !client().requestRrcSavedRooms(hub, offset, [self](const Result& res, const core::RoomView* rows,
+                                                                       size_t n) {
+                        if (res.outcome != Outcome::Ok) {
+                            self->saved_busy_ = false;
+                            self->saved_hub_.clear();  // again on the next poll
+                            return;
+                        }
+                        for (size_t i = 0; i < n; ++i) {
+                            model::RrcRoom rm;
+                            rm.name = clean(rows[i].name, sizeof rows[i].name);
+                            rm.muted = rows[i].muted;
+                            self->saved_partial_.push_back(std::move(rm));
+                        }
+                        if (res.more && n && self->saved_partial_.size() < 64) {
+                            page(self, self->saved_partial_.size());
+                            return;
+                        }
+                        self->saved_ = std::move(self->saved_partial_);
+                        self->saved_partial_.clear();
+                        self->saved_busy_ = false;
+                        self->rooms_wanted_ = true;
+                    })) {
+                    self->saved_busy_ = false;
+                    self->saved_hub_.clear();
+                }
+            }
+        };
+        Pager::page(this, 0);
+    }
     // Directory: page through it (8 rows a page) whenever the hub's answer changed.
     // Every finished request is read again: a new answer can have the same number of rooms.
     if (s.directoryPending) dir_was_pending_ = true;
@@ -335,6 +375,12 @@ void RrcBridge::pollStatus(model::Model& m, uint32_t now_ms, std::vector<ui::Cha
             const auto* before = r.room(now_room.name);
             if (now_room.unread > (before ? before->unread : 0)) incoming = true;
         }
+        if (saved_hub_ == r.hub)
+            for (const auto& old : saved_) {
+                bool known = false;
+                for (const auto& rm : rooms_) known |= rm.name == old.name;
+                if (!known) rooms_.push_back(old);
+            }
         r.rooms = std::move(rooms_);
         rooms_.clear();
         out.push_back({ui::Change::Rrc, 0, 0, incoming});

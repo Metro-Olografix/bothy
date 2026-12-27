@@ -119,6 +119,7 @@ private:
     void applyRoomControl(const uint8_t*, size_t, const rs_handheld_rrc_view_t&, Room&);
     bool roomStatus(Room&, const uint8_t*, size_t);
     void roomError(Room&, const uint8_t*, size_t);
+    void applyDirectory(const uint8_t*, size_t);
     void wipeControl();
     enum class PreferenceStep : uint8_t { Idle, ReadRoot, WriteRoot, ReadHub, WriteHub, ReadJoin, ReadJoinedPolicy, WriteRoom, ReadMute, ReadForgetKey, ReadForgetRoom, WriteForgetRoom, WriteDraft, ReadUnread, MarkRead, ClearHistory, Observe };
     struct Preferences {
@@ -159,7 +160,10 @@ private:
     uint8_t _invalidKeyRoom = UINT8_MAX;
     bool _joinConfirmed = false, _nicknameDirty = false, _joinFromStored = false;
     handheld::rrc::Directory _directory;
+    handheld::rrc::ListLines _listLines; // BOTHY
     Handle _link;
+    uint64_t _helloAt = 0; // BOTHY
+    uint8_t _helloTries = 0;
     uint64_t _deadline = 0, _retryAt = 0, _onlineAt = 0, _directoryDeadline = 0, _identifyBorn = 0;
     uint32_t _sequence = 0, _rateCount = 0, _rateLimit = 0;
     uint64_t _rateWindow = 0, _nextAlertAt = 0;

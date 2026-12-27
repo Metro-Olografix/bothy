@@ -180,6 +180,20 @@ target_compile_options(test_rrc_hub_store PRIVATE ${WARN} $<$<BOOL:${BOTHY_SANIT
 target_link_options(test_rrc_hub_store PRIVATE $<$<BOOL:${BOTHY_SANITIZE}>:${SAN}>)
 add_test(NAME rrc_hub_store COMMAND test_rrc_hub_store)
 
+# RRC room lists that come as one notice a line (rrcd).
+add_executable(test_rrc_list_lines test_rrc_list_lines.cpp)
+target_include_directories(test_rrc_list_lines PRIVATE ${BOTHY_ROOT}/src/core)
+target_compile_options(test_rrc_list_lines PRIVATE ${WARN} $<$<BOOL:${BOTHY_SANITIZE}>:${SAN}>)
+target_link_options(test_rrc_list_lines PRIVATE $<$<BOOL:${BOTHY_SANITIZE}>:${SAN}>)
+add_test(NAME rrc_list_lines COMMAND test_rrc_list_lines)
+
+# The nearer of several copies of the same announce.
+add_executable(test_recent_announces test_recent_announces.cpp)
+target_include_directories(test_recent_announces PRIVATE ${BOTHY_ROOT}/src/core)
+target_compile_options(test_recent_announces PRIVATE ${WARN} $<$<BOOL:${BOTHY_SANITIZE}>:${SAN}>)
+target_link_options(test_recent_announces PRIVATE $<$<BOOL:${BOTHY_SANITIZE}>:${SAN}>)
+add_test(NAME recent_announces COMMAND test_recent_announces)
+
 # Propagation candidates kept across a reboot (src/core/protocol/PropagationNodes.h, 2026-12-09).
 add_executable(test_propagation_nodes test_propagation_nodes.cpp)
 target_include_directories(test_propagation_nodes PRIVATE ${BOTHY_ROOT}/src/core ${BOTHY_ROOT}/protocol/include)

@@ -2,6 +2,7 @@
 
 #include <stddef.h>
 #include <stdint.h>
+#include "protocol/RecentAnnounces.h"
 #include "protocol/ProbeWatch.h"
 #include "ratspeak_protocol.h"
 #include "protocol/RustClock.h"
@@ -151,6 +152,7 @@ private:
     uint32_t _generations[7] = {1, 1, 1, 1, 1, 1, 1};
     uint32_t _driverGenerations[7] = {};
 
+    handheld::RecentAnnounces _recentAnnounces;  // BOTHY
     rs_handheld_rns_t* _ctx = nullptr;
     RustClock* _clock = nullptr;
     RustPumpSink* _sink = nullptr;

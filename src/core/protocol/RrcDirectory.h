@@ -1,5 +1,6 @@
 #pragma once
 #include "protocol/RrcTypes.h"
+#include "protocol/RrcListLines.h"
 #include "ratspeak_protocol.h"
 #include "util/DisplayName.h"
 #include <algorithm>
@@ -24,7 +25,7 @@ public:
         constexpr std::string_view header = "Registered public rooms:";
         const auto end = value.find('\n');
         if (trim(value.substr(0, end)) != header) return Result::Unrelated;
-        if (length > PacketCapacity) return Result::Invalid;
+        if (length > sizeof _text - 1) return Result::Invalid;
         auto lines = end == value.npos ? std::string_view{} : value.substr(end + 1);
         size_t count = 0; uint32_t omitted = 0; bool marker = false;
         auto remaining = lines;
@@ -90,7 +91,7 @@ private:
         }
         return true;
     }
-    char _text[PacketCapacity + 1]{};
+    char _text[ListLines::Capacity + 1]{}; // BOTHY: a list in several notices is longer than a packet
     uint32_t _omitted = 0;
     uint16_t _length = 0, _roomLimit = 64;
     uint8_t _count = 0;

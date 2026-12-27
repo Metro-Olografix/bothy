@@ -218,7 +218,11 @@ private:
             const std::string name = rm.name;
             std::string sub2 = rm.problem.empty() ? std::string(roomStateText(rm.state)) : rm.problem;
             if (sub2.empty()) sub2 = rm.topic;
-            lv_obj_t* row = w::row(body_, "#" + name, sub2, "", [this, name] { openRoom(name); });
+            const bool rejoin = r.online() && rm.state == RrcRoomState::Saved;  // of an earlier session
+            lv_obj_t* row = w::row(body_, "#" + name, sub2, "", [this, name, rejoin] {
+                if (rejoin) shell::backend().rrcJoin(name, true);
+                openRoom(name);
+            });
             if (rm.unread && !rm.muted) {
                 lv_obj_t* top_line = lv_obj_get_child(row, 0);
                 w::tag(top_line, (std::to_string(rm.unread) + " new").c_str());

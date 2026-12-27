@@ -27,7 +27,7 @@ struct ResourceBudget {
     static constexpr size_t PropagationInbox = 256; // Journal and scalar state; shared codec/storage credits.
     static constexpr size_t RecipientStampCosts = 1344; // 32 bounded policy rows; codec reuses KeyMap's I/O buffer.
     static constexpr size_t RrcSessionMicro = 8704;
-    static constexpr size_t RrcSessionSmall = 14336;
+    static constexpr size_t RrcSessionSmall = 18432; // BOTHY: 14336 + room lists in several notices (4 KiB, PSRAM)
     // Aggregate added fixed owners versus the pre-RRC candidate, including UI
     // and Service copies. Dynamic SDK/LVGL and stack floors remain independent.
     static constexpr size_t RrcIncrementMicro = 12288;

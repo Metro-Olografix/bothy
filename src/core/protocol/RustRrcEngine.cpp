@@ -104,6 +104,10 @@ void RustRrcEngine::disconnect() {
 }
 void RustRrcEngine::recover(const char* reason) {
     if (_stopped || _status.phase == Phase::Disconnected) return;
+    // BOTHY: a session that never got as far as the welcome: the next attempt asks for a path again instead of taking the
+    // same one.
+    if (_status.phase == Phase::Connecting || _status.phase == Phase::Identifying || _status.phase == Phase::Greeting)
+        rs_handheld_rns_drop_path(_d.ctx, _status.hub);
     const auto old = _link; _link = {}; if (old.valid()) _d.links->closeRrc(old);
     wipeControl(); _pong = {}; _status.phase = Phase::Recovering;
     _status.directoryPending = false; _directoryDeadline = 0; _directoryWanted = false;
@@ -439,7 +443,7 @@ void RustRrcEngine::onRrcTransmit(Handle handle, uint32_t token, bool started) {
         const auto kind = _control.kind, room = _control.room;
         wipeControl();
         if (!started) { notice("Command was not transmitted"); if (room < RoomCapacity) _rooms[room].view.phase = RoomPhase::Error; }
-        else if (kind == 1) { _nicknameDirty = false; _status.phase = Phase::Greeting; _deadline = now() + wait(6); changed(); }
+        else if (kind == 1) { _nicknameDirty = false; _status.phase = Phase::Greeting; _helloAt = now(); _deadline = now() + wait(6); changed(); }
     }
 }
 
@@ -584,6 +588,17 @@ void RustRrcEngine::roomError(Room& room,const uint8_t* bytes,size_t length) {
     ++room.view.revision;changed();
 }
 
+void RustRrcEngine::applyDirectory(const uint8_t* bytes, size_t length) {
+    const auto result = _directory.apply(bytes, length, _status.roomLimit);
+    if (result == Directory::Result::Applied) {
+        _status.directoryPending = false; _status.directoryPartial = _directory.omitted() != 0;
+        _status.directoryKnown = true; _status.directoryStale = _status.directoryFailed = false; _status.directoryCount = _directory.count();
+        notice(_status.directoryPartial ? "Partial channel list; join by name is available" : "Channel list updated");
+    } else if (result == Directory::Result::Invalid && _status.directoryPending) {
+        _status.directoryPending = false; _status.directoryFailed = true; notice("Hub channel list was invalid");
+    }
+}
+
 void RustRrcEngine::onRrcPacket(Handle handle, const uint8_t* data, size_t length, const uint8_t packetHash[32]) {
     if (!live(handle)) return;
     rs_handheld_rrc_view_t view{}; if (rs_handheld_rrc_decode(data, length, &view) != RS_HANDHELD_OK) return;
@@ -625,6 +640,10 @@ void RustRrcEngine::onRrcPacket(Handle handle, const uint8_t* data, size_t lengt
         // Preserve the original authenticated envelope, but never acquire the
         // shared Resource workspace. Legacy hubs can ignore HELLO capability 0.
         if (kind == 50) room = nullptr;
+        // BOTHY: a list in several notices. Not stored and not proved: a dozen proofs would go out over the lines that are
+        // still coming in, and LoRa cannot do both.
+        if (kind == 21 && hub && !view.room.length && !view.meta.has_destination && _status.directoryPending &&
+            _listLines.take(data + view.text.offset, view.text.length, now())) { remember(file); return; }
         char invited[65];
         if(hub && hubText::invitation(data,view,invited)) room=nullptr; // One discoverable invitation inbox: Hub notices.
         Receive* pending = nullptr;
@@ -699,14 +718,7 @@ void RustRrcEngine::pollReceive() {
                     !memcmp(view.meta.source, _status.identity, 16) && view.body_kind == 1) {
                     text(_status.notice, sizeof _status.notice, record.payload() + view.text.offset, view.text.length);
                     if (view.meta.kind == 21 && !view.room.length && !view.meta.has_destination) {
-                        const auto result = _directory.apply(record.payload() + view.text.offset, view.text.length, _status.roomLimit);
-                        if (result == Directory::Result::Applied) {
-                            _status.directoryPending = false; _status.directoryPartial = _directory.omitted() != 0;
-                            _status.directoryKnown = true; _status.directoryStale = _status.directoryFailed = false; _status.directoryCount = _directory.count();
-                            notice(_status.directoryPartial ? "Partial channel list; join by name is available" : "Channel list updated");
-                        } else if (result == Directory::Result::Invalid && _status.directoryPending) {
-                            _status.directoryPending = false; _status.directoryFailed = true; notice("Hub channel list was invalid");
-                        }
+                        applyDirectory(record.payload() + view.text.offset, view.text.length);
                     }
                     if (view.meta.kind == 21 && item.room < RoomCapacity && roomStatus(_rooms[item.room], record.payload() + view.text.offset, view.text.length))
                         notice("Channel details updated");
@@ -749,7 +761,7 @@ void RustRrcEngine::loop() {
             rs_handheld_rrc_hub_identity(_status.hub, key, _status.identity) == RS_HANDHELD_OK) {
             _interface = route.interface_id;
             _d.links->openRrc(_status.hub, key, route, _link);
-            if (_link.valid()) { RustEntropy::fill(_observation,sizeof _observation);_status.phase = Phase::Connecting; _deadline = time + wait(8); changed(); }
+            if (_link.valid()) { RustEntropy::fill(_observation,sizeof _observation);_status.phase = Phase::Connecting; _helloTries = 0; _deadline = time + wait(8); changed(); }
         } else if (!_pathRequested) {
             uint8_t tag[16]; RustEntropy::fill(tag, sizeof tag);
             const auto requested = rs_handheld_rns_request_path(_d.ctx, _status.hub, tag, 0, time);
@@ -765,6 +777,14 @@ void RustRrcEngine::loop() {
             static constexpr uint8_t Version[] = "2.2.4";
             if (!_control.length) control(1, nullptr, Version, sizeof Version - 1, 3);
         } else _d.links->identifyRrc(_link, _identifyBorn, uint32_t(_deadline - _identifyBorn));
+    }
+    // BOTHY: the hub sends its welcome once, and on a busy LoRa channel it gets lost. It answers a second HELLO on the same
+    // link (rrcd router.py, re-HELLO), which costs far less than a new link.
+    if (_status.phase == Phase::Greeting && !_control.length && _helloTries < 3 && now() - _helloAt >= 8000) {
+        static constexpr uint8_t Version[] = "2.2.4";
+        ++_helloTries; _helloAt = now();
+        control(1, nullptr, Version, sizeof Version - 1, 3);
+        Serial.printf("[rrc] no welcome yet: HELLO again (%u)\n", unsigned(_helloTries));
     }
     auto offer = [&](Control& item) {
         // Bothy fix (2026-12-09): `time` is read at the top of loop(), but the Identifying branch above can create
@@ -789,7 +809,11 @@ void RustRrcEngine::loop() {
         control(1, nullptr, Version, sizeof Version - 1, 3);
     }
     if (_failures && time - _onlineAt >= 120000) _failures = 0;
-    if (_status.directoryPending && time >= _directoryDeadline) { _status.directoryPending = false; _status.directoryFailed = true; notice("Channel list timed out; join by name is available"); }
+    if (_listLines.active() && (_listLines.complete(time) || !_status.directoryPending)) {
+        const auto list = _listLines.finish();
+        if (_status.directoryPending) applyDirectory(reinterpret_cast<const uint8_t*>(list.data()), list.size());
+    }
+    if (_status.directoryPending && !_listLines.active() && time >= _directoryDeadline) { _status.directoryPending = false; _status.directoryFailed = true; notice("Channel list timed out; join by name is available"); }
     for (auto& room : _rooms) {
         if (!room.used) continue;
         if (room.view.phase == RoomPhase::Recovering && !_control.length && _preferences.step == PreferenceStep::Idle && _joinRoom == UINT8_MAX) {

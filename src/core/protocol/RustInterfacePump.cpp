@@ -311,6 +311,33 @@ void RustInterfacePump::ingest(const uint8_t* data, size_t len, uint8_t ifaceId)
         return;
     }
     if (action != RS_HANDHELD_INGEST_DROPPED) noteHeard(ifaceId);
+    // BOTHY: "ignored" = its signature is good and it is known already. A nearer copy of an announce just accepted takes
+    // the place of the path (RecentAnnounces.h).
+    handheld::RecentAnnounces::Frame announce;
+    if (action == RS_HANDHELD_INGEST_ANNOUNCE_IGNORED && handheld::RecentAnnounces::parse(data, len, announce)) {
+        int32_t has = 0, hasNext = 0;
+        uint8_t hops = 0, next[16], key[64];
+        if (rs_handheld_rns_path_info(_ctx, announce.destination, _clock->nowMs(), &has, &hops, next, &hasNext, key) ==
+                RS_HANDHELD_OK && has && _recentAnnounces.better(announce, hops, uint32_t(millis())) &&
+            rs_handheld_rns_drop_path(_ctx, announce.destination) == RS_HANDHELD_OK) {
+            st = rs_handheld_rns_packet_ingest_with_mode(_ctx, data, len, ifaceId, interfaceMode(ifaceId), _clock->nowMs(),
+                                                         &action, &_event, &_local);
+            Serial.printf("[rns] nearer copy of an announce: %u hops instead of %u (%s)\n", unsigned(announce.hops),
+                          unsigned(hops), st == RS_HANDHELD_OK && action != RS_HANDHELD_INGEST_ANNOUNCE_IGNORED ? "taken" : "not taken");
+            if (st != RS_HANDHELD_OK) { _counters.rxErrors++; return; }
+        }
+    }
+    switch (action) {
+        case RS_HANDHELD_INGEST_LEARNED_ANNOUNCE:
+        case RS_HANDHELD_INGEST_SCHEDULED_ANNOUNCE:
+        case RS_HANDHELD_INGEST_ANNOUNCE_OTHER:
+        case RS_HANDHELD_INGEST_ANNOUNCE_PROPAGATION:
+        case RS_HANDHELD_INGEST_ANNOUNCE_VOICE:
+        case RS_HANDHELD_INGEST_ANNOUNCE_RRC:
+            if (handheld::RecentAnnounces::parse(data, len, announce)) _recentAnnounces.accepted(announce, uint32_t(millis()));
+            break;
+        default: break;
+    }
     switch (action) {
         case RS_HANDHELD_INGEST_LEARNED_ANNOUNCE:
         case RS_HANDHELD_INGEST_SCHEDULED_ANNOUNCE:
