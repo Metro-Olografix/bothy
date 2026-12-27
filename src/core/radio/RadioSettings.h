@@ -1,6 +1,13 @@
 #pragma once
 
 #include "config/UserConfig.h"
+#include "radio/RnodePreamble.h"
+
+// BOTHY: never shorter than an RNode's for the same parameters; a longer stored one is kept.
+inline long radioPreamble(const UserSettings& s) {
+    const long rnode = RnodePreamble::symbols(s.loraSF, s.loraBW, s.loraCR);
+    return s.loraPreamble > rnode ? s.loraPreamble : rnode;
+}
 
 enum class RadioApply : uint8_t { Applied, Pending, RebootRequired, Unavailable };
 
@@ -11,7 +18,7 @@ bool radioSettingsMatch(Radio& radio, const UserSettings& settings) {
            radio.getSignalBandwidth() == settings.loraBW &&
            radio.getCodingRate4() == settings.loraCR &&
            radio.getTxPower() == settings.loraTxPower &&
-           radio.getPreambleLength() == settings.loraPreamble;
+           radio.getPreambleLength() == radioPreamble(settings);
 }
 
 template<class Radio>
@@ -21,7 +28,7 @@ void writeRadioSettings(Radio& radio, const UserSettings& settings) {
     radio.setSignalBandwidth(settings.loraBW);
     radio.setCodingRate4(settings.loraCR);
     radio.setTxPower(settings.loraTxPower);
-    radio.setPreambleLength(settings.loraPreamble);
+    radio.setPreambleLength(radioPreamble(settings));
     radio.receive();
 }
 

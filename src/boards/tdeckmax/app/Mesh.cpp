@@ -375,7 +375,7 @@ void applyRadio(const UserSettings& s, const char* context) {
     radioOnline = radio.isRadioOnline();
     Serial.printf("[lora] %s: %lu Hz, SF%d, BW%lu, CR4/%d, %d dBm, preamble %ld\n", context,
                   (unsigned long)s.loraFrequency, s.loraSF, (unsigned long)s.loraBW, s.loraCR, s.loraTxPower,
-                  s.loraPreamble);
+                  radioPreamble(s));
 }
 
 String displayName() {

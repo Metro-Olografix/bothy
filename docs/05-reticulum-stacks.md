@@ -89,15 +89,17 @@ rns-embedded-core/runtime, reticulum-rs-*), "awesome-reticulum" list for more.
 
 ## Interop notes for joining the owner's LoRa network
 
-- All nodes on a LoRa segment must share **frequency, bandwidth, spreading factor, coding rate** (TX power need not match).
+- All nodes on a LoRa segment must share **frequency, bandwidth, spreading factor** (coding rate travels in the header; TX
+  power need not match). The receiver's preamble must be at least as long as the sender's: RNodes use 24 ms, so 24 symbols at
+  SF 7 / 125 kHz (D47).
   Get the network's RNode parameters and set Bothy's defaults accordingly.
 - Reticulum on LoRa is **not** interoperable with Meshtastic or MeshCore.
 - Python LXMF clients announce ratchets. With ratspeak's Rust core ratchets are supported. With microReticulum (no
   ratchets) you lose forward secrecy, and destinations that **enforce** ratchets would reject you — verify against the
   network's settings before choosing microReticulum.
 - **RNS 1.6.2 will drop unstamped announces, path requests and link requests by default** (Bothy: path requests are
-  stamped since 2026-12-08 and announces since 2026-12-24, D44, see "Announce stamp"; link-request stamps are not in the
-  C ABI yet) (RNS Changelog, 1.6.x phased transition). The MCU stack must emit network stamps before the owner's network upgrades.
+  stamped since 2026-12-08 and announces since 2026-12-24, D44, see "Announce stamp"; link requests
+  since 2026-12-27, D47, `LinkKeyStamp.h`) (RNS Changelog, 1.6.x phased transition). The MCU stack must emit network stamps before the owner's network upgrades.
 - (2026-12-08: the owner's network, as heard from the device, uses **no IFAC**; D8 stays the owner's call.)
 - If the network uses IFAC (interface access codes) on LoRa, check the stack supports IFAC on the LoRa interface
   (microReticulum: yes; Trail Mate: pending; ratspeak: implemented in rns-lite-core and byte-identical to Python RNS

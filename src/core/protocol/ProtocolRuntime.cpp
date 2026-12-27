@@ -522,7 +522,7 @@ void ProtocolRuntime::loop() {
 void ProtocolRuntime::pollDestinationStamp() {
     const uint64_t now = _clock.nowMs();
     // Whatever someone waits for goes first: a path request, a message (its stamp, its storage), a transfer, a voice note.
-    if (_stamp.searching(now) && !_pump.pathRequestStampBusy() && !_lxmf.stampBusy() && !incomingPending() &&
+    if (_stamp.searching(now) && !_pump.pathRequestStampBusy() && !stampBusy() && !incomingPending() &&
         _resources.activeTransfers() == 0 && voiceDrained()) {
         StampIo io{_ctx, _destHash};
         if (_stamp.poll(io, now)) {

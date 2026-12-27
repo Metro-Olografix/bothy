@@ -3,6 +3,7 @@
 #include "net/LoraProfile.h"
 #include "radio/RadioBandwidth.h"
 #include "radio/RadioFrequency.h"
+#include "radio/RnodePreamble.h"
 
 using namespace bothy::net;
 
@@ -53,6 +54,15 @@ TEST(the_core_keeps_what_is_offered) {
     CHECK(loRaFrequencyBand(kLoraMinHz) != nullptr);
     CHECK(loRaFrequencyBand(kLoraMinHz) == loRaFrequencyBand(kLoraMaxHz));
     for (uint32_t bw : kLoraBandwidths) CHECK_EQ(RadioBandwidth::normalize(bw), bw);
+}
+
+// Values of RNode_Firmware updateBitrate(); 24 at SF 7 was also read from a real RNode's CMD_STAT_PHYPRM.
+TEST(preamble_as_an_rnode) {
+    CHECK_EQ(RnodePreamble::symbols(8, 125000, 5), 18L);
+    CHECK_EQ(RnodePreamble::symbols(7, 125000, 5), 24L);
+    CHECK_EQ(RnodePreamble::symbols(7, 250000, 5), 47L);
+    CHECK_EQ(RnodePreamble::symbols(12, 125000, 8), 18L);
+    CHECK_EQ(RnodePreamble::symbols(5, 500000, 5), 94L);
 }
 
 int main() { return bothy_test::runAll(); }

@@ -137,6 +137,7 @@ void RustLinkManager::closeLink(Link& l) {
     secureZero(l.sessionKey, sizeof(l.sessionKey));
     secureZero(l.ephPriv, sizeof(l.ephPriv));
     secureZero(l.signingSeed, sizeof(l.signingSeed));
+    l.stamping = false;
     l.identified = false;
     l.haveKey = false;
     l.keepalivePending = false;
@@ -264,39 +265,21 @@ bool RustLinkManager::ensureOwnedLink(const uint8_t dest[16], const uint8_t pubk
         l = nullptr;
     }
 
-    uint8_t x25519[32], ed25519[32];
-    RustEntropy::fill(x25519, sizeof(x25519));
-    RustEntropy::fill(ed25519, sizeof(ed25519));
-    uint8_t req[RS_HANDHELD_LINK_REQUEST_LEN];
-    size_t reqLen = 0;
-    if (rs_handheld_rns_link_request_build(x25519, ed25519, 1, 500, req, sizeof(req), &reqLen) !=
-        RS_HANDHELD_OK) {
-        secureZero(x25519, sizeof x25519);
-        secureZero(ed25519, sizeof ed25519);
-        return false;
-    }
-    uint8_t linkId[16];
-    if (rs_handheld_rns_link_id(dest, req, reqLen, linkId) != RS_HANDHELD_OK) {
-        secureZero(x25519, sizeof x25519);
-        secureZero(ed25519, sizeof ed25519);
-        return false;
-    }
+    // BOTHY (D47): the keys come from the stamp search in loop(), which then sends the request. Until then the link has a
+    // random id that no packet carries.
     if (!l) l = allocLink(owner != Owner::Voice, false);
-    if (!l) {  // no free slot and every link in use
-        secureZero(x25519, sizeof x25519);
-        secureZero(ed25519, sizeof ed25519);
-        return false;
-    }
+    if (!l) return false;  // no free slot and every link in use
 
     *l = Link{};
     l->owner = owner;
     l->state = State::InitRequested;
     l->initiator = true;
     memcpy(l->peerDest, dest, 16);
-    memcpy(l->linkId, linkId, 16);
+    RustEntropy::fill(l->linkId, sizeof l->linkId);
     memcpy(l->pubkey, pubkey, 64);
-    memcpy(l->ephPriv, x25519, 32);
-    memcpy(l->signingSeed, ed25519, 32);
+    RustEntropy::fill(l->ephPriv, sizeof l->ephPriv);
+    RustEntropy::fill(l->signingSeed, sizeof l->signingSeed);
+    l->stamping = true;
     l->iface = route.interface_id;
     l->interfaceGeneration = _d.pump ? _d.pump->interfaceGeneration(l->iface) : 0;
     l->hops = route.hops;
@@ -308,23 +291,62 @@ bool RustLinkManager::ensureOwnedLink(const uint8_t dest[16], const uint8_t pubk
         (_d.pump ? _d.pump->interfaceTxWaitMs(l->iface, 2) : 0);
     l->requestMs = millis();
     l->lastInboundMs = l->requestMs;
-    if (rs_handheld_rns_link_register(_d.ctx, linkId) != RS_HANDHELD_OK) {
-        secureZero(x25519, sizeof(x25519));
-        secureZero(ed25519, sizeof(ed25519));
-        closeLink(*l);
-        return false;
-    }
-
-    // LINKREQUEST -> the destination (SINGLE), packet_type LINKREQUEST, context None.
-    const bool accepted = frameToDest(l->iface, dest, route.header_type, route.next_hop, RustWire::PT_LINKREQUEST,
-                RustWire::DT_SINGLE, RustWire::CTX_NONE, req, reqLen);
-    secureZero(x25519, sizeof(x25519));
-    secureZero(ed25519, sizeof(ed25519));
-    if (!accepted) { closeLink(*l); return false; }
-    Serial.printf("[RUST-LINK] initiator LINKREQUEST sent (bitrate=%lu timeout=%lums)\n",
-                  (unsigned long)firstHopBitrate,
-                  (unsigned long)l->establishmentTimeoutMs);
     return false;
+}
+
+// BOTHY (D47): RNS 1.6.2 drops a link request whose X25519 key is not stamped (LinkKeyStamp.h). One search at a time, in
+// slices: the radio, the storage and the other links go on meanwhile.
+void RustLinkManager::pollStamps() {
+    constexpr uint32_t SliceMs = 15, LimitMs = 60000;
+    if (_stampSearch.active() && (!_links[_stampSlot].stamping || _generations[_stampSlot] != _stampGeneration))
+        _stampSearch.clear();  // the link was closed or replaced
+    if (!_stampSearch.active()) {
+        for (auto& link : _links) {
+            if (!link.stamping || link.state != State::InitRequested) continue;
+            uint8_t req[RS_HANDHELD_LINK_REQUEST_LEN];
+            size_t length = 0;
+            if (rs_handheld_rns_link_request_build(link.ephPriv, link.signingSeed, 1, 500, req, sizeof req, &length) !=
+                RS_HANDHELD_OK) { failSetup(link); continue; }
+            _stampSlot = size_t(&link - _links);
+            _stampGeneration = _generations[_stampSlot];
+            _stampStartMs = uint32_t(millis());
+            _stampSearch.begin(link.peerDest, req + 32, link.ephPriv);
+            break;
+        }
+        if (!_stampSearch.active()) return;
+    }
+    Link& l = _links[_stampSlot];
+    const uint32_t start = uint32_t(millis());
+    while (!_stampSearch.step() && uint32_t(millis()) - start < SliceMs) {}
+    if (!_stampSearch.found()) {
+        if (uint32_t(millis()) - _stampStartMs < LimitMs) return;
+        Serial.println("[RUST-LINK] link request stamp not found in time");
+        _stampSearch.clear();
+        failSetup(l);
+        return;
+    }
+    const uint32_t tries = _stampSearch.tries(), tookMs = uint32_t(millis()) - _stampStartMs;
+    uint8_t req[RS_HANDHELD_LINK_REQUEST_LEN];
+    size_t length = 0;
+    memcpy(l.ephPriv, _stampSearch.privateKey(), sizeof l.ephPriv);
+    // The core derives the public key again: a mistake in the search must not reach the air.
+    const bool ready = rs_handheld_rns_link_request_build(l.ephPriv, l.signingSeed, 1, 500, req, sizeof req, &length) ==
+                           RS_HANDHELD_OK && !memcmp(req, _stampSearch.publicKey(), 32) &&
+                       rs_handheld_rns_link_id(l.peerDest, req, length, l.linkId) == RS_HANDHELD_OK;
+    _stampSearch.clear();
+    l.stamping = false;
+    if (!ready || rs_handheld_rns_link_register(_d.ctx, l.linkId) != RS_HANDHELD_OK) {
+        Serial.println("[RUST-LINK] stamped link request refused by the core");
+        closeLink(l);
+        return;
+    }
+    l.requestMs = uint32_t(millis());
+    l.lastInboundMs = l.requestMs;
+    // LINKREQUEST -> the destination (SINGLE), packet_type LINKREQUEST, context None.
+    if (!frameToDest(l.iface, l.peerDest, l.hasNextHop ? 1 : 0, l.nextHop, RustWire::PT_LINKREQUEST, RustWire::DT_SINGLE,
+                     RustWire::CTX_NONE, req, length)) { closeLink(l); return; }
+    Serial.printf("[RUST-LINK] initiator LINKREQUEST sent (stamp: %lu keys in %lu ms; timeout=%lums)\n",
+                  (unsigned long)tries, (unsigned long)tookMs, (unsigned long)l.establishmentTimeoutMs);
 }
 
 void RustLinkManager::onLrProof(Link& l, const rs_handheld_local_frame_t& f) {
@@ -892,6 +914,7 @@ size_t RustLinkManager::activeCount() const {
 
 void RustLinkManager::loop() {
     pollCloses();
+    pollStamps();
     if (_request.sink && !requestLive()) failRequest(RequestError::Timeout);
     if (_rrcTx.sequence && !rrcTxLive()) rrcReceipt({_rrcTx.sequence, RrcReceiptSlot}, handheld::TxReceiptEvent::Dropped);
     if (_voiceTx.sequence && !voiceTxLive()) voiceReceipt({_voiceTx.sequence, VoiceReceiptSlot}, handheld::TxReceiptEvent::Dropped);
@@ -941,6 +964,8 @@ void RustLinkManager::loop() {
                 Serial.println("[RUST-LINK] responder link never activated; closing");
                 closeLink(l);
             }
+        } else if (l.state == State::InitRequested && l.stamping) {
+            l.requestMs = now;  // the establishment time starts when the request leaves
         } else if (l.state == State::InitRequested) {
             if (now - l.requestMs > l.establishmentTimeoutMs) {
                 Serial.println("[RUST-LINK] link establishment timed out");

@@ -128,7 +128,7 @@ foreach(t gnss_policy power_row)
 endforeach()
 
 # Tools (D45): the event log, the range test's timing, and the verdict of the Status page. LoRa profiles (D46).
-foreach(t net_events range_test health probe_watch lora_profile)
+foreach(t net_events range_test health probe_watch lora_profile link_key_stamp)
   add_executable(test_${t} test_${t}.cpp)
   target_include_directories(test_${t} PRIVATE ${BOTHY_ROOT}/src ${BOTHY_ROOT}/src/ui)
   target_compile_options(test_${t} PRIVATE ${WARN} $<$<BOOL:${BOTHY_SANITIZE}>:${SAN}>)
@@ -137,6 +137,7 @@ foreach(t net_events range_test health probe_watch lora_profile)
 endforeach()
 target_include_directories(test_probe_watch PRIVATE ${BOTHY_ROOT}/src/core)
 target_include_directories(test_lora_profile PRIVATE ${BOTHY_ROOT}/src/core)
+target_include_directories(test_link_key_stamp PRIVATE ${BOTHY_ROOT}/src/core)
 target_sources(test_health PRIVATE ${BOTHY_ROOT}/src/ui/Health.cpp ${BOTHY_ROOT}/src/ui/Text.cpp)
 
 # Key order between the shell and LVGL (src/ui/InputQueue.h, owner report 2026-12-09: half-sent messages).

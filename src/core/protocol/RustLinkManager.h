@@ -1,6 +1,7 @@
 #pragma once
 
 #include <stdint.h>
+#include "protocol/LinkKeyStamp.h"
 #include "ratspeak_protocol.h"
 #include "transport/TxLease.h"
 #include "protocol/LinkCloses.h"
@@ -96,6 +97,7 @@ public:
 
     void begin(const Deps& deps);
     void loop();
+    bool stampBusy() const { return _stampSearch.active(); }  // work that must not wait for an event
 
     // INITIATOR: ensure an ACTIVE link on Rust's selected route. The chosen
     // interface is bound for the complete lifetime of the link.
@@ -159,6 +161,7 @@ private:
     enum class Owner : uint8_t { Delivery, Rrc, Voice };
     struct Link {
         State state = State::Free;
+        bool stamping = false;       // BOTHY (D47): the request waits for its stamped key and is not sent yet
         Owner owner = Owner::Delivery;
         uint8_t peerDest[16] = {};   // recipient dest (initiator); responder has no authenticated peer binding
         uint8_t linkId[16] = {};
@@ -227,6 +230,7 @@ private:
     void retryKeepalive(Link& l);
     void sendTeardown(Link& l);  // LINKCLOSE, retained until it is sent (LinkCloses.h); closeLink() follows
     void pollCloses();
+    void pollStamps();
     bool identify(Link&);
     bool requestLive() const;
     void failRequest(RequestError);
@@ -261,6 +265,9 @@ private:
 
     Deps _d;
     Link _links[MAX_LINKS];
+    handheld::linkstamp::Search _stampSearch;  // BOTHY (D47)
+    size_t _stampSlot = 0;
+    uint32_t _stampGeneration = 0, _stampStartMs = 0;
     // The core registers 8 links (LOCAL_LINK_SLOTS in protocol/src/lib.rs): ours, retained closes and one request.
     using Closes = RustLinkSlots::LinkCloses<3>;
     static_assert(MAX_LINKS + 3 + 1 <= 8, "More links than the core can register");

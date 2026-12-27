@@ -47,7 +47,7 @@ public:
     void pollReceive();
     // BOTHY (docs/03 "The service task"): what needs the short pace of the service task. A message that waits for
     // the network (a path, a proof, a retry timer) does not: the radio wakes the task, and timers are in seconds.
-    bool stampBusy() const { return _enginesUp && _lxmf.stampBusy(); }
+    bool stampBusy() const { return _enginesUp && (_lxmf.stampBusy() || _links.stampBusy()); }
     bool incomingPending() const { return _enginesUp && _lxmf.incoming().pendingRows() != 0; }
     // BOTHY (D44): the stamp of the own announces. destinationStampBusy = a slice of the search is due on every pass.
     const handheld::announce::DestinationStamp& destinationStamp() const { return _stamp; }
