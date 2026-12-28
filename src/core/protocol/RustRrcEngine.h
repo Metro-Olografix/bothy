@@ -69,6 +69,7 @@ private:
         uint64_t deadline = 0;
         uint8_t observation[16]{};
         bool used = false, wanted = false, observationPending = false;
+        uint8_t joinTries = 0; // BOTHY: JOINs sent again after no answer
     };
     struct Receive {
         Ticket ticket;

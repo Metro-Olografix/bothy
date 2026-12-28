@@ -2,6 +2,7 @@
 #include "protocol/RustClock.h"
 #include "protocol/RustEntropy.h"
 #include "protocol/RrcHubText.h"
+#include "protocol/RrcWelcomeCaps.h"
 #include "protocol/RustInterfacePump.h"
 #include "storage/MessageStore.h"
 #include "util/DisplayName.h"
@@ -120,6 +121,7 @@ void RustRrcEngine::recover(const char* reason) {
     _retryAt = now() + backoff + jitter; _pathRequested = false;
     for (auto& room : _rooms) if (room.used && room.wanted) {
         room.view.phase = room.view.needsKey && !room.view.keyRemembered ? RoomPhase::NeedsKey : RoomPhase::Recovering;
+        room.joinTries = 0;
         room.view.membersComplete = false;
         room.view.speaking = Speaking::Unknown;
     }
@@ -337,6 +339,7 @@ RustRrcEngine::Code RustRrcEngine::command(const Command& command, const uint8_t
         _savedRooms = {};
         disk::Context scope; context(_status.hub, nullptr, nullptr, scope);
         loadPreferences(PreferenceStep::ReadHub, scope);
+        _status.software[0] = 0; _status.provesMine = false; // BOTHY
         _status.capabilities = 0; _status.bodyLimit = 350; _status.roomLimit = 64; _status.nicknameLimit = 32; _status.roomsLimit = RoomCapacity;
         _failures = 0; _interface = UINT8_MAX; _pathRequested = false; _deadline = now() + wait();
         if (const auto* hub = findHub(command.hub)) memcpy(_status.name, hub->view.name, sizeof _status.name);
@@ -365,6 +368,7 @@ RustRrcEngine::Code RustRrcEngine::command(const Command& command, const uint8_t
         }
         if (!item) return Code::Full;
         if (_control.length || _joinRoom < RoomCapacity) return Code::Busy;
+        item->joinTries = 0;
         if (!item->used || strcmp(item->view.name, room)) { *item = {}; item->used = true; strcpy(item->view.name, room);
             rs_handheld_rrc_storage_key(0, reinterpret_cast<const uint8_t*>(room), strlen(room), item->view.key); }
         if (length) return startJoin(*item, body, length, command.flags & 1);
@@ -613,6 +617,9 @@ void RustRrcEngine::onRrcPacket(Handle handle, const uint8_t* data, size_t lengt
         rs_handheld_rrc_welcome_t welcome{}; if (rs_handheld_rrc_welcome(data, length, &welcome) != RS_HANDHELD_OK) return;
         if (welcome.name.length) text(_status.name, sizeof _status.name, data + welcome.name.offset, welcome.name.length);
         _status.capabilities = welcome.capabilities & ~1u; // Resource is never negotiated
+        // BOTHY: does this hub prove room messages? Shown by the console; nothing asks for proofs yet.
+        text(_status.software, sizeof _status.software, data + welcome.version.offset, welcome.version.length);
+        _status.provesMine = handheld::rrc::WelcomeCaps::has(data + view.body.offset, view.body.length, handheld::rrc::CapProveMine);
         if (welcome.limits_present & 1) _status.nicknameLimit = uint8_t(std::min(uint32_t(32), welcome.limits[0]));
         if (welcome.limits_present & 2) _status.roomLimit = uint16_t(std::min(uint32_t(64), welcome.limits[1]));
         if (welcome.limits_present & 4) _status.bodyLimit = uint16_t(std::min(uint32_t(350), welcome.limits[2]));
@@ -820,6 +827,18 @@ void RustRrcEngine::loop() {
             disk::Context scope; context(_status.hub, room.view.name, nullptr, scope);
             loadPreferences(PreferenceStep::ReadJoin, scope); _preferences.room = uint8_t(&room - _rooms);
             room.view.phase = RoomPhase::Joining; room.deadline = time + wait(8); changed();
+        }
+        // BOTHY: on a busy LoRa channel the JOIN or its answer gets lost. Ask again, twice at most: a hub takes a second
+        // JOIN of the same session as the first (rrcd router.py _handle_join). A key typed now and not kept is gone.
+        if (room.view.phase == RoomPhase::Joining && time >= room.deadline && room.wanted && room.joinTries < 2 &&
+            (!room.view.needsKey || room.view.keyRemembered) && !_joinConfirmed) {
+            const size_t slot = size_t(&room - _rooms);
+            ++room.joinTries;
+            if (_joinRoom == slot) { _joinRoom = UINT8_MAX; _joinPreferenceLength = 0; }
+            if (_control.kind == 10 && _control.room == slot) wipeControl();
+            room.view.phase = RoomPhase::Recovering; changed();
+            Serial.printf("[rrc] no answer to the join: asking again (%u)\n", unsigned(room.joinTries));
+            continue;
         }
         if ((room.view.phase == RoomPhase::Joining || room.view.phase == RoomPhase::Leaving) && time >= room.deadline) {
             room.view.phase = RoomPhase::Error; notice("Channel request timed out");

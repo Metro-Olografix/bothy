@@ -63,6 +63,8 @@ model::Delivery lineState(uint8_t status) {
 
 handheld::ServiceClient& client() { return mesh::client(); }
 
+std::string rejoinKey(const std::string& hub) { return "j" + hub.substr(0, 14); }  // NVS keys: 15 characters
+
 }  // namespace
 
 // D32: a session is opened only by the user, never at boot (power). Builds of 2026-12-09 stored the last hub in
@@ -148,6 +150,10 @@ void RrcBridge::directory() {
     command(uint8_t(core::Action::Directory), "", "");
 }
 void RrcBridge::join(const std::string& room, bool j) {
+    if (!j) {
+        rejoin_queue_.erase(std::remove(rejoin_queue_.begin(), rejoin_queue_.end(), room), rejoin_queue_.end());
+        if (rejoin_.remove(room)) storeRejoin();
+    }
     command(uint8_t(j ? core::Action::Join : core::Action::Leave), room, "");
     rooms_wanted_ = true;
 }
@@ -190,6 +196,7 @@ bool RrcBridge::send(const std::string& body, std::string& why) {
 void RrcBridge::poll(model::Model& m, uint32_t now_ms, std::vector<ui::Change>& out) {
     if (!mesh::running()) return;
     pollStatus(m, now_ms, out);
+    pollRejoin(m.rrc, now_ms);
     pollLines(m, out);
 }
 
@@ -371,6 +378,12 @@ void RrcBridge::pollStatus(model::Model& m, uint32_t now_ms, std::vector<ui::Cha
         // may notify.
         bool incoming = false;
         for (const auto& now_room : rooms_) {
+            if (rejoin_hub_ == r.hub && !r.hub.empty()) {  // D49: in, or out for good (left, kicked, banned, key refused)
+                const bool out_now = now_room.state == model::RrcRoomState::Leaving || !now_room.problem.empty();
+                if (out_now ? rejoin_.remove(now_room.name)
+                            : now_room.state == model::RrcRoomState::Joined && rejoin_.add(now_room.name))
+                    storeRejoin();
+            }
             if ((now_room.name == r.open_room && at_newest_) || now_room.muted) continue;
             const auto* before = r.room(now_room.name);
             if (now_room.unread > (before ? before->unread : 0)) incoming = true;
@@ -430,6 +443,58 @@ void RrcBridge::pollStatus(model::Model& m, uint32_t now_ms, std::vector<ui::Cha
         changed = true;
     }
     if (changed) out.push_back({ui::Change::Rrc});
+}
+
+// D49: a session the user opened goes back into the rooms the user was in with that hub. One JOIN at a time: the core
+// answers Busy until the one before is settled. After a lost link the core does this by itself.
+void RrcBridge::pollRejoin(const model::Rrc& r, uint32_t now_ms) {
+    if (r.hub.empty()) return;
+    if (rejoin_hub_ != r.hub) {
+        rejoin_hub_ = r.hub;
+        rejoin_queue_.clear();
+        Preferences p;
+        std::string stored;
+        if (p.begin(kNs, true)) {
+            const std::string key = rejoinKey(r.hub);
+            if (p.isKey(key.c_str())) stored = p.getString(key.c_str()).c_str();
+            p.end();
+        }
+        rejoin_.load(stored);
+    }
+    if (!r.online()) return;
+    if (rejoin_generation_ != generation_) {
+        rejoin_generation_ = generation_;
+        rejoin_queue_ = rejoin_.rooms();
+        rejoin_at_ = now_ms;
+        rejoin_busy_ = false;
+        if (!rejoin_queue_.empty()) Serial.printf("[rrc] going back into %u rooms\n", unsigned(rejoin_queue_.size()));
+    }
+    if (rejoin_queue_.empty() || rejoin_busy_ || int32_t(now_ms - rejoin_at_) < 0) return;
+    rejoin_at_ = now_ms + 2000;
+    const std::string room = rejoin_queue_.front();
+    const uint32_t generation = generation_;
+    core::Command c;
+    c.action = core::Action::Join;
+    c.generation = generation;
+    std::memcpy(c.hub, client().status().rrc.hub, 16);
+    std::strncpy(c.room, room.c_str(), sizeof c.room - 1);
+    rejoin_busy_ = client().rrcCommand(c, nullptr, 0, [this, room, generation](const Result& res) {
+        if (generation != rejoin_generation_) return;  // of the session before
+        rejoin_busy_ = false;
+        if (res.outcome != Outcome::Ok && core::Code(res.next) == core::Code::Busy) return;  // again in 2 s
+        if (!rejoin_queue_.empty() && rejoin_queue_.front() == room) rejoin_queue_.erase(rejoin_queue_.begin());
+        rooms_wanted_ = true;
+    }, true) != 0;
+}
+
+void RrcBridge::storeRejoin() {
+    if (rejoin_hub_.empty()) return;
+    Preferences p;
+    if (!p.begin(kNs, false)) return;
+    const std::string key = rejoinKey(rejoin_hub_), value = rejoin_.store();
+    if (value.empty()) p.remove(key.c_str());
+    else p.putString(key.c_str(), value.c_str());
+    p.end();
 }
 
 void RrcBridge::pollLines(model::Model& m, std::vector<ui::Change>& out) {

@@ -78,6 +78,8 @@ void printStatus() {
     Serial.printf("[rrc] %s, hub %s \"%s\", nick \"%s\", generation %lu, body limit %u, rooms limit %u%s\n",
                   core::phaseName(s.phase), hex(s.hub).c_str(), s.name, s.nickname, (unsigned long)s.generation,
                   unsigned(s.bodyLimit), unsigned(s.roomsLimit), s.busy ? ", busy" : "");
+    if (s.phase == core::Phase::Online)
+        Serial.printf("[rrc] hub software \"%s\", delivery proofs %s\n", s.software, s.provesMine ? "yes" : "no");
     if (s.notice[0]) Serial.printf("[rrc] notice: %s\n", s.notice);
     mesh::client().requestRrcRooms([](const handheld::Result& r, const core::RoomView* rows, size_t n) {
         if (r.outcome != handheld::Outcome::Ok) return;
