@@ -46,6 +46,7 @@ bool bothyMemoForeground() { return memoForeground.load(); }
 bothy::fw::ShutdownRequest& bothyShutdown();  // main.cpp: carried out once ready and the panel is idle
 void bothyMicAllow(bool on);               // audio/AudioDevice.cpp: the capture gate
 bool bothyOnUsb();                         // main.cpp: VBUS present (charger REG0B)
+void usbBusAttach(bool attach);            // main.cpp: on or off the USB bus
 uint32_t bothyEpdRefreshes();              // main.cpp: e-paper refreshes since boot (power log, D38)
 uint16_t bothyRails();                     // main.cpp: XL9555 output word, every rail (power log, D38)
 bool bothyBenchSleep();                    // main.cpp: a bench run asked for light sleep with USB connected
@@ -544,8 +545,11 @@ void FirmwareBackend::pollBattery(model::Model& m, uint32_t now_ms, std::vector<
     // Until the first good reading, retry every 2 s (2026-12-09: the first read at boot failed, and the bar
     // showed "--" for the next 30 s).
     if (now_ms - battery_at_ < (battery_read_ ? 10000u : 2000u) && battery_at_) return;
+    const bool first = !battery_at_, was_on_usb = on_usb_;
     battery_at_ = now_ms ? now_ms : 1;
     on_usb_ = bothyOnUsb();
+    if (on_usb_ && !was_on_usb && !first) usb_check_at_ = now_ms + kUsbCheckMs;
+    if (!on_usb_) usb_check_at_ = 0;
     static hal::FuelGauge gauge;
     hal::GaugeReading r;
     if (!gauge.read(r)) {
@@ -571,6 +575,31 @@ void FirmwareBackend::pollBattery(model::Model& m, uint32_t now_ms, std::vector<
     }
 }
 
+// Inferred, not reproduced yet. A cable plugged in while the chip sleeps: the host tries to enumerate for about 2 s, gets no answer (light sleep
+// stops the USB block) and gives up before VBUS is noticed here. Once the chip is held awake, and if no host is
+// talking by then, leave the bus and come back, so that the host tries again (docs/03 "USB console", 2026-12-28).
+// On a power bank or a charger this does nothing visible.
+void FirmwareBackend::pollUsbReattach(uint32_t now_ms) {
+    if (bothyBenchSleep()) {  // off the bus on purpose; the end of the run puts it back
+        usb_check_at_ = 0;
+        usb_detached_ = false;
+        return;
+    }
+    if (usb_detached_) {
+        if (now_ms - usb_detached_at_ < kUsbOffMs) return;
+        usb_detached_ = false;
+        usbBusAttach(true);
+        Serial.println("[pwr] USB: no host after the cable came in, back on the bus");
+        return;
+    }
+    if (!usb_check_at_ || int32_t(now_ms - usb_check_at_) < 0) return;
+    usb_check_at_ = 0;
+    if (usb_serial_jtag_is_connected()) return;
+    usbBusAttach(false);
+    usb_detached_ = true;
+    usb_detached_at_ = now_ms;
+}
+
 // What is on and what is off, for the power log (D38): the model the UI shows, plus what it does not carry (GNSS,
 // modem DTR, the CPU clock, the expander's rails).
 void FirmwareBackend::pollPowerLog(const model::Model& m, uint32_t now_ms) {
@@ -579,6 +608,7 @@ void FirmwareBackend::pollPowerLog(const model::Model& m, uint32_t now_ms) {
     // run can ask for sleep anyway. Wi-Fi has its own hold (app/WifiLink), which also covers a
     // scan with Wi-Fi off.
     pm::hold(pm::Hold::Usb, (on_usb_ || usb_serial_jtag_is_connected()) && !bothyBenchSleep());
+    pollUsbReattach(now_ms);
     pm::hold(pm::Hold::Audio, ::bothyMemoForeground());  // a voice note is recording or playing
     power::PowerState s;
     s.usb = on_usb_;

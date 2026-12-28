@@ -332,6 +332,12 @@ the host sends SOF packets; it works with Arduino's HWCDC, and a power bank does
 already sleeping is noticed (the check runs only in the awake windows). The firmware does not use that option: its
 own `usb` hold also covers USB power without a host (the charger's VBUS status, read every 10 s), which is what
 notices a cable plugged into a sleeping device, and a bench run can drop it.
+2026-12-28: the T-Deck failed to enumerate (`error -71`) on three ports of the PC while it was charging. **It was the
+cable**: with another one it was seen at once. The search showed a separate, *inferred* case: a host tries for about
+2 s and gives up, while the firmware notices VBUS up to 10 s later.
+So 5 s after VBUS comes back, if no host is talking, the firmware leaves the USB bus for 200 ms and returns
+(`FirmwareBackend::pollUsbReattach`), which makes the host try again. *To test:* plug into a sleeping device and
+check that the port appears within about 20 s.
 
 **UART.** The driver holds a PM lock only while transmitting. Bytes received while the chip sleeps are lost. UART
 wake exists for UART1 but always loses the first characters, and UART2 (GNSS) has none on the S3. So: a

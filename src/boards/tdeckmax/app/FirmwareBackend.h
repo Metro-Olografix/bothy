@@ -119,6 +119,7 @@ private:
     void pollBattery(model::Model& m, uint32_t now_ms, std::vector<ui::Change>& out);
     void pollGnss(model::Model& m, uint32_t now_ms, std::vector<ui::Change>& out);
     void pollPowerLog(const model::Model& m, uint32_t now_ms);
+    void pollUsbReattach(uint32_t now_ms);
     uint32_t gnss_at_ = 0;
     void pollMemo(model::Model& m, std::vector<ui::Change>& out);
     void pollData(model::Model& m, uint32_t now_ms, std::vector<ui::Change>& out);
@@ -157,6 +158,10 @@ private:
     bool memo_begun_ = false;
     bool battery_read_ = false;
     bool on_usb_ = false;  // VBUS, read with the battery (power log)
+    static constexpr uint32_t kUsbCheckMs = 5000;  // longer than a host keeps trying (about 2 s, 2026-12-28)
+    static constexpr uint32_t kUsbOffMs = 200;     // off the bus long enough for the host to see it
+    uint32_t usb_check_at_ = 0, usb_detached_at_ = 0;
+    bool usb_detached_ = false;
     uint32_t battery_failures_ = 0;
     bool applied_modem_power_ = true;
     uint32_t next_contact_id_ = 1;
