@@ -404,7 +404,7 @@ void buildStatusRow(lv_obj_t* parent) {
 void buildNotifyRow(lv_obj_t* parent) {
     const Model& m = s.m;
     if (m.settings.lock_preview == LockPreview::Hidden) return;
-    const uint32_t unread = m.unreadTotal(), missed = m.missedCalls();
+    const uint32_t unread = m.unreadTotal(), rooms = m.rrc.unreadTotal(), missed = m.missedCalls();
 
     // The newest message's text, only if the owner chose it (Settings > Privacy > Home screen).
     if (m.settings.lock_preview == LockPreview::Full) {
@@ -419,11 +419,12 @@ void buildNotifyRow(lv_obj_t* parent) {
             lv_obj_align(n, LV_ALIGN_BOTTOM_MID, 0, -24);
         }
     }
-    if (!unread && !missed) return;
+    if (!unread && !rooms && !missed) return;
     lv_obj_t* row = indicatorRow(parent);
     lv_obj_set_style_pad_column(row, 16, 0);
     lv_obj_align(row, LV_ALIGN_BOTTOM_MID, 0, -5);
     if (unread) indicator(row, LV_SYMBOL_ENVELOPE " " + std::to_string(unread) + " new");
+    if (rooms) indicator(row, LV_SYMBOL_COPY " " + std::to_string(rooms) + " new");  // RRC, the Rooms icon (D48)
     if (missed) indicator(row, LV_SYMBOL_CALL " " + std::to_string(missed) + " missed");
 }
 
@@ -576,7 +577,6 @@ void buildMenu() {
         std::string right;
         if (std::string(app->id()) == "messages" && m.unreadTotal()) right = std::to_string(m.unreadTotal()) + " new";
         if (std::string(app->id()) == "phone" && m.missedCalls()) right = std::to_string(m.missedCalls()) + " missed";
-        // RRC rooms (D31): counted here only, not on the face, which is also the lock screen.
         if (std::string(app->id()) == "rrc" && m.rrc.unreadTotal()) right = std::to_string(m.rrc.unreadTotal()) + " new";
         shortcutRow(body, std::string(app->icon()) + "   " + app->name(), right, app->shortcut(),
                     [app] { openApp(app->id()); });
@@ -857,8 +857,10 @@ void handle(const Change& c) {
         case Change::RrcLines:
             // D32: while a session is open (it only ever is when the user opened it), new lines in an unmuted room
             // notify like messages: a buzz, plus the banner if banners are on. A line in the room on screen buzzes
-            // only when the device is locked, or as Change::Rrc when the reader is at older lines. The count stays off the face (it is the lock screen).
+            // only when the device is locked, or as Change::Rrc when the reader is at older lines. Unread lines are
+            // counted on the face like messages (D48).
             s.menu_dirty = true;
+            s.face_dirty = true;
             if (c.incoming && (c.what == Change::Rrc || s.locked)) {
                 s.be->alert(Alert::Message);
                 if (c.what == Change::Rrc && bannersAllowed()) showToast(LV_SYMBOL_COPY " Rooms", "New messages", 0);
