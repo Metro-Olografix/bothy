@@ -597,6 +597,7 @@ void ProtocolRuntime::onAnnounceEvent(const rs_handheld_announce_event_t& ev, ui
         Serial.println("[RUST] announce key-change rejected (continuity defense)");
         return;
     }
+    if (_enginesUp) _lxmf.onPeerAnnounce(ev.destination_hash);
     if (_announceMgr) {
         // Hop count from the freshly-learned path; RSSI/SNR from the LoRa driver when the
         // announce arrived over LoRa (micro received_announce parity).

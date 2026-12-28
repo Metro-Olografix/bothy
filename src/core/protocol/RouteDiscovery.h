@@ -48,6 +48,34 @@ private:
     uint8_t _count = 0;
 };
 
+// BOTHY (D51): messages whose recipient did not answer wait for its next announce. An announce can be missed, so the
+// waiting recipients are also asked for, one at a time: each once when an interface comes up, then one every 10 min
+// for all of them together.
+constexpr uint32_t PeerAskMs = 10 * 60000;
+constexpr uint8_t PeerWaitRows = 12;  // of the engine's 20 rows: the others stay free for new messages
+
+class PeerAsk {
+public:
+    void restart() { _sweep = true; if (_next > _last + DiscoveryRetryMs) _next = _last + DiscoveryRetryMs; }
+    // Bit i of `waiting` = row i waits, one row per recipient. The row to ask for now, or -1.
+    int due(uint32_t waiting, uint64_t now) {
+        if (!waiting) { _sweep = false; _at = 0; _last = now; _next = now + PeerAskMs; return -1; }
+        if (now < _next) return -1;
+        if (!(waiting >> _at)) { _at = 0; _sweep = false; }
+        while (!(waiting >> _at & 1)) ++_at;
+        const int row = _at;
+        _at = uint8_t((_at + 1) % 32);
+        const bool more = _at && waiting >> _at;
+        if (!more) { _at = 0; _sweep = false; }
+        _last = now; _next = now + (_sweep ? DiscoveryRetryMs : PeerAskMs);
+        return row;
+    }
+private:
+    uint64_t _last = 0, _next = 0;
+    uint8_t _at = 0;
+    bool _sweep = false;
+};
+
 // Routes dropped because their interface was down. Without this, the next message for the same peer would find no
 // route at all and go out as an unroutable broadcast instead of waiting for the uplink.
 template <class Route, size_t Capacity>

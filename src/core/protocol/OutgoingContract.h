@@ -51,6 +51,12 @@ constexpr bool awaitsSending(Phase phase, LXMFStatus status, bool suppressed, bo
     default: return false;
     }
 }
+// BOTHY (D51): the message can still wait for its recipient. Only if no copy of it has left the device: a copy without
+// a proof may have arrived, and that one stays "unconfirmed" for the user to decide.
+constexpr bool mayWaitForPeer(uint8_t copies, bool maybeDelivered, LXMFStatus durable) {
+    return !copies && !maybeDelivered && (durable == LXMFStatus::QUEUED || durable == LXMFStatus::SENDING ||
+                                          durable == LXMFStatus::PROP_QUEUED);
+}
 // A copy that went out without a proof may have arrived. A later failure (relay, stamp, route) cannot turn that into
 // "failed": the outcome is unknown.
 constexpr LXMFStatus knownOutcome(LXMFStatus status, bool maybeDelivered) {

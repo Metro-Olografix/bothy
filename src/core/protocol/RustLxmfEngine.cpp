@@ -291,6 +291,8 @@ int RustLxmfEngine::queuedCount() const {
     int count = 0;
     for (uint8_t i = 0; i < RowCount; ++i) {
         const auto& value = _rows[i];
+        // D51: it waits for its recipient, not for an interface: LTE must not be dialled or kept up for it.
+        if (value.waitingPeer && _liveInterfaces) continue;
         const bool uploaded = _relay.ticket == Ticket{value.generation, i} && _relay.emitted;
         count += handheld::outgoing::awaitsSending(value.phase, value.desired,
             value.flags & (Suppressed | Deleted | DeletePending), uploaded);
@@ -516,7 +518,7 @@ void RustLxmfEngine::settleStorage(Ticket ticket) {
                     if (header.deliveryPolicy == handheld::messaging::DeliveryPolicy::Auto) value->flags |= PolicyAuto;
                     if (header.deliveryPolicy == handheld::messaging::DeliveryPolicy::Always) value->flags |= PolicyAlways;
                     if ((value->flags & PolicyAlways) || handheld::messaging::relayStatus(header.status)) {
-                        value->flags |= RelayRequired; value->phase = Phase::Relay;
+                        value->flags |= RelayRequired; value->phase = Phase::Relay; value->relayTried = true;
                         value->desired = LXMFStatus::PROP_QUEUED;
                     }
                     if (!sendableBody(header.titleLength, header.contentLength, header.audio)) {
@@ -691,7 +693,7 @@ uint64_t RustLxmfEngine::resourceSendBinding(Ticket ticket, uint8_t iface, const
 bool RustLxmfEngine::needsLink(const uint8_t peer[16]) const {
     if (_inbox.usesNode(peer) || (_relay.ticket.valid() && !_relay.direct && !memcmp(_relay.node, peer, 16))) return true;
     for (const auto& value : _rows) {
-        if (memcmp(value.peer, peer, 16) || value.flags & Suppressed || value.waitingUplink) continue;
+        if (memcmp(value.peer, peer, 16) || value.flags & Suppressed || value.waitingUplink || value.waitingPeer) continue;
         switch (value.phase) {
         case Phase::Free: case Phase::Query: case Phase::Settled: case Phase::Relay: break;
         default: return true; // Grace included: its proof may still come over this Link
@@ -704,7 +706,11 @@ void RustLxmfEngine::finishRouteFailure(Ticket ticket) {
     auto* value = row(ticket);
     if (!value) return;
     Serial.printf("[RUST-LXMF] route failure (proofs %u)\n", unsigned(value->proofCount));
-    if (beginRelay(ticket)) return;
+    const bool unsent = !value->proofCount && !value->maybeDelivered;
+    // D51: the propagation path needs the recipient's key and stamp cost, and gets one try between two announces.
+    if (unsent && (value->relayTried || !relayReady(*value)) && waitForPeer(ticket)) return;
+    if (!(unsent && value->relayTried) && beginRelay(ticket)) return;
+    if (waitForPeer(ticket)) return;
     value->flags &= ~Rediscover;
     releaseBody(ticket);
     if (value->proofCount) {
@@ -717,6 +723,57 @@ void RustLxmfEngine::finishRouteFailure(Ticket ticket) {
     }
 }
 
+bool RustLxmfEngine::relayReady(const OutgoingRow& value) const {
+    uint8_t key[64]; uint16_t cost = 0;
+    return (value.flags & PolicyAuto) && _d.propagation && _d.propagation->settings().enabled && _d.keymap &&
+        _d.keymap->recall(value.peer, key) &&
+        _d.keymap->recallCost(value.peer, RustClock::synchronizedEpochSecs(), _d.clock->nowMs(), cost);
+}
+
+// D51: keeps a message that has not left the device as QUEUED until its recipient is heard again, instead of FAILED.
+// The record stays QUEUED in flash, so it goes on after a reboot. False: it cannot wait (or too many already do).
+bool RustLxmfEngine::waitForPeer(Ticket ticket) {
+    auto* value = row(ticket);
+    if (!value || !_accepting || value->storageSequence || value->flags & (Suppressed | Deleted | DeletePending | PolicyAlways) ||
+        !handheld::outgoing::mayWaitForPeer(value->proofCount, value->maybeDelivered, value->durable)) return false;
+    uint8_t waiting = 0;
+    for (const auto& other : _rows) waiting += other.phase == Phase::Ready && other.waitingPeer;
+    if (waiting >= handheld::outgoing::PeerWaitRows) return false;
+    releaseBody(ticket);
+    value->flags &= ~(RelayRequired | Rediscover);
+    value->phase = Phase::Ready; value->waitingPeer = true; value->waitingUplink = false;
+    value->route = {}; value->receiptMask = 0; value->discoveryCount = 0; value->linkSince = 0;
+    value->nextAttempt = UINT64_MAX;
+    setStatus(ticket, LXMFStatus::QUEUED);
+    if (_relay.ticket == ticket) resetRelay();
+    Serial.println("[RUST-LXMF] recipient not reachable: waiting for its announce");
+    return true;
+}
+
+// D51: the propagation path failed before any upload. The recipient may be reachable by itself meanwhile.
+bool RustLxmfEngine::resumeDirect(Ticket ticket) {
+    auto* value = row(ticket);
+    if (!value || !(value->flags & PolicyAuto) || value->desired != LXMFStatus::PROP_QUEUED ||
+        value->durable != LXMFStatus::PROP_QUEUED || !waitForPeer(ticket)) return false;
+    value->relayTried = true;
+    rs_handheld_route_t route{};
+    if (rs_handheld_rns_route(_d.ctx, value->peer, _d.clock->nowMs(), &route) == RS_HANDHELD_OK &&
+        route.kind == RS_HANDHELD_ROUTE_DIRECT && !lostInterface(route)) {
+        value->waitingPeer = false; value->nextAttempt = 0;
+    }
+    return true;
+}
+
+void RustLxmfEngine::onPeerAnnounce(const uint8_t destination[16]) {
+    unsigned woken = 0;
+    for (auto& value : _rows) {
+        if (value.phase != Phase::Ready || !value.waitingPeer || memcmp(value.peer, destination, 16)) continue;
+        value.waitingPeer = value.relayTried = false; value.nextAttempt = 0;
+        ++woken;
+    }
+    if (woken) Serial.printf("[RUST-LXMF] recipient heard: %u waiting messages go out\n", woken);
+}
+
 void RustLxmfEngine::onLinkSetupFailure(const uint8_t peer[16], const rs_handheld_route_t& failedRoute) {
     if (!_accepting) return;
     _inbox.onLinkSetupFailure(peer);
@@ -725,7 +782,7 @@ void RustLxmfEngine::onLinkSetupFailure(const uint8_t peer[16], const rs_handhel
     }
     for (auto& value : _rows) {
         if ((value.phase != Phase::Ready && value.phase != Phase::Reading) ||
-            !(value.flags & (PreferLink | ViaLink)) || value.flags & Suppressed ||
+            !(value.flags & (PreferLink | ViaLink)) || value.flags & Suppressed || value.waitingPeer ||
             value.desired == LXMFStatus::DELIVERED || memcmp(value.peer, peer, 16)) continue;
         // The Link manager owns the failed handshake. Its waiting messages
         // reuse the same route-recovery operation as a failed packet receipt.
@@ -761,7 +818,10 @@ void RustLxmfEngine::attempt(Ticket ticket) {
         now - value->linkSince > LINK_WAIT_TIMEOUT_MS + _d.pump->interfaceTxWaitMs(value->route.interface_id, 4)) {
         finishRouteFailure(ticket); return;
     }
-    if ((value->flags & (PreferLink | ViaLink)) && route.kind == RS_HANDHELD_ROUTE_BROADCAST)
+    // D51: no path, so ask for one first, also for a single packet (it used to go out as a broadcast that no transport
+    // node carries further, and then counted as a copy that may have arrived). With no interface up there is nobody to
+    // ask: the packet waits for one as before.
+    if (route.kind == RS_HANDHELD_ROUTE_BROADCAST && ((value->flags & (PreferLink | ViaLink)) || _liveInterfaces))
         value->flags |= Rediscover;
     if (value->flags & Rediscover) {
         const auto& old = value->route;
@@ -804,7 +864,7 @@ void RustLxmfEngine::attempt(Ticket ticket) {
         releaseBody(ticket); value->phase = Phase::Ready;
         value->nextAttempt = now + DISCOVERY_RETRY_MS;
         if (++value->discoveryCount >= DISCOVERY_MAX_ATTEMPTS) {
-            if (!beginRelay(ticket)) { value->phase = Phase::Settled; setStatus(ticket, LXMFStatus::FAILED); }
+            finishRouteFailure(ticket);
         }
         return;
     }
@@ -1236,7 +1296,7 @@ void RustLxmfEngine::wakeWaiting(uint64_t now) {
     for (uint8_t id = 0; id <= RustInterfacePump::WIFI_AP_IFACE_ID; ++id)
         if (_d.pump && _d.pump->interfaceOnline(id)) live |= 1u << id;
     if (live == _liveInterfaces && now < _routeCheckAt) return;
-    if (live & ~_liveInterfaces) _manualProbe.restart();
+    if (live & ~_liveInterfaces) { _manualProbe.restart(); _peerAsk.restart(); }
     _liveInterfaces = live; _routeCheckAt = now + 2000;
     // The upload only looks for its node once it has started, and a waiting message does not start it: ask for the
     // manual node here. No row and no stamp slot is held; relayOption() sees the answer.
@@ -1247,6 +1307,18 @@ void RustLxmfEngine::wakeWaiting(uint64_t now) {
     const uint8_t* node = mayRelay && _d.propagation ? _d.propagation->manualToProbe(now) : nullptr;
     if (!node) _manualProbe.restart();
     else if (live && _manualProbe.due(node, now)) requestRoute(node);
+    // D51: one row for each recipient that messages wait for.
+    uint32_t waiting = 0;
+    for (uint8_t i = 0; live && i < RowCount; ++i) {
+        const auto& value = _rows[i];
+        bool first = value.phase == Phase::Ready && value.waitingPeer && !(value.flags & Suppressed);
+        for (uint8_t k = 0; first && k < i; ++k) first = !(waiting >> k & 1) || memcmp(_rows[k].peer, value.peer, 16);
+        if (first) waiting |= 1u << i;
+    }
+    if (live) {
+        const int ask = _peerAsk.due(waiting, now);
+        if (ask >= 0) requestRoute(_rows[ask].peer);
+    }
     for (auto& value : _rows) {
         if (value.phase != Phase::Ready || !value.waitingUplink || value.nextAttempt <= now) continue;
         rs_handheld_route_t route{};
@@ -1319,6 +1391,11 @@ void RustLxmfEngine::finishRelay(Ticket ticket, LXMFStatus status, bool networkF
     const uint64_t now = _d.clock->nowMs();
     if (_d.propagation && (networkFailure || status == LXMFStatus::PROPAGATED))
         _d.propagation->outcome(_relay.node, status == LXMFStatus::PROPAGATED, now);
+    if (!_relay.emitted && (status == LXMFStatus::RECIPIENT_UNKNOWN || status == LXMFStatus::STAMP_UNKNOWN ||
+                            status == LXMFStatus::PROP_UNAVAILABLE) && resumeDirect(ticket)) {
+        if (_d.resources) _d.resources->cancelSend(ticket);
+        return;
+    }
     value->receiptMask &= ~8;
     value->phase = value->proofCount && (value->flags & ProofGrace) &&
         now - value->receiptSince <= LATE_PROOF_GRACE_MS ? Phase::Grace : Phase::Settled;
