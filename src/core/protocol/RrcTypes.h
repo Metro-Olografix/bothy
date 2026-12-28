@@ -117,6 +117,8 @@ struct Status {
     char name[33]{}, nickname[33]{}, notice[129]{};
     uint16_t bodyLimit = 350, roomLimit = 64;
     uint8_t nicknameLimit = 32, roomsLimit = RoomCapacity, capabilities = 0;
+    char software[17]{};      // BOTHY: the version the hub gives in its welcome
+    bool provesMine = false;  // BOTHY: the hub proves room messages on request (RrcWelcomeCaps.h)
     Phase phase = Phase::Disconnected;
     SendPhase sending = SendPhase::Idle;
     bool busy = false, directoryPending = false, directoryPartial = false;

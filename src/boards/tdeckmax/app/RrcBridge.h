@@ -16,6 +16,7 @@
 #include <vector>
 
 #include "Backend.h"
+#include "net/RrcRejoin.h"
 
 namespace bothy::fw {
 
@@ -43,6 +44,8 @@ private:
     void pollStatus(model::Model& m, uint32_t now_ms, std::vector<ui::Change>& out);
     void pollLines(model::Model& m, std::vector<ui::Change>& out);
     void markRead();
+    void pollRejoin(const model::Rrc& r, uint32_t now_ms);  // D49
+    void storeRejoin();
 
     uint32_t status_rev_ = UINT32_MAX, generation_ = UINT32_MAX;
     uint32_t hubs_at_ = 0, rooms_at_ = 0;
@@ -64,6 +67,14 @@ private:
     std::vector<model::RrcTopic> dir_, dir_partial_;
     std::string send_error_;      // why the message in flight was not sent
     std::string error_;           // last refused action, shown as the notice
+
+    // Rooms to go back into with this hub (D49).
+    net::RrcRejoin rejoin_;
+    std::string rejoin_hub_;                  // whose list it is
+    uint32_t rejoin_generation_ = UINT32_MAX; // session already served
+    std::vector<std::string> rejoin_queue_;
+    uint32_t rejoin_at_ = 0;
+    bool rejoin_busy_ = false;
 
     // Open room.
     std::string room_;            // what the UI asked for

@@ -187,6 +187,20 @@ target_compile_options(test_rrc_list_lines PRIVATE ${WARN} $<$<BOOL:${BOTHY_SANI
 target_link_options(test_rrc_list_lines PRIVATE $<$<BOOL:${BOTHY_SANITIZE}>:${SAN}>)
 add_test(NAME rrc_list_lines COMMAND test_rrc_list_lines)
 
+# Capabilities of an RRC hub in its welcome.
+add_executable(test_rrc_welcome_caps test_rrc_welcome_caps.cpp)
+target_include_directories(test_rrc_welcome_caps PRIVATE ${BOTHY_ROOT}/src/core)
+target_compile_options(test_rrc_welcome_caps PRIVATE ${WARN} $<$<BOOL:${BOTHY_SANITIZE}>:${SAN}>)
+target_link_options(test_rrc_welcome_caps PRIVATE $<$<BOOL:${BOTHY_SANITIZE}>:${SAN}>)
+add_test(NAME rrc_welcome_caps COMMAND test_rrc_welcome_caps)
+
+# Rooms to go back into with an RRC hub (D49).
+add_executable(test_rrc_rejoin test_rrc_rejoin.cpp)
+target_include_directories(test_rrc_rejoin PRIVATE ${BOTHY_ROOT}/src)
+target_compile_options(test_rrc_rejoin PRIVATE ${WARN} $<$<BOOL:${BOTHY_SANITIZE}>:${SAN}>)
+target_link_options(test_rrc_rejoin PRIVATE $<$<BOOL:${BOTHY_SANITIZE}>:${SAN}>)
+add_test(NAME rrc_rejoin COMMAND test_rrc_rejoin)
+
 # The nearer of several copies of the same announce.
 add_executable(test_recent_announces test_recent_announces.cpp)
 target_include_directories(test_recent_announces PRIVATE ${BOTHY_ROOT}/src/core)
