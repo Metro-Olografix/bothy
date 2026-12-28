@@ -41,6 +41,7 @@
 #include "app/DataLink.h"
 #include "config/Timezones.h"
 #include "hal/ClockConfidence.h"
+#include "net/ClockCommand.h"
 #include "hal/GPSManager.h"
 #include "net/IfacGate.h"
 #include "power/GnssPolicy.h"
@@ -946,6 +947,32 @@ bool command(const char* line) {
         std::lock_guard<std::mutex> g(probeLock);
         std::memcpy(probeAsks[0].dest, d, sizeof d);
         probeAsks[0].asked = true;
+        return true;
+    }
+    // D50: the PC sets the clock over USB (scripts/set-clock.py). It counts as synchronized, like GNSS and SNTP, which
+    // still correct it later.
+    if (std::strcmp(line, "clock") == 0 || std::strncmp(line, "clock ", 6) == 0) {
+        const bool set = std::strncmp(line, "clock set ", 10) == 0;
+        if (line[5] && !set) {
+            Serial.println("[clock] usage: clock | clock set <unix seconds, UTC>");
+            return true;
+        }
+        if (set) {
+            struct timeval tv {};
+            tv.tv_sec = time_t(bothy::net::parseClock(line + 10));
+            if (!tv.tv_sec || settimeofday(&tv, nullptr) != 0) {
+                Serial.println("[clock] refused: not a plausible time in unix seconds");
+                return true;
+            }
+            handheld::ClockConfidence::markSynchronized(tv.tv_sec);
+        }
+        const time_t t = time(nullptr);
+        struct tm local {};
+        localtime_r(&t, &local);
+        char text[40];
+        strftime(text, sizeof text, "%Y-%m-%d %H:%M:%S %Z", &local);
+        Serial.printf("[clock] %s%s, synchronized %s\n", set ? "set: " : "", text,
+                      handheld::ClockConfidence::synchronized() ? "yes" : "no");
         return true;
     }
     if (std::strcmp(line, "mesh") == 0) {

@@ -201,6 +201,13 @@ target_compile_options(test_rrc_rejoin PRIVATE ${WARN} $<$<BOOL:${BOTHY_SANITIZE
 target_link_options(test_rrc_rejoin PRIVATE $<$<BOOL:${BOTHY_SANITIZE}>:${SAN}>)
 add_test(NAME rrc_rejoin COMMAND test_rrc_rejoin)
 
+# The time given on the USB console (D50).
+add_executable(test_clock_command test_clock_command.cpp)
+target_include_directories(test_clock_command PRIVATE ${BOTHY_ROOT}/src)
+target_compile_options(test_clock_command PRIVATE ${WARN} $<$<BOOL:${BOTHY_SANITIZE}>:${SAN}>)
+target_link_options(test_clock_command PRIVATE $<$<BOOL:${BOTHY_SANITIZE}>:${SAN}>)
+add_test(NAME clock_command COMMAND test_clock_command)
+
 # The nearer of several copies of the same announce.
 add_executable(test_recent_announces test_recent_announces.cpp)
 target_include_directories(test_recent_announces PRIVATE ${BOTHY_ROOT}/src/core)
