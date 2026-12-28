@@ -286,10 +286,25 @@ void FirmwareBackend::pollHistory(std::vector<ui::Change>& out) {
             out.push_back({ui::Change::Message, c->id, 0, false});
         }
     }
-    if (!h.visible() || h.revision() == history_revision_) return;
+    if (!h.visible()) return;
     model::Conversation* conv = find(open_conv_);
     if (!conv) return;
+    if (h.revision() == history_revision_) {
+        // The states of the messages on screen are published apart from the lines (HistoryWindow::finishStatuses). Without
+        // this a message stayed "queued" in the open thread after it had been sent or delivered (2026-12-28).
+        if (h.statusRevision() == history_status_) return;
+        history_status_ = h.statusRevision();
+        bool changed = false;
+        for (size_t i = 0; i < h.spanCount() && !changed; ++i) {
+            const auto* sp = h.span(i);
+            if (!sp || sp->incoming()) continue;
+            for (const auto& msg : conv->messages)
+                if (msg.id == sp->counter * 2) changed = msg.state != delivery(sp->status);
+        }
+        if (!changed) return;  // nothing to draw: the panel stays as it is
+    }
     history_revision_ = h.revision();
+    history_status_ = h.statusRevision();
     conv->messages.clear();
     conv->loading = false;
     conv->older = h.canOlder();
