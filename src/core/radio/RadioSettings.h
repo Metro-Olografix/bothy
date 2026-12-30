@@ -12,11 +12,16 @@ inline long radioPreamble(const UserSettings& s) {
 enum class RadioApply : uint8_t { Applied, Pending, RebootRequired, Unavailable };
 
 template<class Radio>
-bool radioSettingsMatch(Radio& radio, const UserSettings& settings) {
+bool radioNetworkMatches(Radio& radio, const UserSettings& settings) {
     return radio.getFrequency() == settings.loraFrequency &&
            radio.getSpreadingFactor() == settings.loraSF &&
            radio.getSignalBandwidth() == settings.loraBW &&
-           radio.getCodingRate4() == settings.loraCR &&
+           radio.getCodingRate4() == settings.loraCR;
+}
+
+template<class Radio>
+bool radioSettingsMatch(Radio& radio, const UserSettings& settings) {
+    return radioNetworkMatches(radio, settings) &&
            radio.getTxPower() == settings.loraTxPower &&
            radio.getPreambleLength() == radioPreamble(settings);
 }
@@ -42,9 +47,9 @@ void applyRadioSettings(Radio& radio, const UserSettings& settings) {
 // The durable settings object remains the sole requested tuple. Refused new
 // traffic stays with its existing owner while already accepted driver work drains.
 // Enabling/disabling the transport is a reboot setting; never sleep a live owner.
-template<class Radio, class Owner>
+template<class Radio, class Owner, class NetworkChanged>
 RadioApply applyLiveRadioSettings(Radio& radio, Owner& owner, const UserSettings& settings,
-                                 bool accepting = true) {
+                                 bool accepting, NetworkChanged networkChanged) {
     if (!accepting) { owner.pauseForReconfigure(false); return RadioApply::Unavailable; }
     if (!radio.isRadioOnline()) { owner.pauseForReconfigure(false); return RadioApply::Unavailable; }
     if (!owner.isOnline()) {
@@ -57,6 +62,12 @@ RadioApply applyLiveRadioSettings(Radio& radio, Owner& owner, const UserSettings
     }
     owner.pauseForReconfigure(true);
     if (!owner.canReconfigure()) return RadioApply::Pending;
+    // Retire traffic for the old network while admission is still paused.
+    if (!radioNetworkMatches(radio, settings)) {
+        const bool ready = owner.beginNewNetwork();
+        networkChanged();
+        if (!ready) return RadioApply::Unavailable;
+    }
     // Apply the live tuple independently of the saved reboot-only enable flag.
     writeRadioSettings(radio, settings);
     owner.pauseForReconfigure(false);

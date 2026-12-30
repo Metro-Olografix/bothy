@@ -6,6 +6,7 @@
 #include <Arduino.h>
 #include <Preferences.h>
 #include <esp_attr.h>
+#include <esp_app_desc.h>
 #include <esp_heap_caps.h>
 #include <esp_system.h>
 #include <esp_timer.h>
@@ -417,6 +418,22 @@ void startJob(Job::Kind kind, const char* args) {
 
 const char* ifaceName(uint8_t id) { return id == 0 ? "lora" : id <= 4 ? "hub" : "other"; }  // RustInterfacePump.h
 
+void check() {
+    mesh::debug::Call call;
+    call.op = mesh::debug::Op::Check;
+    if (!mesh::debug::submit(call, [](const mesh::debug::Call& c) {
+            if (!c.ok) return fail("check", "fixture unavailable");
+            const auto& r = c.checks;
+            const bool ok = r.announce && r.retune && r.join && r.welcome && r.settings;
+            const auto hash = hex(esp_app_get_description()->app_elf_sha256, 32);
+            reply("{\"cmd\":\"check\",\"ok\":%s,\"elf\":\"%s\",\"announce\":%s,\"retune\":%s,"
+                  "\"join\":%s,\"welcome\":%s,\"settings\":%s%s}",
+                  yes(ok), hash.c_str(), yes(r.announce), yes(r.retune), yes(r.join), yes(r.welcome),
+                  yes(r.settings), ok ? "" : ",\"error\":\"regression check failed\"");
+        }))
+        fail("check", "busy");
+}
+
 void path(const char* text) {
     mesh::debug::Call call;
     if (!parsePeer(text, call.dest)) return fail("path", "usage: dbg path <32-hex>");
@@ -517,6 +534,8 @@ bool command(const char* line) {
         fail("dbg", "mesh not running");
     } else if (!std::strcmp(arg, "state")) {
         printState();
+    } else if (!std::strcmp(arg, "check")) {
+        check();
     } else if (is("path ")) {
         path(arg + 5);
     } else if (is("reqpath ")) {
@@ -536,7 +555,7 @@ bool command(const char* line) {
     } else if (!std::strcmp(arg, "reboot")) {
         reboot();
     } else {
-        fail("dbg", "commands: state, path, reqpath, announce, send, status, recv, purge, hub, reboot");
+        fail("dbg", "commands: state, check, path, reqpath, announce, send, status, recv, purge, hub, reboot");
     }
     return true;
 }

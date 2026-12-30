@@ -1,5 +1,5 @@
 #pragma once
-#include "protocol/RrcTypes.h"
+#include "protocol/RrcControl.h"
 #include "protocol/RrcHubStore.h"
 #include "protocol/RrcPreferences.h"
 #include "protocol/RrcDirectory.h"
@@ -54,6 +54,9 @@ public:
     void onRrcTransmit(RustLinkManager::Handle, uint32_t token, bool started) override;
 
 private:
+#if BOTHY_DEBUG_CONSOLE
+    friend struct BothyDebugChecks;  // isolated USB regression fixture, no live engine access
+#endif
     using Handle = RustLinkManager::Handle;
     using Code = handheld::rrc::Code;
     using Record = handheld::storage::rrc::Record;
@@ -88,14 +91,7 @@ private:
         handheld::storage::rrc::Status status = handheld::storage::rrc::Status::Pending;
         bool admitted = false, started = false, statusDirty = false, statusWrite = false, statusRead = false, confirmed = false;
     };
-    struct Control {
-        uint8_t packet[handheld::rrc::PacketCapacity]{};
-        size_t length = 0;
-        uint64_t born = 0;
-        uint32_t token = 0, waitMs = 0;
-        uint8_t kind = 0, room = UINT8_MAX;
-        bool admitted = false;
-    };
+    using Control = handheld::rrc::Control;
     uint64_t now() const;
     uint32_t wait(uint32_t packets = 4) const;
     bool live(Handle) const;
@@ -122,6 +118,7 @@ private:
     void roomError(Room&, const uint8_t*, size_t);
     void applyDirectory(const uint8_t*, size_t);
     void wipeControl();
+    void joinFailed(uint8_t slot, const char* reason);
     enum class PreferenceStep : uint8_t { Idle, ReadRoot, WriteRoot, ReadHub, WriteHub, ReadJoin, ReadJoinedPolicy, WriteRoom, ReadMute, ReadForgetKey, ReadForgetRoom, WriteForgetRoom, WriteDraft, ReadUnread, MarkRead, ClearHistory, Observe };
     struct Preferences {
         Record record;

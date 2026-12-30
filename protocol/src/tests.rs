@@ -1708,7 +1708,7 @@ fn route_api_selects_interface_and_header_from_live_path() {
 }
 
 #[test]
-fn replaced_tcp_hub_drops_its_routes_but_a_reconnect_keeps_them() {
+fn replacing_a_network_drops_only_its_routes_but_a_reconnect_keeps_them() {
     let ctx = loaded_ctx();
     let _node = open_transport_into(ctx, 0);
     let mut announce_data = [0u8; 600];
@@ -1780,6 +1780,13 @@ fn replaced_tcp_hub_drops_its_routes_but_a_reconnect_keeps_them() {
     );
     assert_eq!(route(&hub_peer).0, ROUTE_BROADCAST);
     assert_eq!(route(&lora_peer), (ROUTE_DIRECT, 0, [0; 16]));
+    let other_hub_peer = learn(0x73, 1, None);
+    assert_eq!(
+        unsafe { rs_handheld_rns_interface_replaced(ctx, 0) },
+        RsHandheldStatus::Ok
+    );
+    assert_eq!(route(&lora_peer).0, ROUTE_BROADCAST);
+    assert_eq!(route(&other_hub_peer), (ROUTE_DIRECT, 1, [0; 16]));
     assert_eq!(
         unsafe { rs_handheld_rns_interface_replaced(ctx, 7) },
         RsHandheldStatus::ErrInvalidArg
@@ -4794,4 +4801,107 @@ fn persistent_lxmf_field_scratch_is_bounded_and_reentrant_parse_is_refused() {
         drop(held);
         rs_handheld_rns_shutdown(context);
     }
+}
+
+fn recent_copy(seed: u8, timestamp: u64, hops: u8, context: PacketContext) -> (Vec<u8>, [u8; 16]) {
+    let peer = LocalIdentity::from_private_key(&[seed; 64]);
+    let dest = peer.lxmf_delivery_hash();
+    let mut payload = [0u8; 600];
+    let len = peer
+        .create_announce_named(
+            "lxmf.delivery",
+            &compose_random_hash(&[seed; 5], timestamp),
+            None,
+            &[],
+            &mut payload,
+        )
+        .unwrap();
+    let via = (hops > 0).then_some([hops; 16]);
+    (
+        frame_announce_with_route(&payload[..len], &dest, hops, via, context),
+        dest,
+    )
+}
+
+#[test]
+fn nearer_announce_uses_one_credit_and_preserves_the_path_on_refusal() {
+    let ctx = loaded_ctx();
+    let _node = open_transport_into(ctx, 0);
+    let (far, dest) = recent_copy(70, 100, 3, PacketContext::None);
+    let path = || unsafe { *(*ctx).node.unwrap().as_ref().path(&dest, 1000).unwrap() };
+    assert_eq!(ingest_action(ctx, &far, 1000), 2);
+    let generation = || unsafe {
+        let paths = &(*ctx).node.unwrap().as_ref().paths;
+        let slot = paths
+            .entries
+            .iter()
+            .position(|e| e.is_some_and(|p| p.destination_hash == dest))
+            .unwrap();
+        paths.generations[slot]
+    };
+    let first = generation();
+    assert_eq!(
+        ingest_action(ctx, &recent_copy(71, 100, 1, PacketContext::None).0, 1000),
+        2
+    );
+    // Last credit of the burst. A second ingest would now be rate dropped.
+    assert_eq!(
+        ingest_action(ctx, &recent_copy(70, 100, 2, PacketContext::None).0, 1000),
+        2
+    );
+    let nearer = path();
+    assert_eq!(nearer.hops, 3);
+    assert_eq!(nearer.next_hop, Some([2; 16]));
+    let current = generation();
+    assert_ne!(current, first);
+    assert_eq!(
+        ingest_action(ctx, &recent_copy(70, 100, 0, PacketContext::None).0, 1000),
+        8
+    );
+    assert_eq!(generation(), current);
+    unsafe { (*ctx).node.unwrap().as_mut().paths.last_generation = u64::MAX };
+    assert_eq!(
+        ingest_action(
+            ctx,
+            &recent_copy(70, 100, 0, PacketContext::PathResponse).0,
+            1000
+        ),
+        12
+    );
+    assert_eq!(generation(), current);
+    assert_eq!(path().hops, 3);
+    unsafe { rs_handheld_rns_shutdown(ctx) };
+}
+
+#[test]
+fn nearer_announce_requires_same_payload_and_original_freshness_window() {
+    let ctx = loaded_ctx();
+    let _node = open_transport_into(ctx, 0);
+    let copy = |stamp, hops| recent_copy(72, stamp, hops, PacketContext::PathResponse).0;
+    assert_eq!(ingest_action(ctx, &copy(100, 3), 1000), 2);
+    assert_eq!(ingest_action(ctx, &copy(99, 1), 2000), 12);
+    assert_eq!(ingest_action(ctx, &copy(100, 3), 2500), 12);
+    assert_eq!(ingest_action(ctx, &copy(100, 2), 15999), 2);
+    assert_eq!(ingest_action(ctx, &copy(100, 0), 16000), 12);
+    unsafe { rs_handheld_rns_shutdown(ctx) };
+}
+
+#[test]
+fn direct_response_can_replace_a_relay_but_multihop_needs_a_next_hop() {
+    let ctx = loaded_ctx();
+    let _node = open_transport_into(ctx, 0);
+    let (far, dest) = recent_copy(73, 100, 3, PacketContext::None);
+    let (direct, _) = recent_copy(73, 100, 0, PacketContext::PathResponse);
+    let mut missing_hop = direct.clone();
+    missing_hop[1] = 1;
+    assert_eq!(ingest_action(ctx, &far, 1000), 2);
+    assert_eq!(ingest_action(ctx, &missing_hop, 2000), 12);
+    assert_eq!(ingest_action(ctx, &direct, 3000), 2);
+    let node = unsafe { (*ctx).node.unwrap().as_ref() };
+    let path = node.path(&dest, 3000).unwrap();
+    assert_eq!(path.hops, 1);
+    assert_eq!(path.next_hop, None);
+    assert_eq!(path.last_seen_ms, 1000);
+    assert_eq!(node.stats.learned_announces, 2);
+    unsafe { rs_handheld_rns_shutdown(ctx) };
 }

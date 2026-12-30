@@ -21,7 +21,7 @@
 #include "app/PowerManager.h"
 #include "app/Telephony.h"
 #include "app/ToolsLog.h"
-#include "config/AnnounceInterval.h"
+#include "app/MeshSettings.h"
 #include "config/BoardConfig.h"
 #include "hal/ClockConfidence.h"
 #include "hal/NetworkTime.h"
@@ -1561,12 +1561,8 @@ void FirmwareBackend::loadSettings(model::Model& m) {
     m.settings.stamps_enforced = ns.stamps_enforced;
     m.settings.ratchets_enforced = ns.ratchets_enforced;
     if (mesh::running()) {
-        const auto& u = mesh::client().config.settings();
-        if (u.displayName.length()) m.settings.display_name = u.displayName.c_str();
-        m.settings.lora_tx_power_dbm = u.loraTxPower;
-        loadLora(m);
-        m.settings.announce_min = u.announceInterval;
-        m.settings.propagation = u.propagation.enabled;
+        mesh::client().onConfigApplied = [this] { mesh_settings_changed_ = true; };
+        loadMeshSettings(m);
     }
     data_.setInterval(m.settings.lte_sync_min, millis());
     sync_min_ = m.settings.lte_sync_min;
@@ -1580,14 +1576,12 @@ void FirmwareBackend::applyModemPower(bool on) {
     if (phone::running() && on != applied_modem_power_ && phone::setPower(on)) applied_modem_power_ = on;
 }
 
-// The LoRa network (D46) as the core has it: a save that is refused puts the committed parameters back.
-void FirmwareBackend::loadLora(model::Model& m) {
+// Restore the whole transaction together, including after a deferred settings refresh.
+void FirmwareBackend::loadMeshSettings(model::Model& m) {
     static_assert(net::kLoraProfiles[0].radio ==
                       net::LoraParams{LORA_DEFAULT_FREQ, LORA_DEFAULT_BW, LORA_DEFAULT_SF, LORA_DEFAULT_CR},
                   "profile 0 is the default network (D9)");
-    const auto& u = mesh::client().config.settings();
-    m.settings.lora = {u.loraFrequency, u.loraBW, u.loraSF, u.loraCR};
-    m.mesh.lora_summary = net::loraSummary(m.settings.lora);
+    readMeshSettings(m, mesh::client().committed().settings());
 }
 
 void FirmwareBackend::saveSettings(const model::Settings& s) {
@@ -1656,31 +1650,19 @@ void FirmwareBackend::saveSettings(const model::Settings& s) {
     }
     if (model_) applyModemPower(s.modem_power);  // kill switch (docs/13 §9)
     if (!mesh::running()) return;
-    // Name (announce app data, LXMF display name) and TX power go through the core's settings transaction.
-    auto& c = mesh::client();
-    auto& u = c.config.settings();
-    const String name = s.display_name.c_str();
-    const uint16_t announce = handheld::announce::normalizeMinutes(s.announce_min);
-    const bool lora = s.lora != net::LoraParams{u.loraFrequency, u.loraBW, u.loraSF, u.loraCR};
-    const bool changed = lora || u.displayName != name || u.loraTxPower != s.lora_tx_power_dbm ||
-                         u.announceInterval != announce || u.propagation.enabled != s.propagation;
-    if (!changed) return;
-    u.displayName = name;
-    u.loraTxPower = s.lora_tx_power_dbm;
-    if (lora) {
-        u.loraFrequency = s.lora.hz;
-        u.loraBW = s.lora.bw_hz;
-        u.loraSF = s.lora.sf;
-        u.loraCR = s.lora.cr;
-    }
-    u.announceInterval = announce;
-    u.propagation.enabled = s.propagation;
-    u.propagation.selection = handheld::propagation::Selection::Auto;
-    const bool sent = c.applySettings([this](const handheld::Result& r) {
+    const bool sent = submitMeshSettings(mesh::client(), s, [this](const handheld::Result& r) {
         Serial.printf("[cfg] settings applied: outcome %d\n", int(r.outcome));
-        lora_changed_ = true;
+        if (!r.settingsCommitted) meshSettingsRefused();
+        else if (r.outcome == handheld::Outcome::NotReady)
+            ui::shell::toast("Mesh settings saved", "Waiting for updated settings");
     });
-    if (!sent) lora_changed_ = true;
+    if (!sent) meshSettingsRefused();
+}
+
+void FirmwareBackend::meshSettingsRefused() {
+    if (model_) loadMeshSettings(*model_);
+    mesh_settings_changed_ = true;
+    ui::shell::toast(LV_SYMBOL_WARNING " Mesh settings not saved", "Check the settings and try again");
 }
 
 // LXMF contacts are the core's saved nodes (AnnounceManager); phone-only contacts stay in memory while cellular is
@@ -1700,9 +1682,9 @@ void FirmwareBackend::saveContact(const model::Contact& ct) {
 // The access codes were applied, or refused: Settings then goes back to the one in force. Never logs them.
 void FirmwareBackend::pollNetResult(model::Model& m, std::vector<ui::Change>& out) {
     using model::IfacState;
-    if (lora_changed_ && mesh::running()) {
-        lora_changed_ = false;
-        loadLora(m);
+    if (mesh_settings_changed_ && mesh::running()) {
+        mesh_settings_changed_ = false;
+        loadMeshSettings(m);
         out.push_back({ui::Change::Settings});
     }
     if (m.lora_ifac != IfacState::Pending && m.hub_ifac != IfacState::Pending) return;

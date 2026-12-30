@@ -164,6 +164,13 @@ void RustLinkManager::failSetup(Link& l) {
     if (l.owner == Owner::Delivery && _d.lxmf) _d.lxmf->onLinkSetupFailure(l.peerDest, failedRoute);
 }
 
+void RustLinkManager::closeInterface(uint8_t iface) {
+    // The old network is gone. Never send its teardown frames on the new one.
+    for (auto& link : _links)
+        if (link.iface == iface && link.state != State::Free && link.state != State::Closed)
+            closeLink(link);
+}
+
 void RustLinkManager::endAll() {
     // Runtime teardown retires consumer ownership without a reentrant restart.
     _request = {};
@@ -1044,6 +1051,13 @@ bool RustLinkManager::identifyRrc(Handle h, uint64_t born, uint32_t wait) {
 bool RustLinkManager::sendRrc(Handle h, const uint8_t* plaintext, size_t length,
                              uint32_t token, uint64_t born, uint32_t wait) {
     return offerRrc(h, false, plaintext, length, token, born, wait);
+}
+
+void RustLinkManager::cancelRrcTransmit(Handle link, uint32_t token) {
+    // Invalidate only the matching queued receipt. The next driver validation
+    // will refuse it even if a different control has already been submitted.
+    if (token && _rrcTx.token == token && _rrcTx.link.slot == link.slot &&
+        _rrcTx.link.generation == link.generation) _rrcTx = {};
 }
 
 bool RustLinkManager::rrcTxLive() const {

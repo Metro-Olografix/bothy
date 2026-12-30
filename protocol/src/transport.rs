@@ -475,6 +475,100 @@ pub unsafe extern "C" fn rs_handheld_rns_open_transport(
     })
 }
 
+// Bothy: a nearer copy of a recent announce may improve the endpoint route.
+// Called only after Lite has admitted and validated this frame. Re-ingesting
+// would spend a second admission credit and can lose the path in a burst.
+fn improve_recent_path(
+    node: &mut ActiveNode,
+    raw: &[u8],
+    interface: u8,
+    mode: InterfaceMode,
+    now: u64,
+) -> bool {
+    use rns_lite_core::constants::{AP_PATH_TIME_SECS, PATHFINDER_E_SECS, ROAMING_PATH_TIME_SECS};
+    use rns_lite_core::packet_buffer::PacketBuffer;
+    use rns_lite_core::tables::{CachedAnnounce, PathEntry};
+
+    let Ok(view) = PacketView::parse(raw) else {
+        return false;
+    };
+    let header = view.header;
+    let dest = header.destination_hash;
+    let hops = header.hops.saturating_add(1);
+    if node.config.transport_enabled || (hops > 1 && header.transport_id.is_none()) {
+        return false;
+    }
+    let Some(old) = node.path(&dest, now).copied() else {
+        return false;
+    };
+    if hops >= old.hops || now.saturating_sub(old.last_seen_ms) >= 15_000 {
+        return false;
+    }
+    // Compare the signed payload byte for byte. Header type, transport ID
+    // and PATH_RESPONSE context can differ between copies.
+    let Some(cached) = node.announce_cache.get(&dest, now) else {
+        return false;
+    };
+    let Ok(first) = PacketView::parse(cached.raw.as_slice()) else {
+        return false;
+    };
+    if first.payload != view.payload || first.header.flags.context_flag != header.flags.context_flag
+    {
+        return false;
+    }
+    let Ok(packet) = PacketBuffer::from_slice(raw) else {
+        return false;
+    };
+    // Match Lite's announce_path_expiry_secs, without extending the original
+    // freshness window or lifetime when another copy is heard.
+    let lifetime = match mode {
+        InterfaceMode::AccessPoint => AP_PATH_TIME_SECS,
+        InterfaceMode::Roaming => ROAMING_PATH_TIME_SECS,
+        _ => PATHFINDER_E_SECS,
+    };
+    let expires_ms = old
+        .expires_ms
+        .min(old.last_seen_ms.saturating_add(u64::from(lifetime) * 1000));
+    let replacement = PathEntry {
+        hops,
+        interface_id: interface,
+        next_hop: header.transport_id,
+        packet_hash: packet_hash(raw, header.flags.header_type),
+        expires_ms,
+        unresponsive: false,
+        ..old
+    };
+    // Keep the old slot and its generation intact on refusal. Only the table
+    // allocates generations, so retained transmissions cannot follow a new hop.
+    let Some(slot) = node
+        .paths
+        .entries
+        .iter()
+        .position(|e| e.is_some_and(|p| p.destination_hash == dest))
+    else {
+        return false;
+    };
+    node.paths.entries[slot] = None;
+    if !node.paths.insert_or_update(replacement, now) {
+        node.paths.entries[slot] = Some(old);
+        return false;
+    }
+    // Complete the endpoint bookkeeping that Lite performs for a newly learned path.
+    node.inflight_path_requests.take(&dest);
+    node.stats.learned_announces = node.stats.learned_announces.saturating_add(1);
+    node.announce_cache.insert(
+        CachedAnnounce {
+            destination_hash: dest,
+            raw: packet,
+            hops,
+            expires_ms,
+            bulk: old.bulk,
+        },
+        now,
+    );
+    true
+}
+
 /// Feed one raw inbound Reticulum packet to the transport node with the receiving interface's
 /// authoritative mode. `*out_action` receives the
 /// `RS_HANDHELD_INGEST_*` code. If the packet is a valid announce and `out_event` is non-null, the
@@ -532,6 +626,11 @@ pub unsafe extern "C" fn rs_handheld_rns_packet_ingest_with_mode(
             now_ms,
             local_link,
         ) {
+            Ok(IngestAction::AnnounceIgnored)
+                if improve_recent_path(node, raw, interface_id, mode, now_ms) =>
+            {
+                IngestAction::LearnedAnnounce
+            }
             Ok(a) => a,
             Err(_) => return RsHandheldStatus::ErrInvalidArg,
         };

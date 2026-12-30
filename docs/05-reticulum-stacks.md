@@ -256,11 +256,19 @@ In `src/core/radio` and `src/core/transport`. Tested on the host: the SX1262 dri
   cover it; IFAC or the packet's own signature or encryption, where it has one, rejects the damaged data.
   Every 30 s the chip mode is checked, and RX restarted if the radio left it.
 - **Busy LoRa channel (40C3, 2026-12-27).** Several nodes answer one path request with the same announce, and the core keeps
-  the first: a nearer copy within 15 s now takes its place (`RecentAnnounces.h`; seen on the device, 3 hops instead of 4).
+  the first. A nearer copy within 15 s can take its place (seen on the device, 3 hops instead of 4).
+  The Rust adapter (`protocol/src/transport.rs`) checks the signed payload against the cached announce and uses the
+  original reception time. Each copy goes through admission once. A refused copy leaves the route intact.
   An RRC session that does not get as far as the welcome drops its path before the next attempt, and the HELLO is
-  repeated on the same link every 8 s, three times at most (not seen at work yet). Room lists longer than a packet, or
+  repeated on the same link every 8 s, three times at most (not seen at work yet). WELCOME cancels a queued retry.
+  A JOIN dropped before transmission releases the room reservation just like a timeout. It can be retried twice
+  when the room needs no key or the key came from storage. Room lists longer than a packet, or
   in one notice a line as rrcd sends them, are put together (`RrcListLines.h`; the split form only in host tests). Rooms
   of earlier sessions are listed again after a restart; a tap joins them.
+- **Live LoRa changes (D46).** The driver drains accepted frames before a retune. A change to frequency, bandwidth,
+  spreading factor or coding rate retires LoRa routes, queued work and links before admission resumes. TCP routes
+  survive the retune. Power and preamble changes keep the existing network. Settings are submitted as a separate
+  draft. A refused save restores the last confirmed settings on screen and shows a warning.
 - **Split packets** (`SplitReassembly.h`): a first half is always 254 bytes, a shorter one is an orphaned second half and
   is dropped. Any other packet in between drops the stored half, as RNode does.
 - **Hub framing** (`HdlcDeframer.h`): frames that share one 0x7E are all read; one with a broken escape is dropped.

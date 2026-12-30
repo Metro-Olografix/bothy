@@ -86,7 +86,21 @@ void RustRrcEngine::end() {
     new (this) RustRrcEngine{};
     _status.generation = generation; _sequence = sequence;
 }
-void RustRrcEngine::wipeControl() { wipe(&_control, sizeof _control); _control = {}; }
+void RustRrcEngine::wipeControl() {
+    const auto token = _control.retire();
+    if (token && _d.links) _d.links->cancelRrcTransmit(_link, token);
+}
+
+void RustRrcEngine::joinFailed(uint8_t slot, const char* reason) {
+    auto& room = _rooms[slot];
+    if (_control.kind == 10 && _control.room == slot) wipeControl();
+    if (room.view.phase != RoomPhase::Joining || _joinConfirmed) return;
+    if (failJoin(room, slot, _joinRoom, _joinPreferenceLength, _joinConfirmed, _joinFromStored)) {
+        Serial.printf("[rrc] retrying join (%u)\n", unsigned(room.joinTries));
+        changed();
+    } else notice(reason);
+}
+
 void RustRrcEngine::disconnect() {
     const auto old = _link; _link = {};
     if (_d.links && old.valid()) _d.links->closeRrc(old);
@@ -107,8 +121,12 @@ void RustRrcEngine::recover(const char* reason) {
     if (_stopped || _status.phase == Phase::Disconnected) return;
     // BOTHY: a session that never got as far as the welcome: the next attempt asks for a path again instead of taking the
     // same one.
-    if (_status.phase == Phase::Connecting || _status.phase == Phase::Identifying || _status.phase == Phase::Greeting)
-        rs_handheld_rns_drop_path(_d.ctx, _status.hub);
+    if (_status.phase == Phase::Connecting || _status.phase == Phase::Identifying || _status.phase == Phase::Greeting) {
+        rs_handheld_route_t route{};
+        if (rs_handheld_rns_route(_d.ctx, _status.hub, now(), &route) == RS_HANDHELD_OK &&
+            route.kind == RS_HANDHELD_ROUTE_DIRECT && route.interface_id == _interface)
+            rs_handheld_rns_drop_path(_d.ctx, _status.hub);
+    }
     const auto old = _link; _link = {}; if (old.valid()) _d.links->closeRrc(old);
     wipeControl(); _pong = {}; _status.phase = Phase::Recovering;
     _status.directoryPending = false; _directoryDeadline = 0; _directoryWanted = false;
@@ -443,11 +461,16 @@ void RustRrcEngine::onRrcTransmit(Handle handle, uint32_t token, bool started) {
         _send.statusDirty = true; _send.deadline = now() + wait(8); changed(); return;
     }
     if (_pong.length && token == _pong.token) { _pong = {}; return; }
-    if (_control.length && token == _control.token) {
+    if (_control.matches(token)) {
         const auto kind = _control.kind, room = _control.room;
         wipeControl();
-        if (!started) { notice("Command was not transmitted"); if (room < RoomCapacity) _rooms[room].view.phase = RoomPhase::Error; }
-        else if (kind == 1) { _nicknameDirty = false; _status.phase = Phase::Greeting; _helloAt = now(); _deadline = now() + wait(6); changed(); }
+        if (!started) {
+            if (kind == 10 && room < RoomCapacity) joinFailed(room, "Join was not transmitted");
+            else {
+                if (room < RoomCapacity) _rooms[room].view.phase = RoomPhase::Error;
+                notice("Command was not transmitted");
+            }
+        } else if (kind == 1) { _nicknameDirty = false; _status.phase = Phase::Greeting; _helloAt = now(); _deadline = now() + wait(6); changed(); }
     }
 }
 
@@ -625,6 +648,9 @@ void RustRrcEngine::onRrcPacket(Handle handle, const uint8_t* data, size_t lengt
         if (welcome.limits_present & 4) _status.bodyLimit = uint16_t(std::min(uint32_t(350), welcome.limits[2]));
         if (welcome.limits_present & 8) _status.roomsLimit = uint8_t(std::min(uint32_t(RoomCapacity), welcome.limits[3]));
         _rateLimit = welcome.limits_present & 16 ? welcome.limits[4] : 0;
+        // A late WELCOME can beat a HELLO retry to the radio. Retire that
+        // retry before going online so its receipt cannot restart Greeting.
+        if (_control.kind == 1) wipeControl();
         _status.phase = Phase::Online; _onlineAt = now(); _directoryWanted = true; notice("Connected");
     } else if (kind == 30) {
         if (_pong.length || _sequence == UINT32_MAX) return;
@@ -828,19 +854,9 @@ void RustRrcEngine::loop() {
             loadPreferences(PreferenceStep::ReadJoin, scope); _preferences.room = uint8_t(&room - _rooms);
             room.view.phase = RoomPhase::Joining; room.deadline = time + wait(8); changed();
         }
-        // BOTHY: on a busy LoRa channel the JOIN or its answer gets lost. Ask again, twice at most: a hub takes a second
-        // JOIN of the same session as the first (rrcd router.py _handle_join). A key typed now and not kept is gone.
-        if (room.view.phase == RoomPhase::Joining && time >= room.deadline && room.wanted && room.joinTries < 2 &&
-            (!room.view.needsKey || room.view.keyRemembered) && !_joinConfirmed) {
-            const size_t slot = size_t(&room - _rooms);
-            ++room.joinTries;
-            if (_joinRoom == slot) { _joinRoom = UINT8_MAX; _joinPreferenceLength = 0; }
-            if (_control.kind == 10 && _control.room == slot) wipeControl();
-            room.view.phase = RoomPhase::Recovering; changed();
-            Serial.printf("[rrc] no answer to the join: asking again (%u)\n", unsigned(room.joinTries));
-            continue;
-        }
-        if ((room.view.phase == RoomPhase::Joining || room.view.phase == RoomPhase::Leaving) && time >= room.deadline) {
+        if (room.view.phase == RoomPhase::Joining && time >= room.deadline) {
+            joinFailed(uint8_t(&room - _rooms), "Channel request timed out");
+        } else if (room.view.phase == RoomPhase::Leaving && time >= room.deadline) {
             room.view.phase = RoomPhase::Error; notice("Channel request timed out");
             if (_joinRoom == size_t(&room - _rooms) && !_joinConfirmed) { _joinRoom = UINT8_MAX; _joinPreferenceLength = 0; }
         }
