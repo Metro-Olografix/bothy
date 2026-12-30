@@ -136,7 +136,8 @@ private:
     uint32_t next_msg_id_ = 1;
     // Mesh bindings: what the UI last saw of each ServiceClient window/revision.
     uint32_t open_conv_ = 0;  // LXMF conversation whose history window is watched
-    uint32_t list_revision_ = UINT32_MAX, history_revision_ = UINT32_MAX, node_revision_ = UINT32_MAX;
+    uint32_t list_revision_ = UINT32_MAX, history_revision_ = UINT32_MAX, history_status_ = UINT32_MAX,
+             node_revision_ = UINT32_MAX;
     uint32_t incoming_revision_ = UINT32_MAX;
     uint32_t paths_ = UINT32_MAX;
     bool lora_ = false, sd_ = false;

@@ -79,6 +79,8 @@ public:
     // BOTHY (docs/03 "The service task"): a stamp is being computed, 1 ms per pass (RustStampWork).
     bool stampBusy() const { return _relay.work.busy(); }
     RustPropagationInbox& inbox() { return _inbox; }
+    // D51: an accepted announce (a path response is one too): messages that wait for this destination go out now.
+    void onPeerAnnounce(const uint8_t destination[16]);
     const RustPropagationInbox& inbox() const { return _inbox; }
     void onLinkSetupFailure(const uint8_t peer[16], const rs_handheld_route_t& failedRoute);
     void onResourceOutcome(Ticket, handheld::outgoing::ResourceOutcome);
@@ -121,6 +123,8 @@ private:
         uint8_t initial = 0, proofCount = 0, discoveryCount = 0, receiptMask = 0, queuedReceipts = 0;
         bool restored = false; // outlived a failed deletion; recovery takes the record over once this row retires
         bool waitingUplink = false;  // the lost route's interface is down (RouteDiscovery.h)
+        bool waitingPeer = false;    // D51: no route to the recipient; its next announce wakes the message
+        bool relayTried = false;     // D51: the propagation path failed since the last wake: not again before the next
         bool maybeDelivered = false; // a direct copy went out and no proof came
     };
     struct BodyWorkspace {
@@ -155,6 +159,9 @@ private:
     void offerPrepared(Ticket);
     void setStatus(Ticket, LXMFStatus);
     void finishRouteFailure(Ticket);
+    bool waitForPeer(Ticket);
+    bool resumeDirect(Ticket);
+    bool relayReady(const OutgoingRow&) const;
     bool beginRelay(Ticket);
     bool directStamp(Ticket, uint16_t costFp);
     void advanceRelay(Ticket);
@@ -204,6 +211,7 @@ private:
     handheld::outgoing::TimestampAllocator _timestamps;
     handheld::outgoing::LostRoutes<rs_handheld_route_t, 8> _lostRoutes;
     handheld::outgoing::NodeProbe _manualProbe;
+    handheld::outgoing::PeerAsk _peerAsk;
     uint64_t _routeCheckAt = 0;
     uint32_t _submitted = 0;
     uint8_t _liveInterfaces = 0;

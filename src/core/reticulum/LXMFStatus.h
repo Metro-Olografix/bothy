@@ -24,4 +24,9 @@ constexpr bool validDelivery(uint8_t status, DeliveryPolicy policy, bool incomin
     // Failure/cancellation and recipient proof remain permissible in ALWAYS.
     return policy != DeliveryPolicy::Always || status == 4 || status == 5 || (status >= 12 && status <= 15);
 }
+// A message given to the propagation path does not go back to a direct state, except to DELIVERED or FAILED. BOTHY
+// (D51): from PROP_QUEUED, when nothing has been uploaded yet, it may go back to QUEUED and wait for its recipient.
+constexpr bool leavesRelay(uint8_t from, uint8_t to) {
+    return !relayStatus(from) || to >= 7 || to == 4 || to == 5 || (from == 7 && to == 1);
+}
 }

@@ -660,7 +660,7 @@ void MessageTransactions::update(const Request& request, Result& result) {
     result.audioBecameRetainable = header.audio.state == 1 && messaging::pendingStatus(header.status) &&
         !messaging::pendingStatus(target) && target != uint8_t(LXMFStatus::DRAFT);
     if (!messaging::validDelivery(target, header.deliveryPolicy, header.incoming) ||
-        (messaging::relayStatus(header.status) && target < 7 && target != 4 && target != 5)) {
+        !messaging::leavesRelay(header.status, target)) {
         result.error = Error::Stale; return;
     }
     if (header.status == target) {

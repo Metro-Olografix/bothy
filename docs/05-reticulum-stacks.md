@@ -175,6 +175,15 @@ in the Rust core, `protocol/src/netpolicy.rs`):
 
 Host-tested where marked; on the device only what tools/e2e covers has run.
 
+- **Recipient not reachable (D51, 2026-12-28):** after the search (7 path requests in a minute) a message of which no
+  copy has left the device stays QUEUED and waits; any accepted announce of the recipient, a path response included,
+  sends it (`RustLxmfEngine::onPeerAnnounce`). The waiting recipients are also asked for: each once when an interface
+  comes up, then one request every 10 min for all of them together (`PeerAsk`, tested). They do not count in `queued`
+  while an interface is up, so LTE is not dialled for them. A message without a path no longer goes out as a broadcast:
+  the path is requested first. The propagation path is tried first when the recipient's key and stamp cost are known; if
+  it fails before any upload, the message goes back from PROP_QUEUED to QUEUED and is sent directly or waits. Before, a
+  message that had been handed to the propagation path was never tried directly again, not even with "Send again".
+
 - **Route on a dead interface:** when the learned path points to an interface that is down (hub disconnected) and
   another one is up, the path is dropped and requested on every live interface: 7 requests in the first minute, then
   one every 30 min. The message stays queued as long as that interface is down, and so do later messages for the same

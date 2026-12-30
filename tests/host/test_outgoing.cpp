@@ -1,4 +1,6 @@
 // Outgoing LXMF decisions (src/core/protocol, 2026-12-24): timestamps, lost transfers, route discovery.
+#include <vector>
+
 #include "check.h"
 #include "protocol/OutgoingContract.h"
 #include "protocol/OutgoingTimestamp.h"
@@ -183,6 +185,49 @@ TEST(manual_node_is_asked_a_bounded_number_of_times) {
     CHECK_EQ(run(a, 3601000, 3701000), 7);
     CHECK_EQ(run(b, 3801000, 3901000), 7);       // another node
     for (int i = 0; i < 5; ++i) { probe.restart(); CHECK(!probe.due(b, 3862000 + i)); }  // flapping: 10 s apart at least
+}
+
+// D51: messages that wait for their recipient.
+TEST(waiting_recipients_are_asked_for_rarely) {
+    PeerAsk ask;
+    auto run = [&](uint32_t waiting, uint64_t from, uint64_t to) {
+        std::vector<int> rows;
+        for (uint64_t t = from; t < to; t += 2000)
+            if (const int row = ask.due(waiting, t); row >= 0) rows.push_back(row);
+        return rows;
+    };
+    CHECK(run(0, 0, 100000).empty());
+    CHECK(run(0b10010, 100000, 600000).empty());  // it was just searched for: not again at once
+    CHECK(run(0b10010, 600000, 2600000) == (std::vector<int>{1, 4, 1, 4}));  // 10 min apart, in turn
+    PeerAsk up;  // an interface came up: each once, 10 s apart, then slowly again
+    up.due(0, 0); up.restart();
+    int n = 0;
+    for (uint64_t t = 2000; t < 300000; t += 2000) n += up.due(0b10011, t) >= 0;
+    CHECK_EQ(n, 3);
+    for (int i = 0; i < 5; ++i) { up.restart(); }
+    int again = 0;
+    for (uint64_t t = 300000; t < 302000; t += 100) { up.restart(); again += up.due(0b10011, t) >= 0; }
+    CHECK(again <= 1);  // a flapping interface: 10 s apart at least
+    CHECK(up.due(1u << 19, 900000000) == 19);  // the last row, after the others went
+    CHECK(up.due(1u, 1800000000) == 0);
+}
+
+TEST(only_a_message_that_never_left_may_wait) {
+    CHECK(mayWaitForPeer(0, false, LXMFStatus::QUEUED));
+    CHECK(mayWaitForPeer(0, false, LXMFStatus::PROP_QUEUED));
+    CHECK(!mayWaitForPeer(1, false, LXMFStatus::QUEUED));
+    CHECK(!mayWaitForPeer(0, true, LXMFStatus::QUEUED));
+    CHECK(!mayWaitForPeer(0, false, LXMFStatus::PROP_SENDING));
+}
+
+TEST(only_a_message_not_uploaded_goes_back_to_direct) {
+    using handheld::messaging::leavesRelay;
+    CHECK(leavesRelay(7, 1));
+    for (int from = 8; from <= handheld::messaging::LastStatus; ++from)
+        if (handheld::messaging::relayStatus(uint8_t(from))) CHECK(!leavesRelay(uint8_t(from), 1));
+    for (int to : {0, 2, 3, 6}) CHECK(!leavesRelay(7, uint8_t(to)));
+    for (int to : {4, 5, 8, 9, 10, 12, 13}) CHECK(leavesRelay(7, uint8_t(to)));
+    CHECK(leavesRelay(1, 2));
 }
 
 int main() { return bothy_test::runAll(); }
