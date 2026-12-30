@@ -30,7 +30,19 @@ struct FakeRadio {
     bool restart() { ++begins; online = beginOk; receive(); return online; }
     void releaseInterrupt() { wake = false; }
     bool isRadioOnline() const { return online; }
-    uint32_t getFrequency() const { return 868000000; }
+    uint32_t frequency = 868000000, bandwidth = 125000;
+    uint8_t sf = 8, cr = 5;
+    int power = 22;
+    long preamble = 18;
+    uint32_t getFrequency() const { return frequency; }
+    uint8_t getCodingRate4() const { return cr; }
+    int getTxPower() const { return power; }
+    void setFrequency(uint32_t value) { frequency = value; }
+    void setSignalBandwidth(uint32_t value) { bandwidth = value; }
+    void setSpreadingFactor(uint8_t value) { sf = value; }
+    void setCodingRate4(uint8_t value) { cr = value; }
+    void setTxPower(int value) { power = value; }
+    void setPreambleLength(long value) { preamble = value; }
     int beginPacket(int = 0, bool overDetection = false) {
         if (!online) return 0;
         if (failStarts) { --failStarts; return 0; }
@@ -90,9 +102,9 @@ struct FakeRadio {
     // D9: SF 8, 125 kHz, CR 4/5
     float getAirtime(uint16_t n) const { return 60.0f + 2.6f * n; }
     uint32_t getBitrate() const { return 3125; }
-    uint32_t getSignalBandwidth() const { return 125000; }
-    uint8_t getSpreadingFactor() const { return 8; }
-    long getPreambleLength() const { return 18; }
+    uint32_t getSignalBandwidth() const { return bandwidth; }
+    uint8_t getSpreadingFactor() const { return sf; }
+    long getPreambleLength() const { return preamble; }
     bool lowDataRateEnabled() const { return false; }
 
 private:

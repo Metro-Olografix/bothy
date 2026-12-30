@@ -13,6 +13,18 @@ tools/e2e/run.sh --self-test            # no hardware: run.py and peer.py agains
 
 Exit status 0 = everything passed and the device is as it was. A skipped scenario counts as not passed (1).
 
+## Isolated checks over USB
+
+With the matching `tdeckmax` build installed, run
+`~/.platformio/penv/bin/python -I -B tools/e2e/check.py` (optional `--device-port` and `--elf`).
+Only the device and pyserial are needed. The runner compares the running ELF SHA-256 with the local build,
+issues `dbg check` and checks device state before and after. No serial transcript is kept.
+
+The service task runs a second, in-memory endpoint on the device. It receives synthetic signed announces at
+the admission limit, retires LoRa routes and links while keeping TCP state, and exercises failed JOIN receipts,
+a WELCOME arriving before a HELLO retry and a refused settings edit. No driver or storage is attached to
+the fixture. It does not retune the physical radio or test over-the-air delivery. Normal mesh traffic continues.
+
 ## What it needs
 
 - The **dev** firmware (`pio run -e tdeckmax -t upload`): only that env has the `dbg` console

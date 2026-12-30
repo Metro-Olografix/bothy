@@ -2,6 +2,7 @@
 //
 // Compiled only into the dev env `tdeckmax` (BOTHY_DEBUG_CONSOLE, set in platformio.ini and src/CMakeLists.txt).
 // Every reply is one line, `[dbg] {json}`, with "cmd" and "ok" (and "error" when ok is false).
+//   dbg check                        isolated protocol regression checks and running ELF SHA-256
 //   dbg state                        own LXMF address, interfaces, uplink, hub, paths, queue, heap, uptime, reset
 //   dbg path <hex>                   the path to a destination: hops and interface
 //   dbg reqpath <hex> [fresh]        path request; fresh = forget the known path first

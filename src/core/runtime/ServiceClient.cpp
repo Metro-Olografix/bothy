@@ -8,18 +8,16 @@
 namespace handheld {
 
 bool ServiceClient::initialize(const UserConfig& source) {
-    UserConfig editable, committed;
-    if (!editable.tryAssign(source) || !committed.tryAssign(source)) return false;
-    config.swap(editable); _committed.swap(committed);
+    if (!_committed.tryAssign(source)) return false;
     _configReady = true;
     _mailbox.readStatus(_status);
     return true;
 }
 
 bool ServiceClient::publishSettings(const char* bytes, size_t length) {
-    UserConfig editable, committed;
-    if (!length || !editable.decode(bytes, length) || !committed.tryAssign(editable)) return false;
-    config.swap(editable); _committed.swap(committed);
+    UserConfig committed;
+    if (!length || !committed.decode(bytes, length)) return false;
+    _committed.swap(committed);
     _configReady = true; _settingsRefresh = false;
     return true;
 }
@@ -153,26 +151,13 @@ uint32_t ServiceClient::requestPeerName(const std::string& peer, TextCompletion 
     return submit(request, "", ServiceMailbox::MaxPayload, std::move(completion));
 }
 
-bool ServiceClient::discardSettingsEdit() {
-    if (settingsPending()) return false;
-    UserConfig restored;
-    if (_configReady && restored.tryAssign(_committed)) {
-        config.swap(restored);
-        return true;
-    }
-    _settingsRefresh = true;
-    tell("Settings refresh pending");
-    return false;
-}
-
-bool ServiceClient::applySettings(Completion completion, bool applyRadio) {
+bool ServiceClient::applySettings(UserConfig& candidate, Completion completion, bool applyRadio) {
     if (!_configReady) { tell("Settings unavailable; retry"); return false; }
     if (settingsPending()) { tell("Settings save in progress"); return false; }
     Request request; request.operation = Operation::ApplySettings; request.revision = _configRevision;
     request.argument = applyRadio;
-    const String encoded = config.encode();
-    UserConfig rollback;
-    if (encoded.isEmpty() || !rollback.tryAssign(_committed)) {
+    const String encoded = candidate.encode();
+    if (encoded.isEmpty()) {
         tell("Settings memory unavailable; retry"); return false;
     }
     ValueCompletion callback;
@@ -200,9 +185,6 @@ bool ServiceClient::applySettings(Completion completion, bool applyRadio) {
     } catch (const std::bad_alloc&) {
         tell("Settings memory unavailable; retry"); return false;
     }
-    // Prepare the callback and restoration before admission. Neither a local
-    // refusal nor later cancellation needs an allocating settings copy.
-    config.swap(rollback);
     const auto id = submit(request, encoded.c_str(), encoded.length(), UserConfig::SnapshotLimit,
         std::move(callback));
     _settingsPending = id != 0;

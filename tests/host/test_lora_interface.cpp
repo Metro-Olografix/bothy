@@ -3,6 +3,7 @@
 #include "check.h"
 #include "transport/LoRaInterface.h"
 #include "Arduino.h"
+#include "radio/RadioSettings.h"
 
 using Bytes = std::vector<uint8_t>;
 
@@ -22,6 +23,37 @@ static Bytes frame(uint8_t header, size_t payload, uint8_t fill = 0xAA) {
     Bytes f(payload + 1, fill);
     f[0] = header;
     return f;
+}
+
+TEST(retune_drains_then_retires_only_the_old_network) {
+    Rig r;
+    UserSettings next;
+    const auto generation = r.lora.generation();
+    unsigned changes = 0;
+    auto apply = [&] {
+        return applyLiveRadioSettings(r.radio, r.lora, next, true, [&] {
+            ++changes;
+            CHECK_EQ(r.lora.generation(), generation + changes);
+            CHECK(!r.send(20));  // still paused while the runtime closes links
+        });
+    };
+    CHECK(r.send(100));
+    CHECK(apply() == RadioApply::Pending);
+    CHECK_EQ(r.lora.generation(), generation);
+    CHECK(r.radio.frequency != next.loraFrequency);
+    r.finishTx();
+    CHECK(apply() == RadioApply::Applied);
+    CHECK_EQ(r.radio.frequency, next.loraFrequency);
+    CHECK_EQ(changes, 1u);
+    CHECK(apply() == RadioApply::Applied);
+    --next.loraTxPower;
+    CHECK(apply() == RadioApply::Applied);
+    CHECK_EQ(r.radio.power, next.loraTxPower);
+    CHECK_EQ(changes, 1u);
+    ++next.loraSF;
+    CHECK(apply() == RadioApply::Applied);
+    CHECK_EQ(changes, 2u);
+    CHECK(r.send(20));
 }
 
 TEST(tx_and_back_to_rx) {

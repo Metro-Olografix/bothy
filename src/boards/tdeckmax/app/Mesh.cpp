@@ -13,6 +13,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <memory>
 #include <mutex>
 #include <string>
 
@@ -49,6 +50,9 @@
 #include "transport/Ifac.h"
 #include "transport/TCPClientInterface.h"
 #include "util/AnnounceData.h"
+#if BOTHY_DEBUG_CONSOLE
+#include "app/DebugChecks.h"
+#endif
 
 bool bothyGnssPower(bool on);  // main.cpp: GNSS rail, XL9555 P02 (D38)
 
@@ -268,6 +272,13 @@ void runDebugCall() {
     rs_handheld_rns_t* ctx = protocolRuntime.context();
     const uint64_t now = protocolRuntime.nowMs();
     switch (c.op) {
+        case debug::Op::Check: {
+            // Keep the large fixture off the service stack. No driver, store or
+            // live identity is attached to this separate endpoint.
+            std::unique_ptr<BothyDebugChecks> checks(new (std::nothrow) BothyDebugChecks);
+            c.ok = checks && checks->run(c.checks);
+            return;
+        }
         case debug::Op::Path: {
             int32_t has = 0;
             if (!ctx || rs_handheld_rns_has_path(ctx, c.dest, now, &has) != RS_HANDHELD_OK) return;
@@ -727,7 +738,9 @@ void installHooks() {
         s.txPower = radio.getTxPower();
     };
     deviceService.applyRadio = [](const UserSettings& s, bool accepting) {
-        return applyLiveRadioSettings(radio, loraIface, s, accepting);
+        return applyLiveRadioSettings(radio, loraIface, s, accepting, [] {
+            protocolRuntime.replaceLoRaNetwork();
+        });
     };
     deviceService.applyPeripherals = [](const UserSettings&) {
         const auto data = encodeAnnounceName(displayName(), backend->destinationHashHex().c_str());

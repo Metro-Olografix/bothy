@@ -49,6 +49,16 @@ bool LoRaInterface::start(bool receiving) {
     return true;
 }
 
+bool LoRaInterface::beginNewNetwork() {
+    if (_generation == UINT32_MAX) { stop(); return false; }
+    ++_generation;
+    _gate.reset();
+    forgetProbe();
+    _lastRxRssi = 0;
+    _lastRxSnr = 0;
+    return true;
+}
+
 void LoRaInterface::stop() {
     _recovering = false;  // an explicit stop stays stopped
     retire("interface stopped");

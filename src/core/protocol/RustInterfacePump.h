@@ -2,7 +2,6 @@
 
 #include <stddef.h>
 #include <stdint.h>
-#include "protocol/RecentAnnounces.h"
 #include "protocol/ProbeWatch.h"
 #include "ratspeak_protocol.h"
 #include "protocol/RustClock.h"
@@ -86,6 +85,7 @@ public:
     void attachLoRa(LoRaInterface* lora);
     int attachTcp(TCPClientInterface* tcp);  // returns interface id, -1 if full
     void detachTcpAll();
+    void replaceLoRa();
     void replaceTcp(size_t index);  // a different hub now owns this slot: drop its routes
     void attachAuto(RnsAutoInterface* autoIface);  // driver lifecycle stays main-owned
     void attachWifiAp(WiFiInterface* wifiAp);
@@ -152,7 +152,6 @@ private:
     uint32_t _generations[7] = {1, 1, 1, 1, 1, 1, 1};
     uint32_t _driverGenerations[7] = {};
 
-    handheld::RecentAnnounces _recentAnnounces;  // BOTHY
     rs_handheld_rns_t* _ctx = nullptr;
     RustClock* _clock = nullptr;
     RustPumpSink* _sink = nullptr;

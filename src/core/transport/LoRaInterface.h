@@ -80,6 +80,8 @@ public:
         return isOnline() && !_maintenance && !_changingOwner && !_notifying &&
                !_txPending && !_splitTxPending && !_split.pending() && _txCount == 0;
     }
+    // Called only after canReconfigure(), with new admission paused.
+    bool beginNewNetwork();
     unsigned long splitRxTimeoutMs() const { return _splitRxTimeoutMs; }
     float singleFrameAirtimeMs() const { return _singleFrameAirtimeMs; }
     // Voice uses the exact current physical frame length, including the RNode

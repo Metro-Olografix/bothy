@@ -62,6 +62,7 @@ public:
     bool maintenanceDrained() const;
     bool maintenanceFailed() const;
 
+    void replaceLoRaNetwork();
     RustInterfacePump& pump() { return _pump; }
     // Bothy (D8, D25): the Rust context, for the network policy (IFAC, stamps, ratchets). Use it only from the
     // device-service task that owns the protocol, or before that task starts.

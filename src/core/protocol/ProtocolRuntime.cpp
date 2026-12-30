@@ -413,6 +413,14 @@ bool ProtocolRuntime::maintenanceFailed() const {
     return _maintenanceRadio && _maintenanceRadio->maintenanceFailed();
 }
 
+void ProtocolRuntime::replaceLoRaNetwork() {
+    handheld::assertDeviceOwner();
+    constexpr auto id = RustInterfacePump::LORA_IFACE_ID;
+    _pump.replaceLoRa();
+    _pathResponses[id] = {};
+    if (_enginesUp) _links.closeInterface(id);
+}
+
 void ProtocolRuntime::end() {
     handheld::assertDeviceOwner();
     configASSERT(!_maintenanceRadio || maintenanceDrained());

@@ -120,7 +120,11 @@ bool command(const char* line);
 #if BOTHY_DEBUG_CONSOLE
 // The service-task side of the `dbg` console (app/DebugConsole). Dev env only (src/CMakeLists.txt).
 namespace debug {
+struct CheckResults {
+    bool announce = false, retune = false, join = false, welcome = false, settings = false;
+};
 enum class Op : uint8_t {
+    Check,        // isolated in-memory protocol and settings checks
     Path,         // dest -> found, hops, iface; RSSI and SNR of the last LoRa frame
     RequestPath,  // dest; fresh = drop the known path first
     Delivery,     // dest + counter of an outgoing message -> found, status (LXMFStatus), if the engine still has it
@@ -128,6 +132,7 @@ enum class Op : uint8_t {
 };
 struct Call {
     Op op = Op::Path;
+    CheckResults checks;
     uint8_t dest[16] = {};
     uint32_t counter = 0;
     bool fresh = false;

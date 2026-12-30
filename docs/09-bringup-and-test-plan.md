@@ -181,6 +181,7 @@ line, `[dbg] {"cmd":...,"ok":true|false,...}`:
 
 | Command | Answer |
 |---|---|
+| `dbg check` | running ELF SHA-256 and five isolated checks on the service task (announce admission, LoRa route and link retirement, dropped JOIN, delayed WELCOME, refused settings). Run `tools/e2e/check.py` with PlatformIO's Python to compare the build and check live state before and after |
 | `dbg state` | own LXMF address, radio silence, `announces_stamped` (D44), LoRa / Wi-Fi (`saved` = read back from flash, `switch` = in RAM, `effective`) / LTE / uplink / hub (connected, override), paths, links, queued, submitted, internal heap (free, minimum, largest block), uptime, reset reason |
 | `dbg path <hex>` | known, hops, interface (`lora`, `hub`), RSSI and SNR of the last LoRa frame |
 | `dbg reqpath <hex> [fresh]` | path request sent; `fresh` drops the known path first |

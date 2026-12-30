@@ -180,6 +180,13 @@ target_compile_options(test_rrc_hub_store PRIVATE ${WARN} $<$<BOOL:${BOTHY_SANIT
 target_link_options(test_rrc_hub_store PRIVATE $<$<BOOL:${BOTHY_SANITIZE}>:${SAN}>)
 add_test(NAME rrc_hub_store COMMAND test_rrc_hub_store)
 
+# RRC control retries and receipt ownership.
+add_executable(test_rrc_control test_rrc_control.cpp)
+target_include_directories(test_rrc_control PRIVATE ${BOTHY_ROOT}/src/core)
+target_compile_options(test_rrc_control PRIVATE ${WARN} $<$<BOOL:${BOTHY_SANITIZE}>:${SAN}>)
+target_link_options(test_rrc_control PRIVATE $<$<BOOL:${BOTHY_SANITIZE}>:${SAN}>)
+add_test(NAME rrc_control COMMAND test_rrc_control)
+
 # RRC room lists that come as one notice a line (rrcd).
 add_executable(test_rrc_list_lines test_rrc_list_lines.cpp)
 target_include_directories(test_rrc_list_lines PRIVATE ${BOTHY_ROOT}/src/core)
@@ -207,13 +214,6 @@ target_include_directories(test_clock_command PRIVATE ${BOTHY_ROOT}/src)
 target_compile_options(test_clock_command PRIVATE ${WARN} $<$<BOOL:${BOTHY_SANITIZE}>:${SAN}>)
 target_link_options(test_clock_command PRIVATE $<$<BOOL:${BOTHY_SANITIZE}>:${SAN}>)
 add_test(NAME clock_command COMMAND test_clock_command)
-
-# The nearer of several copies of the same announce.
-add_executable(test_recent_announces test_recent_announces.cpp)
-target_include_directories(test_recent_announces PRIVATE ${BOTHY_ROOT}/src/core)
-target_compile_options(test_recent_announces PRIVATE ${WARN} $<$<BOOL:${BOTHY_SANITIZE}>:${SAN}>)
-target_link_options(test_recent_announces PRIVATE $<$<BOOL:${BOTHY_SANITIZE}>:${SAN}>)
-add_test(NAME recent_announces COMMAND test_recent_announces)
 
 # Propagation candidates kept across a reboot (src/core/protocol/PropagationNodes.h, 2026-12-09).
 add_executable(test_propagation_nodes test_propagation_nodes.cpp)
@@ -261,7 +261,9 @@ add_executable(test_hdlc test_hdlc.cpp)
 add_executable(test_lora_interface test_lora_interface.cpp ${BOTHY_ROOT}/src/core/transport/LoRaInterface.cpp)
 add_executable(test_sx1262 test_sx1262.cpp ${BOTHY_ROOT}/src/core/radio/SX1262.cpp)
 add_executable(test_tcp_interface test_tcp_interface.cpp ${BOTHY_ROOT}/src/core/transport/TCPClientInterface.cpp)
-foreach(t hdlc lora_interface sx1262 tcp_interface)
+add_executable(test_mesh_settings test_mesh_settings.cpp)
+target_include_directories(test_mesh_settings PRIVATE ${BOTHY_ROOT}/src ${BOTHY_ROOT}/src/ui ${BOTHY_ROOT}/src/boards/tdeckmax)
+foreach(t hdlc lora_interface sx1262 tcp_interface mesh_settings)
   target_include_directories(test_${t} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/fakes ${BOTHY_ROOT}/src/core)
   target_compile_options(test_${t} PRIVATE ${WARN} $<$<BOOL:${BOTHY_SANITIZE}>:${SAN}>)
   target_link_options(test_${t} PRIVATE $<$<BOOL:${BOTHY_SANITIZE}>:${SAN}>)

@@ -63,6 +63,7 @@ public:
     bool rrcIdentified(Handle) const;
     bool identifyRrc(Handle, uint64_t bornMs, uint32_t waitMs);
     bool sendRrc(Handle, const uint8_t*, size_t, uint32_t token, uint64_t bornMs, uint32_t waitMs);
+    void cancelRrcTransmit(Handle, uint32_t token);
     bool proveRrc(Handle, const uint8_t packetHash[32]);
     void closeRrc(Handle);
     static constexpr uint8_t RrcReceiptSlot = 66;
@@ -155,9 +156,13 @@ public:
     void onLocalFrame(const rs_handheld_local_frame_t& f, uint8_t ifaceId);
 
     size_t activeCount() const;
+    void closeInterface(uint8_t iface);
     void endAll();  // zeroize + free all links (teardown)
 
 private:
+#if BOTHY_DEBUG_CONSOLE
+    friend struct BothyDebugChecks;  // isolated USB regression fixture, no live engine access
+#endif
     enum class Owner : uint8_t { Delivery, Rrc, Voice };
     struct Link {
         State state = State::Free;

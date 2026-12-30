@@ -99,12 +99,8 @@ public:
     bool rrcHistory() const { return _rrcHistory; }
     // Pending Send only. Completion is still consumed; navigation does not cancel.
     bool cancelSend(uint32_t requestId) { return _mailbox.cancelSend(requestId); }
-    bool applySettings(Completion completion = {}, bool applyRadio = true);
-    // Abandon an unsubmitted UI edit without writing settings. If restoration
-    // cannot allocate, block further saves until the normal canonical refresh.
-    // An already accepted request/query retains its completion ownership.
-    bool discardSettingsEdit();
-    // Last device-confirmed settings; the draft in `config` is compared against it.
+    // Encode the caller's private draft. Only device replies publish settings.
+    bool applySettings(UserConfig& candidate, Completion completion = {}, bool applyRadio = true);
     const UserConfig& committed() const { return _committed; }
     bool available() const { return _mailbox.accepting(); }
     bool settingsPending() const { return _settingsPending || _settingsQuery || _settingsRefresh; }
@@ -136,7 +132,6 @@ public:
     std::function<bool()> beforeLifecycle;
     NodeView nodes;
     ProtocolView protocol;
-    UserConfig config;
 
 private:
     using ValueCompletion = std::function<void(const Result&, const char*)>;
